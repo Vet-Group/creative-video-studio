@@ -10,6 +10,7 @@ import type { CustomAppConfig } from '@/lib/custom-apps';
 import { waitLabel } from '@/lib/explore';
 import { parseFashionTraits } from '@/lib/fashion-model';
 import { usable } from '@/lib/fashion-models';
+import { photoColors } from '@/lib/palette';
 import { basePrompt, promptTooLong } from '@/lib/prompt-limit';
 import { alignInputs, placesOf, type Skipped, skippedNote } from '@/lib/reuse';
 import { confirmRun, sendRun, usd } from '@/lib/run-guard';
@@ -232,6 +233,18 @@ function AppForm({ app, reuse, image }: { app: AppConfig; reuse?: string; image?
       setHexProblem('');
     } catch {
       // Esc or a click away closes the dropper with nothing picked.
+    }
+  };
+  // "Lấy màu từ ảnh": the photo is read in the browser (nothing is uploaded) and its dominant colours become chips; a chip fills the own-colour box, so "Thêm màu" and the cap still check it.
+  const photoInput = useRef<HTMLInputElement>(null);
+  const [photoSwatches, setPhotoSwatches] = useState<string[] | null>(null);
+  const pickPhotoColors = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setPhotoSwatches(await photoColors(file));
+    } catch {
+      setPhotoSwatches(null);
+      notify('Không đọc được ảnh này, hãy thử ảnh JPG hoặc PNG khác');
     }
   };
   // A preset's poses (marketplace or garment); the own words and each pose photo take one of the Run's slots, so only the first of the preset that are left are used.
@@ -770,11 +783,39 @@ function AppForm({ app, reuse, image }: { app: AppConfig; reuse?: string; image?
                         Lấy màu
                       </button>
                     )}
+                    <button type="button" disabled={busy} onClick={() => photoInput.current?.click()}>
+                      Lấy màu từ ảnh
+                    </button>
                   </div>
                   {hexProblem && (
                     <p id={hexErrorId} className="error">
                       {hexProblem}
                     </p>
+                  )}
+                  <input
+                    ref={photoInput}
+                    type="file"
+                    accept="image/*"
+                    aria-label="Ảnh lấy màu"
+                    hidden
+                    onChange={(e) => {
+                      void pickPhotoColors(e.target.files?.[0]);
+                      e.target.value = ''; // the same photo can be picked again
+                    }}
+                  />
+                  {/* Always in the page, so a screen reader announces the count when it changes. */}
+                  <p className="help" role="status">
+                    {photoSwatches && (photoSwatches.length ? `Tìm thấy ${photoSwatches.length} màu trong ảnh. Bấm một màu để điền vào ô, rồi bấm Thêm màu.` : 'Không tìm thấy màu nào trong ảnh này.')}
+                  </p>
+                  {photoSwatches && photoSwatches.length > 0 && (
+                    <div className="segmented theme-choice angle-choice preset-chips" role="group" aria-label="Màu lấy từ ảnh">
+                      {photoSwatches.map((hex) => (
+                        <button key={hex} type="button" disabled={busy} aria-label={`Dùng màu ${hex}`} onClick={() => (setHexText(hex), setHexProblem(''))}>
+                          <span className="swatch" style={{ background: hex }} aria-hidden="true" />
+                          {hex}
+                        </button>
+                      ))}
+                    </div>
                   )}
                   <p className="help">Mỗi màu tạo một ảnh riêng và tính tiền riêng, tối đa {MAX_PICTURES} màu mỗi lần chạy. Màu riêng thêm vào danh sách ở trên; bỏ chọn là xoá. AI chỉ đổi màu chất liệu của sản phẩm, giữ nguyên hình in, chữ, nếp vải, ánh sáng và nền; nên chọn màu tương phản với hình in để chữ vẫn rõ, và xem lại từng ảnh trước khi đăng bán.</p>
                   {runCost}
