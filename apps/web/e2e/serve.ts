@@ -73,7 +73,8 @@ await pool.query(
      ('mock-angles-e2e', 'mock', 'mock', 'Mock angles E2E', 'image', '{multi_angle}', '{auto}', '{}', 1, '{"1K": "0.0350"}', '{}', true),
      ('mock-breeds-e2e', 'mock', 'mock', 'Mock breeds E2E', 'image', '{breed_swap}', '{auto}', '{}', 1, '{"1K": "0.0400"}', '{}', true),
      ('mock-pets-e2e', 'mock', 'mock', 'Mock pets E2E', 'image', '{pet_portrait,mockup_pack,name_swap,pose_generator,product_recolor,listing_set}', '{auto}', '{}', 2, '{"1K": "0.1500"}', '{}', true),
-     ('mock-print-e2e', 'mock', 'mock', 'Mock print E2E', 'image', '{print_fix}', '{auto}', '{}', 2, '{"1K": "0.0400"}', '{}', true)`,
+     ('mock-print-e2e', 'mock', 'mock', 'Mock print E2E', 'image', '{print_fix}', '{auto}', '{}', 2, '{"1K": "0.0400"}', '{}', true),
+     ('mock-seamless-e2e', 'mock', 'mock', 'Mock seamless E2E', 'image', '{seamless_pattern}', '{auto,1:1}', '{}', 1, '{"1K": "0.0340"}', '{}', true)`,
 );
 // A priced model for Upscale and Reframe (and one each for the multi-angle and breed swap apps, and one for the three pet apps, the pose generator, product recolor and the listing set), which an e2e page picks to see real prices, a model's own ratios (no `auto`) and resolutions. Its provider is `fal`
 // so the page shows its prices (a mock model shows 0), and the e2e worker has no fal adapter: its jobs are posted and stored, then released. Never used by another spec.

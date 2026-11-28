@@ -1,0 +1,7 @@
+ALTER TABLE "jobs" DROP CONSTRAINT "jobs_feature_check";--> statement-breakpoint
+ALTER TABLE "jobs" ADD CONSTRAINT "jobs_feature_check" CHECK ("jobs"."feature" in ('video', 'marketing', 'try_on', 'image', 'character_swap', 'model_swap', 'background_changer', 'reframe', 'image_upscale', 'face_swap', 'background_remover', 'motion_control', 'media_optimizer', 'jewelry_try_on', 'lingerie_try_on', 'fashion_model', 'multi_angle', 'breed_swap', 'pet_portrait', 'mockup_pack', 'name_swap', 'pose_generator', 'product_recolor', 'listing_set', 'hook_effect', 'video_edit', 'print_fix', 'seamless_pattern'));--> statement-breakpoint
+-- Seamless pattern app (owner-approved 2026-11-28, apps/web/src/lib/apps.ts): one job feature, `seamless_pattern`, a square tile that repeats with no seam for all-over print, from an optional motif photo
+-- and/or the member's description. The worker makes three calls per job (apps/worker/src/seamless.ts: the pattern, then two seam repairs), so its price is three images (callsPerJob). It runs on the
+-- Vertex Nano Banana rows only, Nano Banana 2.1 and Nano Banana Pro (0031), whose calls answer at once. No row is enabled or repriced here. A soft cap of 50 USD a month, as the other photo apps got.
+INSERT INTO "feature_caps" ("feature", "monthly_usd") VALUES ('seamless_pattern', 50) ON CONFLICT DO NOTHING;--> statement-breakpoint
+UPDATE "model_configs" SET "features" = array_append("features", 'seamless_pattern') WHERE "id" IN ('nano-banana-2.1-vertex', 'nano-banana-pro-vertex') AND NOT ('seamless_pattern' = ANY("features"));

@@ -11,9 +11,9 @@ const draft = (images: string[][], prompt = '', maxImages = 2): AppDraft => ({ i
 const reason = (slug: string, images: string[][], prompt?: string, maxImages?: number) => appReason(appBySlug(slug)!, draft(images, prompt, maxImages));
 
 describe('the app list', () => {
-  it('has twenty-four apps with unique slugs, known features and (for the built image apps) a default prompt', () => {
-    expect(APPS).toHaveLength(24);
-    expect(new Set(APPS.map((a) => a.slug)).size).toBe(24);
+  it('has twenty-five apps with unique slugs, known features and (for the built image apps) a default prompt', () => {
+    expect(APPS).toHaveLength(25);
+    expect(new Set(APPS.map((a) => a.slug)).size).toBe(25);
     for (const a of APPS) {
       expect(FEATURES as readonly string[]).toContain(a.feature);
       if (!a.soon && a.feature !== 'motion_control' && a.feature !== 'media_optimizer' && a.feature !== 'fashion_model' && !['breed_swap', 'pet_portrait', 'mockup_pack', 'name_swap', 'pose_generator', 'product_recolor', 'listing_set', 'hook_effect', 'video_edit'].includes(a.feature) && a.slug !== 'smart-remake') expect(FEATURE_PROMPTS).toHaveProperty(a.feature);
@@ -24,13 +24,13 @@ describe('the app list', () => {
     expect(appBySlug('smart-remake')).toMatchObject({ slots: [], feature: 'video', category: 'video' });
   });
 
-  it('offers Smart Remake only when its flags are on: the first twenty-three apps keep their places and it comes last', () => {
-    expect(visibleApps(false)).toHaveLength(23);
+  it('offers Smart Remake only when its flags are on: the first twenty-four apps keep their places and it comes last', () => {
+    expect(visibleApps(false)).toHaveLength(24);
     expect(visibleApps(false).map((a) => a.slug)).not.toContain('smart-remake');
     expect(visibleApps(true).at(-1)!.slug).toBe('smart-remake');
-    expect(filterApps('all', '')).toHaveLength(23); // off unless asked for
+    expect(filterApps('all', '')).toHaveLength(24); // off unless asked for
     expect(filterApps('video', '').map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit']);
-    expect(filterApps('all', '', true)).toHaveLength(24);
+    expect(filterApps('all', '', true)).toHaveLength(25);
     expect(filterApps('video', '', true).map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit', 'smart-remake']);
     expect(filterApps('all', 'remake', true).map((a) => a.slug)).toEqual(['smart-remake']);
     expect(filterApps('all', 'remake')).toEqual([]);
@@ -124,7 +124,7 @@ describe('relatedApps', () => {
 
   it('offers the next apps of the same group, wrapping round the list', () => {
     expect(slugs('character-swap')).toEqual(['model-swap', 'face-swap', 'jewelry-try-on']);
-    expect(slugs('listing-set')).toEqual(['print-fix', 'background-changer', 'reframe']);
+    expect(slugs('listing-set')).toEqual(['print-fix', 'seamless-pattern', 'background-changer']);
   });
 
   it('tops a group of one up with photo apps, offers Smart Remake only when it is on, and nothing for an unknown page', () => {
@@ -138,8 +138,8 @@ describe('relatedApps', () => {
 
 describe('filterApps', () => {
   it('filters by category and by name or description, ignoring accents and case', () => {
-    expect(filterApps('all', '')).toHaveLength(23);
-    expect(filterApps('all', '').at(-1)!.slug).toBe('print-fix'); // ours comes after the live apps, which keep their order
+    expect(filterApps('all', '')).toHaveLength(24);
+    expect(filterApps('all', '').at(-1)!.slug).toBe('seamless-pattern'); // ours comes after the live apps, which keep their order
     expect(filterApps('fashion', '').map((a) => a.slug)).toEqual(['character-swap', 'model-swap', 'face-swap', 'jewelry-try-on', 'lingerie-try-on', 'ai-fashion-model', 'pose-generator']);
     expect(filterApps('video', '').map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit']);
     expect(filterApps('all', 'DOI NEN').map((a) => a.slug)).toEqual(['background-changer']);
@@ -834,11 +834,11 @@ describe('the video edit app', () => {
 
 describe('Sửa lại hình in', () => {
   const app = appBySlug('print-fix')!;
-  it('sits after the video edit and before Smart Remake, as a photo app on its own feature, new from 2026-11-27, with the photo to fix first and the design second', () => {
+  it('sits after the video edit and before the seamless pattern, as a photo app on its own feature, new from 2026-11-27, with the photo to fix first and the design second', () => {
     const slugs = APPS.map((a) => a.slug);
-    expect(slugs.indexOf('smart-remake')).toBe(slugs.indexOf('print-fix') + 1);
+    expect(slugs.indexOf('seamless-pattern')).toBe(slugs.indexOf('print-fix') + 1);
     expect(app).toMatchObject({ feature: 'print_fix', category: 'photo', name: 'Sửa lại hình in', prompt: 'optional', added: '2026-11-27', notePlaceholder: 'Ví dụ: hình in ở lưng áo, hoặc chỉ sửa dòng chữ trên ngực' });
-    expect(APPS.filter((a) => a.notePlaceholder).map((a) => a.slug)).toEqual(['print-fix']); // the other note boxes keep the generic placeholder
+    expect(APPS.filter((a) => a.notePlaceholder).map((a) => a.slug)).toEqual(['print-fix', 'seamless-pattern']); // the other note boxes keep the generic placeholder
     expect(app.slots.map((s) => [s.label, s.inputLabel, !!s.optional, !!s.many])).toEqual([['Ảnh cần sửa', 'Ảnh cần sửa hình in', false, false], ['File design gốc', 'Ảnh design gốc', false, false]]);
     expect(JOB_APPS.map((a) => a.slug)).toContain('print-fix');
     expect(BATCH_FEATURES).not.toContain('print_fix'); // one job per Run
@@ -866,5 +866,37 @@ describe('Sửa lại hình in', () => {
     ]) expect(prompt).toContain(kept);
     expect(prompt).toMatch(/^[ -~]+$/); // English only
     expect(prompt).not.toMatch(/\.$/); // the member's note follows after ". "
+  });
+});
+
+describe('Ảnh lặp liền mạch', () => {
+  const app = appBySlug('seamless-pattern')!;
+  it('sits after the print fix and before Smart Remake, as a photo app on its own feature, new from 2026-11-28, with one optional motif slot, a description box and a square tile', () => {
+    const slugs = APPS.map((a) => a.slug);
+    expect(slugs.indexOf('smart-remake')).toBe(slugs.indexOf('seamless-pattern') + 1);
+    expect(app).toMatchObject({ feature: 'seamless_pattern', category: 'photo', name: 'Ảnh lặp liền mạch', prompt: 'optional', added: '2026-11-28', fixedRatio: '1:1', notePlaceholder: 'Ví dụ: hoa cúc vàng nhỏ trên nền xanh navy' });
+    expect(APPS.filter((a) => a.fixedRatio).map((a) => a.slug)).toEqual(['seamless-pattern']);
+    expect(app.slots.map((s) => [s.label, s.inputLabel, !!s.optional, !!s.many])).toEqual([['Hoạ tiết (tuỳ chọn)', 'Ảnh hoạ tiết', true, false]]);
+    expect(JOB_APPS.map((a) => a.slug)).toContain('seamless-pattern');
+    expect(BATCH_FEATURES).not.toContain('seamless_pattern'); // one job per Run
+    expect(isNewApp(app, Date.parse('2026-11-28T22:00:00+07:00'))).toBe(true);
+    expect(APP_ABOUT['seamless-pattern']!.sections[0]!.blocks!.join(' ')).toMatch(/AI được gọi ba lần cho mỗi lần chạy: một lần vẽ hoạ tiết, hai lần sửa đường nối, nên giá bằng ba ảnh/);
+  });
+
+  it('waits for a motif photo or a description, takes either or both, and sends the description trimmed', () => {
+    expect(reason('seamless-pattern', [[]])).toBe('Tải lên ảnh hoạ tiết hoặc nhập mô tả hoạ tiết.');
+    expect(reason('seamless-pattern', [[]], '   ')).toBe('Tải lên ảnh hoạ tiết hoặc nhập mô tả hoạ tiết.');
+    expect(reason('seamless-pattern', [['m']])).toBeNull();
+    expect(reason('seamless-pattern', [[]], 'hoa cúc vàng')).toBeNull();
+    expect(reason('seamless-pattern', [['m']], 'hoa cúc vàng')).toBeNull();
+    expect(appInputs(app, { images: [[]], prompt: ' hoa cúc vàng ' })).toEqual({ assetIds: [], prompt: 'hoa cúc vàng' });
+    expect(appInputs(app, { images: [[img('m')]], prompt: '' })).toEqual({ assetIds: ['m'] });
+  });
+
+  it('sends a fixed English instruction for a flat, even, edge-to-edge repeat, from the photo or the description that follows it', () => {
+    const prompt = FEATURE_PROMPTS.seamless_pattern!;
+    for (const kept of ['A seamless repeating surface pattern for all-over print', 'from the motif in the photo', 'from the description after this instruction', 'no text, no border, no frame, the pattern fills the whole square edge to edge']) expect(prompt).toContain(kept);
+    expect(prompt).toMatch(/^[ -~]+$/); // English only
+    expect(prompt).not.toMatch(/\.$/); // the member's description follows after ". "
   });
 });

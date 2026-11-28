@@ -437,7 +437,7 @@ function AppForm({ app, reuse, image }: { app: AppConfig; reuse?: string; image?
           ...inputs,
           ...(one.poseRef && { assetIds: [...inputs.assetIds, one.poseRef] }), // the pose photo goes second
           ...(own && { prompt: own }),
-          ratio: pick.ratio,
+          ratio: app.fixedRatio ?? pick.ratio,
           params: { resolution: pick.resolution, ...(app.prompt && used.trim() && { brief: used.trim() }), ...one, ...(batch && { batch }) }, // the member's own text, kept for reuse
         };
         // As on Create's angles, the first job stands for the batch: a batch the same as the last one asks before anything is sent.

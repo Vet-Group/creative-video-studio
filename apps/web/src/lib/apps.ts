@@ -49,6 +49,8 @@ export interface AppConfig {
   notePlaceholder?: string;
   /** Shows the ratio field (Reframe); the options are the model's own ratios. */
   ratio?: boolean;
+  /** The ratio every Run sends, on an app that makes one shape only (the seamless pattern's square tile, which POST /api/jobs holds it to). */
+  fixedRatio?: string;
   /** Shows the resolution field (Upscale); the options are the keys of the model's prices. */
   resolution?: boolean;
   /** Shows the views (PRODUCT_VIEWS) to pick (the multi-angle app): Run sends one job per view picked, each with its `params.view`. */
@@ -374,6 +376,21 @@ export const APPS: AppConfig[] = [
     notePlaceholder: 'Ví dụ: hình in ở lưng áo, hoặc chỉ sửa dòng chữ trên ngực',
   },
   {
+    // Ours too (owner-approved 2026-11-28): a square tile that repeats with no visible seam, for all-over print, from an optional motif photo and/or a description, at least one. A Run is
+    // three calls (apps/worker/src/seamless.ts), priced as such (callsPerJob); the description is appended to the fixed instruction (FEATURE_PROMPTS.seamless_pattern).
+    slug: 'seamless-pattern',
+    added: '2026-11-28',
+    feature: 'seamless_pattern',
+    name: 'Ảnh lặp liền mạch',
+    description: 'Từ một ảnh hoạ tiết hoặc vài dòng mô tả, tạo một ô vuông lặp kín không lộ đường nối, để in tràn lên áo, vải, giấy gói hay ốp lưng.',
+    keywords: 'seamless pattern, pattern, all-over print, AOP, tile, hoạ tiết, in tràn, POD',
+    category: 'photo',
+    slots: [{ label: 'Hoạ tiết (tuỳ chọn)', inputLabel: 'Ảnh hoạ tiết', empty: 'Thêm 1 ảnh hoạ tiết nếu muốn: một bông hoa, một con vật, một mẫu vẽ…', optional: true }],
+    prompt: 'optional',
+    notePlaceholder: 'Ví dụ: hoa cúc vàng nhỏ trên nền xanh navy',
+    fixedRatio: '1:1',
+  },
+  {
     // Ours too, with its own page (components/SmartRemakeApp.tsx) and off unless both REA flags are on (visibleApps). It spends no job: a remake is video spend
     // of its own (api/remakes), so it borrows the `video` feature rather than add one whose per-feature cap would never apply.
     slug: 'smart-remake',
@@ -460,6 +477,8 @@ export function appReason(app: AppConfig, d: AppDraft): string | null {
   for (const [i, slot] of app.slots.entries()) {
     if (!slot.optional && d.images[i]!.length === 0) return `Tải lên ảnh: ${slot.label}.`;
   }
+  // Both of the seamless pattern's inputs are optional, but it needs one of them.
+  if (app.feature === 'seamless_pattern' && d.images[0]!.length === 0 && d.prompt.trim() === '') return 'Tải lên ảnh hoạ tiết hoặc nhập mô tả hoạ tiết.';
   if (app.views && !d.views) return 'Chọn ít nhất một góc.';
   if (app.breeds && !d.breeds) return 'Chọn ít nhất một giống chó.';
   if (app.styles && !d.styles) return 'Chọn ít nhất một phong cách.';

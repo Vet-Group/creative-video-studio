@@ -904,6 +904,13 @@
 			"when": 1798100000000,
 			"tag": "0129_agent_no_cap",
 			"breakpoints": true
+		},
+		{
+			"idx": 129,
+			"version": "7",
+			"when": 1798200000000,
+			"tag": "0130_seamless_pattern",
+			"breakpoints": true
 		}
 	]
 }

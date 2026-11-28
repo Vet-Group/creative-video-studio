@@ -1,7 +1,7 @@
 // Duplicate models (migration 0075, owner decision 2026-11-06): the dearer row of a pair carries `twin_of`, the id of the cheaper row. Admin Settings does not list it,
 // and the pickers offer it only in place of its twin while that twin cannot serve. The worker needs nothing: a job names one row.
 import type { Queryable } from '@cvs/core/ledger';
-import { estimateUsd, extraInputUsd, imagePricesFor, usdPerSecondFor } from '@cvs/core/models';
+import { callsPerJob, estimateUsd, extraInputUsd, imagePricesFor, usdPerSecondFor } from '@cvs/core/models';
 import { videoInputs } from '@cvs/core/providers/fal';
 
 interface Twinned {
@@ -143,11 +143,11 @@ export async function retryTwin(
 /** The price of re-running a failed job on a twin, as the new job's estimate is made (api/jobs); null when the twin does not price the job's settings. */
 export function twinEstimate(
   twin: { endpoint: string; usd_per_second: string | null; image_prices: Record<string, string> | null; thinking_levels: string[]; thinking_prices: Record<string, Record<string, string>> | null },
-  job: { params: Record<string, string>; duration_s: number; inputs: number },
+  job: { feature: string; params: Record<string, string>; duration_s: number; inputs: number },
 ): string | null {
   if (job.params.resolution !== undefined) {
     const prices = imagePricesFor({ ...twin, image_prices: twin.image_prices ?? {} }, job.params.thinking);
-    return Object.hasOwn(prices, job.params.resolution) ? (Number(prices[job.params.resolution]) + extraInputUsd(twin.endpoint, job.inputs)).toFixed(4) : null;
+    return Object.hasOwn(prices, job.params.resolution) ? ((Number(prices[job.params.resolution]) + extraInputUsd(twin.endpoint, job.inputs)) * callsPerJob(job.feature)).toFixed(4) : null;
   }
   const perSecond = twin.usd_per_second === null ? undefined : usdPerSecondFor({ endpoint: twin.endpoint, usdPerSecond: twin.usd_per_second }, job.params.audio);
   return perSecond === undefined ? null : estimateUsd(perSecond, job.duration_s);

@@ -1,4 +1,4 @@
-import { imagePricesFor, promptLimit, textToImage } from '@cvs/core/models';
+import { callsPerJob, imagePricesFor, promptLimit, SEAMLESS_RESOLUTIONS, textToImage } from '@cvs/core/models';
 import { COMPANY_WORKSPACE_ID, FEATURES } from '@cvs/db';
 import { pool } from '@/lib/auth';
 import { modelStats, rank, runTimes, scoreOf } from '@/lib/model-scores';
@@ -8,7 +8,7 @@ import { guard } from '@/lib/session';
 
 /**
  * The model picker of an image page (`?feature=try_on` or `?feature=image`, or any feature other than video and marketing): the enabled image models that
- * list the feature, with their ratios, resolutions (the keys of `image_prices`), the price of one image per resolution as a 4-decimal string, and
+ * list the feature, with their ratios, resolutions (the keys of `image_prices`), the price of one image per resolution as a 4-decimal string (of the three a seamless pattern job makes, callsPerJob, at 1K or 2K only: SEAMLESS_RESOLUTIONS), and
  * `maxImages`, `maxPromptChars` (the model's prompt limit under the ceiling), `textToImage` (it takes a job with no input image), `thinking` (its thinking levels, the first the default; empty for none), `thinkingPrices` (level to the prices at that level, as `prices` is at the default level; empty for none) and `isNew` (added in the last 14 days). A mock model prices every resolution at 0, as its jobs book 0 USD. Each model carries its recommendation score for this feature
  * (lib/model-scores.ts) and its usual run time `typicalSec` (runTimes; null with too few runs), and the best (the cheaper on a tie) is flagged `recommended` unless all score the same; for `?feature=image` (Create Image) while the active Vertex
  * account runs on credits alone (vertexOnCredits), the best Vertex model is flagged instead, whatever the others score. `creditUsd` is what the model's provider can still
@@ -36,7 +36,10 @@ export async function GET(request: Request) {
   ]);
   // One model of each duplicate pair (lib/model-twins.ts). No fal row has a twin among the image models, so fal's credit lock never swaps one.
   const models = (await onePerPair(pool, rows)).map((r) => {
-    const shown = (p: Record<string, string>) => Object.entries(p).map(([k, v]) => [k, r.provider === 'mock' ? '0.0000' : Number(v).toFixed(4)] as const);
+    const shown = (p: Record<string, string>) =>
+      Object.entries(p)
+        .filter(([k]) => feature !== 'seamless_pattern' || SEAMLESS_RESOLUTIONS.includes(k))
+        .map(([k, v]) => [k, r.provider === 'mock' ? '0.0000' : (Number(v) * callsPerJob(feature)).toFixed(4)] as const);
     const prices = shown(imagePricesFor(r));
     const st = stats.get(r.id) ?? { passes: 0, total: 0, ok: 0, bad: 0 };
     return {

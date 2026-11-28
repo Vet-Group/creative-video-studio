@@ -191,6 +191,8 @@ export const USERS = {
   // print-fix.e2e: the print fix's Run, and its action on a History picture and on a clip's first frame.
   printa: { email: 'printa@e2e.test', name: 'E2E Print A', role: 'member' },
   printb: { email: 'printb@e2e.test', name: 'E2E Print B', role: 'member' },
+  // seamless-pattern.e2e: the seamless pattern's Run from a description, and from a motif photo.
+  seamlessa: { email: 'seamlessa@e2e.test', name: 'E2E Seamless A', role: 'member' },
   // result-tools.e2e: a breed swap's ZIP named by breed, History's Background Remover button on an image result, and Media Optimizer's listing preset.
   toolsa: { email: 'toolsa@e2e.test', name: 'E2E Tools A', role: 'member' },
   toolsb: { email: 'toolsb@e2e.test', name: 'E2E Tools B', role: 'member' },

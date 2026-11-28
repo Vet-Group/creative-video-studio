@@ -294,8 +294,9 @@ describe('migration 0017 GPT Image 2.5', () => {
 
 describe('migration 0031 Vertex models', () => {
   test('adds the Vertex image models disabled, the Nano Banana ones with the features and limits of their fal twins', async () => {
+    // But the seamless pattern, on the Vertex rows only (0130): its three calls need a model that answers at once.
     const { rows } = await pool.query(`select v.id, v.endpoint, v.label, v.kind, v.features, v.ratios, v.max_images, v.max_prompt_chars, v.image_prices, v.enabled,
-      v.sources->'imagePrices'->>'readAt' as read_at, f.features = v.features and f.ratios = v.ratios and f.max_images = v.max_images and f.max_prompt_chars = v.max_prompt_chars as same_as_twin
+      v.sources->'imagePrices'->>'readAt' as read_at, f.features = array_remove(v.features, 'seamless_pattern') and f.ratios = v.ratios and f.max_images = v.max_images and f.max_prompt_chars = v.max_prompt_chars as same_as_twin
       from model_configs v left join model_configs f on f.id = replace(v.id, '-vertex', '') and f.provider = 'fal' where v.provider = 'vertex' and v.kind = 'image' order by v.id`);
     expect(rows.map((r) => [r.id, r.endpoint, r.image_prices, r.same_as_twin])).toEqual([
       ['nano-banana-2-vertex', 'gemini-3.1-flash-image', { '1K': '0.067' }, true],
@@ -1356,5 +1357,19 @@ describe('migration 0126 print fix', () => {
     await pool.query(`update jobs set feature = 'print_fix' where id = $1`, [id]);
     await pool.query(`update jobs set feature = 'video_edit' where id = $1`, [id]); // the features before it stay allowed
     await expect(pool.query(`update jobs set feature = 'print' where id = $1`, [id])).rejects.toThrow(/jobs_feature_check/);
+  });
+});
+
+describe('migration 0130 seamless pattern', () => {
+  test('adds the seamless pattern to the Vertex Nano Banana 2.1 and Pro rows only (none enabled or repriced), a 50 USD soft cap, and accepts the feature on a job', async () => {
+    const { rows } = await pool.query(`select id, enabled, image_prices from model_configs where 'seamless_pattern' = any(features) order by id`);
+    expect(rows.map((r) => [r.id, r.enabled])).toEqual([['nano-banana-2.1-vertex', false], ['nano-banana-pro-vertex', false]]);
+    expect(rows.find((r) => r.id === 'nano-banana-2.1-vertex').image_prices).toEqual({ '1K': '0.034', '2K': '0.05' });
+    expect((await pool.query(`select monthly_usd::int as usd from feature_caps where feature = 'seamless_pattern'`)).rows[0].usd).toBe(50);
+    expect(FEATURES).toContain('seamless_pattern');
+    const id = await insertJob(userId);
+    await pool.query(`update jobs set feature = 'seamless_pattern' where id = $1`, [id]);
+    await pool.query(`update jobs set feature = 'print_fix' where id = $1`, [id]); // the features before it stay allowed
+    await expect(pool.query(`update jobs set feature = 'seamless' where id = $1`, [id])).rejects.toThrow(/jobs_feature_check/);
   });
 });

@@ -1,6 +1,6 @@
 import { reserve, withTransaction } from '@cvs/core/ledger';
 import { checkCaps, dailyClips } from '@cvs/core/limits';
-import { estimateUsd, extraInputUsd, FEATURE_PROMPTS, imagePricesFor, MOTION_IMAGE_MAX_SEC, PRODUCT_VIEWS, PROMPT_CEILING, promptLimit, textToImage, usdPerSecondFor, usdPerSecondWithVideo } from '@cvs/core/models';
+import { callsPerJob, estimateUsd, extraInputUsd, FEATURE_PROMPTS, imagePricesFor, MOTION_IMAGE_MAX_SEC, PRODUCT_VIEWS, PROMPT_CEILING, promptLimit, SEAMLESS_RESOLUTIONS, textToImage, usdPerSecondFor, usdPerSecondWithVideo } from '@cvs/core/models';
 import { videoInputs, videoRefProblem } from '@cvs/core/providers/fal';
 import { VIDEO_QUEUE, videoSendOptions } from '@cvs/core/queue';
 import { ASPECTS, COMPANY_WORKSPACE_ID, FEATURES } from '@cvs/db';
@@ -123,7 +123,7 @@ export async function GET(request: Request) {
     // The twin a retry would take (retryTwin), with that run's price; a refused job is rare, so one query each.
     for (const j of refused) {
       const t = await retryTwin(pool, j);
-      if (t) twins.set(j.id, { label: t.label, estimateUsd: twinEstimate(t, { params: j.params, duration_s: j.duration_s, inputs: j.input_asset_ids.length }) });
+      if (t) twins.set(j.id, { label: t.label, estimateUsd: twinEstimate(t, { feature: j.feature, params: j.params, duration_s: j.duration_s, inputs: j.input_asset_ids.length }) });
     }
   }
   return Response.json({
@@ -175,6 +175,8 @@ export async function GET(request: Request) {
  * POSE_BACKGROUNDS), with exactly the prompt posePrompt (poseRefPrompt for a pose photo) makes of them: one job per pose and model photo (a catalogue Run is the same poses for up to MAX_MODELS photos).
  * `product_recolor` and `listing_set` take exactly one image (the product) and `params.color` (#RRGGBB in capitals, a swatch's or the member's own) or `params.shot` (an id of
  * LISTING_SHOTS), with exactly the prompt its item makes: one job per colour or shot. `print_fix` takes exactly two images (the photo to fix, then the design) and its fixed instruction with the member's optional note after it.
+ * `seamless_pattern` takes ratio 1:1, 1K or 2K (SEAMLESS_RESOLUTIONS), at most one image (the motif) and its fixed instruction with the member's optional description after it, at least one of the two;
+ * its estimate is the price of three images, the worker's three calls (callsPerJob).
  * The batch apps (BATCH_FEATURES), Create image (a Run of 2 or 4 pictures), Create video (a Run of 2 to 4 camera angles) and Marketing Studio (a Run of several clips) also take `params.batch`, a UUID the page gives every job of one Run, by which History finds the whole Run again. As on the pages, a Run
  * (the caller's jobs of this workspace with that id) has at most MAX_BATCH jobs (a pose generator Run MAX_POSES per model photo, the job's first input, and MAX_MODELS photos; a product recolor or listing set Run MAX_PICTURES), and a mockup pack Run with a blank product photo one job (400 for one more).
  * Create video and Create image also take `params.app`, the id of the custom app of this workspace whose Run it is (api/custom-apps/[id]/run sets it, and the prompt must be the app's own).
@@ -216,8 +218,8 @@ export async function POST(request: Request) {
     const review = feature === 'marketing' && given.format === 'review';
     const unboxing = feature === 'marketing' && given.format === 'unboxing';
     const maxInputs = isImage ? MAX_IMAGE_INPUTS : advanced ? MAX_ADVANCED_IMAGES : MAX_IMAGES;
-    // Image Generation, Create video and the Fashion Model Generator may have no image (text to image or video, on a model that offers it: checked with the model below).
-    const fewest = feature === 'image' || feature === 'video' || feature === 'fashion_model' ? 0 : 1;
+    // Image Generation, Create video, the Fashion Model Generator and the seamless pattern may have no image (text to image or video, on a model that offers it: checked with the model below).
+    const fewest = feature === 'image' || feature === 'video' || feature === 'fashion_model' || feature === 'seamless_pattern' ? 0 : 1;
     if (!Array.isArray(assetIds) || assetIds.length < fewest || assetIds.length > maxInputs || !assetIds.every((a) => typeof a === 'string') || new Set(assetIds).size !== assetIds.length) {
       return bad(`assetIds must list ${fewest} to ${maxInputs} different asset ids`);
     }
@@ -264,6 +266,13 @@ export async function POST(request: Request) {
     if (feature === 'product_recolor' && !isHexColor(given.color ?? '')) return bad('params.color must be one color as #RRGGBB, in capitals');
     if (feature === 'listing_set' && !LISTING_SHOTS.some((s) => s.id === given.shot)) return bad(`params.shot must be one of ${LISTING_SHOTS.map((s) => s.id).join(', ')}`);
     if (feature === 'print_fix' && assetIds.length !== 2) return bad('the print fix takes exactly two images: the photo to fix, then the design');
+    // One square tile from a motif photo, a description or both: the worker's seam repairs roll the tile by a half and a quarter of its side (apps/worker/src/seamless.ts).
+    if (feature === 'seamless_pattern') {
+      if (assetIds.length > 1) return bad('the seamless pattern takes at most one image: the motif');
+      if (assetIds.length === 0 && freePrompt === null) return bad('the seamless pattern needs a motif photo, a description or both');
+      if (ratio !== '1:1') return bad('the seamless pattern is a square tile: ratio 1:1');
+      if (!SEAMLESS_RESOLUTIONS.includes(given.resolution!)) return bad(`the seamless pattern is made at ${SEAMLESS_RESOLUTIONS.join(' or ')}`);
+    }
     // One product photo, one effect, a 5 s vertical clip that ends on the photo itself (the end frame is the first image).
     if (feature === 'hook_effect') {
       if (assetIds.length !== 1) return bad('the hook effects app takes exactly one image: the product');
@@ -503,7 +512,7 @@ export async function POST(request: Request) {
     const effect = feature === 'hook_effect' ? hookEffect(params.effect ?? '') : undefined;
     if (feature === 'hook_effect' && !effect) return Response.json({ error: 'this effect is no longer offered' }, { status: 409 });
     if (effect && model.endpoint !== effect.endpoint) return bad('the effect runs on its own model');
-    if ((feature === 'image' || feature === 'fashion_model') && assetIds.length === 0 && !textToImage(model)) return bad('the model needs at least one input image');
+    if ((feature === 'image' || feature === 'fashion_model' || feature === 'seamless_pattern') && assetIds.length === 0 && !textToImage(model)) return bad('the model needs at least one input image');
     // A retry copies a Run this check already passed.
     if (!original && feature === 'video' && assetIds.length === 0 && !videoInputs(model.endpoint).textOnly) return bad('the model needs at least one input image');
     if (feature === 'video' && ratio === 'auto' && assetIds.length === 0) return bad('ratio auto follows the input image, so it needs an image');
@@ -581,7 +590,7 @@ export async function POST(request: Request) {
     const provider = onTwin || rerunOf !== null ? model.provider : (original?.provider ?? model.provider);
     const perSecond = isImage ? null : usdPerSecondFor({ endpoint: model.endpoint, usdPerSecond: model.usd_per_second }, params.audio);
     if (!isImage && perSecond === undefined) return bad('the model cannot generate audio');
-    const estimate = isImage ? (Number(imagePrice) + extraInputUsd(model.endpoint, assetIds.length)).toFixed(4) : estimateUsd(refSec > 0 ? usdPerSecondWithVideo(model.endpoint, perSecond!, durationSec, refSec) : perSecond!, durationSec);
+    const estimate = isImage ? ((Number(imagePrice) + extraInputUsd(model.endpoint, assetIds.length)) * callsPerJob(feature)).toFixed(4) : estimateUsd(refSec > 0 ? usdPerSecondWithVideo(model.endpoint, perSecond!, durationSec, refSec) : perSecond!, durationSec);
     // Under the same lock, so two Runs cannot both spend fal's last dollars.
     const credit = await falCreditUsd(tx, fal);
     // A new Run takes the row the pickers offer of a pair of duplicate models; a retry copies a Run that was offered. The fal lock is read on video only (the one fal row with a twin is Veo).

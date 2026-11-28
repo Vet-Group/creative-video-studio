@@ -174,4 +174,27 @@ describe('GET /api/image-models', () => {
     }
     expect((await list('try_on')).map((m) => m.id)).not.toContain('nano-banana-pro');
   });
+
+  test('prices the seamless pattern at its three calls, every resolution and thinking level, as POST /api/jobs estimates it', async () => {
+    await setEnabled('nano-banana-2.1-vertex', true);
+    try {
+      const [nb] = await list('seamless_pattern');
+      expect([nb!.id, nb!.prices, nb!.thinkingPrices.high]).toEqual(['nano-banana-2.1-vertex', { '1K': '0.1020', '2K': '0.1500' }, { '1K': '0.1575', '2K': '0.1968' }]); // 3 x 0.034, 3 x 0.05; 3 x 0.0525, 3 x 0.0656 (0039)
+      expect((await list('try_on')).find((m) => m.id === 'nano-banana-2.1-vertex')!.prices).toEqual({ '1K': '0.0340', '2K': '0.0500' }); // one call elsewhere
+    } finally {
+      await setEnabled('nano-banana-2.1-vertex', false);
+    }
+  });
+
+  test('offers the seamless pattern at 1K and 2K only: Nano Banana Pro keeps its 4K for the other features', async () => {
+    await setEnabled('nano-banana-pro-vertex', true);
+    try {
+      const one = (await list('try_on')).find((m) => m.id === 'nano-banana-pro-vertex')!;
+      const [pro] = await list('seamless_pattern');
+      expect(one.resolutions).toEqual(['1K', '2K', '4K']);
+      expect([pro!.id, pro!.resolutions, pro!.prices]).toEqual(['nano-banana-pro-vertex', ['1K', '2K'], { '1K': (Number(one.prices['1K']) * 3).toFixed(4), '2K': (Number(one.prices['2K']) * 3).toFixed(4) }]);
+    } finally {
+      await setEnabled('nano-banana-pro-vertex', false);
+    }
+  });
 });
