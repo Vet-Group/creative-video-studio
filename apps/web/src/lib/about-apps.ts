@@ -1420,7 +1420,7 @@ export const APP_ABOUT: Record<string, AboutPage> = {
         title: 'Ảnh lặp liền mạch là gì?',
         blocks: [
           'Sản phẩm in tràn (áo AOP, vải, chăn, giấy gói, ốp lưng) cần một ô hoạ tiết vuông mà khi ghép cạnh nhau thì mép trái nối liền mép phải, mép trên nối liền mép dưới. Ứng dụng này vẽ ô hoạ tiết từ ảnh hoặc mô tả của bạn, rồi tự sửa các đường nối để ô lặp kín, không lộ vết cắt.',
-          `Kết quả là một ảnh vuông PNG. AI được gọi ba lần cho mỗi lần chạy: một lần vẽ hoạ tiết, hai lần sửa đường nối, nên giá bằng ba ảnh. ${APP_COST}`,
+          `Kết quả là một ảnh vuông PNG, cạnh 1024 px (1K) hoặc 2048 px (2K) theo ô Độ phân giải; in khổ lớn thì chọn 2K. AI được gọi ba lần cho mỗi lần chạy: một lần vẽ hoạ tiết, hai lần sửa đường nối, nên giá bằng ba ảnh. ${APP_COST}`,
         ],
       },
       {

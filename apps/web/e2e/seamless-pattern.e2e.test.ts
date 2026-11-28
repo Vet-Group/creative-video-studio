@@ -1,8 +1,9 @@
 import { expect, type Page, test } from '@playwright/test';
 import { basePrompt } from '../src/lib/prompt-limit';
-import { png, signIn } from './support.test';
+import { expectOptions, png, select, selectValue, signIn } from './support.test';
 
-// The seamless pattern on the mock model of e2e/serve.ts: Run waits for a motif photo or a description, either alone is enough, and each Run asks for a 1:1 tile that succeeds.
+// The seamless pattern on the mock model of e2e/serve.ts: Run waits for a motif photo or a description, either alone is enough, and each Run asks for a 1:1 tile that succeeds,
+// at 1K unless the member picks 2K.
 // A mock job is one call (worker.ts); the three calls and the tile are covered by apps/worker/src/seamless.test.ts and worker.test.ts.
 const runButton = (page: Page) => page.getByRole('button', { name: /^Chạy(?! lại)/ }); // not a History card's rerun button
 const reason = (page: Page) => page.locator('.form-message p.help[role="status"]'); // not the sent-Run notice (FormNotice), which stays beside it after the first Run
@@ -14,7 +15,7 @@ const mine = async (page: Page) => ((await (await page.request.get('/api/jobs?mi
 const succeeded = (page: Page, count: number) => expect.poll(async () => (await mine(page)).filter((j) => j.status === 'succeeded').length, { timeout: 90_000 }).toBe(count);
 const posted = (page: Page) => page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/jobs');
 
-test('seamless pattern: Run waits for a motif photo or a description, and a Run from either sends a 1:1 tile request and succeeds', async ({ page }) => {
+test('seamless pattern: Run waits for a motif photo or a description, and a Run from either sends a 1:1 tile request at the picked resolution and succeeds', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page, 'seamlessa');
   await page.goto('/apps');
@@ -25,8 +26,10 @@ test('seamless pattern: Run waits for a motif photo or a description, and a Run 
   await expect(motifSlot(page)).toBeVisible();
   await expect(reason(page)).toHaveText(waiting);
   await expect(runButton(page)).toBeDisabled();
+  await expectOptions(page, 'Độ phân giải', ['1K', '2K']);
+  await expect(select(page, 'Độ phân giải')).toHaveAttribute('data-value', '1K');
 
-  // A description alone.
+  // A description alone, at 1K.
   const box = page.getByLabel('Mô tả (tuỳ chọn)');
   await expect(box).toHaveAttribute('placeholder', 'Ví dụ: hoa cúc vàng nhỏ trên nền xanh navy');
   const words = 'hoa cúc vàng nhỏ trên nền xanh navy';
@@ -41,7 +44,9 @@ test('seamless pattern: Run waits for a motif photo or a description, and a Run 
   const [job] = await mine(page);
   expect(((await (await page.request.get(`/api/jobs/${job!.id}`)).json()) as { prompt: string }).prompt).toBe(basePrompt('seamless_pattern', words));
 
-  // A motif photo alone.
+  // A motif photo alone, at 2K.
+  await selectValue(page, 'Độ phân giải', '2K');
+  await expect(select(page, 'Độ phân giải')).toHaveAttribute('data-value', '2K');
   await box.fill('');
   await expect(reason(page)).toHaveText(waiting);
   await page.getByLabel('Ảnh hoạ tiết', { exact: true }).setInputFiles({ name: 'motif.png', mimeType: 'image/png', buffer: png() });
@@ -50,6 +55,6 @@ test('seamless pattern: Run waits for a motif photo or a description, and a Run 
   const again = posted(page);
   await runButton(page).click();
   const photo = (await again).postDataJSON() as Body;
-  expect([photo.feature, photo.assetIds.length, photo.prompt, photo.ratio, photo.params]).toEqual(['seamless_pattern', 1, undefined, '1:1', { resolution: '1K' }]);
+  expect([photo.feature, photo.assetIds.length, photo.prompt, photo.ratio, photo.params]).toEqual(['seamless_pattern', 1, undefined, '1:1', { resolution: '2K' }]);
   await succeeded(page, 2);
 });
