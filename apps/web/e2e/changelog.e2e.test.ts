@@ -4,6 +4,8 @@ import { signIn } from './support.test';
 
 const SEEN = 'cvs.changelog.seen';
 const POPUP = 'cvs.changelog.popup';
+// The per-entry state the first page after sign-in already wrote from the newest entry's day; cleared so the older mark above is read again.
+const SEEN_STATE = ['cvs.changelog.seenIds', 'cvs.changelog.seenFloor'];
 const longAgo = '2026-11-11T12:00:00+07:00'; // older than the newest three entries a member may read
 // The Vietnam day of the newest entry a member reads, so a new entry on a later day (or a newer admin-only one) does not break the spec.
 const NEWEST_DAY = CHANGELOG.find((e) => e.audience === 'all')!.at.slice(0, 10);
@@ -17,9 +19,13 @@ async function showAll(page: Page) {
   while (await more.isVisible()) await more.click();
 }
 
-/** Pretends the member last looked at the changelog long ago, so newer entries are unseen. */
+/** Pretends the member last looked at the changelog long ago, so newer entries are unseen (whatever day the newest entry is on). */
 async function unseen(page: Page) {
-  await page.evaluate(([seen, popupKey, value]) => (localStorage.setItem(seen!, value!), localStorage.removeItem(popupKey!)), [SEEN, POPUP, longAgo]);
+  await page.evaluate(([seen, popupKey, value, state]) => {
+    localStorage.setItem(seen as string, value as string);
+    localStorage.removeItem(popupKey as string);
+    for (const key of state as string[]) localStorage.removeItem(key);
+  }, [SEEN, POPUP, longAgo, SEEN_STATE] as const);
 }
 
 test('a first visit shows the dot for the newest day but no popup; the page lists entries for members only, and a kind chip filters them', async ({ page }) => {
