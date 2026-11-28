@@ -44,7 +44,7 @@ test('the picker opens on the featured models and the families; a family opens b
   const { panel, list } = await open(page, 1440);
   const featured = list.getByRole('group', { name: 'Mô hình nổi bật' }).getByRole('option');
   await expect(featured).toHaveText([/^Seedance 2\.0Có âm thanhĐề xuất/, /^Seedance 2\.0 \(BytePlus\)/, /^Kling 3\.0 ProMỚI/, /^Veo 3\.1Có âm thanh/, /^Gemini Omni Flash/]);
-  await expect(featured.first()).toContainText('1080p4–15 giây$1.5000Điểm 80'); // the audio estimate, as the form starts with audio on
+  await expect(featured.first()).toContainText('1080p4–15 giây$1.50Điểm 80'); // the audio estimate, as the form starts with audio on
   await expect(featured.first()).toHaveAttribute('aria-selected', 'true');
   const families = list.getByRole('group', { name: 'Tất cả mô hình' }).getByRole('option');
   await expect(families).toHaveText([/^Seedance/, /^Kling/, /^Google/, /^xAI/, /^Alibaba/, /^MiniMax/, /^Khác/]);
@@ -71,7 +71,7 @@ test('the picker opens on the featured models and the families; a family opens b
   await families.filter({ hasText: /^Kling/ }).hover();
   await expect(families.filter({ hasText: /^Kling/ })).toHaveAttribute('data-open', 'true');
   await expect(featured.first().getByText('Điểm 80')).toBeVisible();
-  await expect(featured.first().locator('.model-sub')).toHaveText('1080p4–15 giây$1.5000Điểm 80');
+  await expect(featured.first().locator('.model-sub')).toHaveText('1080p4–15 giây$1.50Điểm 80');
   await page.screenshot({ path: testInfo.outputPath('picker-desktop-light.png') });
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(panel).toHaveCSS('background-color', 'rgb(22, 22, 24)'); // the app's dark --surface: the picker follows the app theme
