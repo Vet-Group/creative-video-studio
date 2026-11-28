@@ -52,13 +52,15 @@ const CONFIRM = {
 const PAID_NOTE =
   'Paid, in two steps: call without confirmToken (dry run) to get the estimate and a confirmToken, show the estimate to the user, and only after they agree call again with the same arguments plus confirmToken.';
 
+const CONFIRM_USED = 'Mã xác nhận này đã dùng. Kiểm tra trạng thái (job_get) trước, rồi chạy thử lại nếu việc chưa xảy ra.';
+
 /** The answer of a route as a tool outcome: a dry run's 428 is a successful step with the estimate; a replayed or refused confirm is an error. */
 function answer(a: RouteAnswer, shape: (body: Json) => Json): Outcome {
   const body = a.body ?? {};
   if (a.replay)
     return {
       error: 'confirm_used',
-      data: { error: 'confirm_used', replay: true, message: 'Mã xác nhận này đã dùng. Kiểm tra trạng thái (job_get) trước, rồi chạy thử lại nếu việc chưa xảy ra.', firstAnswer: shape(body) },
+      data: { error: 'confirm_used', replay: true, message: CONFIRM_USED, firstAnswer: shape(body) },
     };
   if (a.status >= 200 && a.status < 300) return { data: shape(body) };
   if (a.status === 428 && body.error === 'confirm_required') {
@@ -68,7 +70,7 @@ function answer(a: RouteAnswer, shape: (body: Json) => Json): Outcome {
   const error = typeof body.error === 'string' ? body.error : `http_${a.status}`;
   const next =
     error === 'confirm_used'
-      ? 'Mã xác nhận này đã dùng. Kiểm tra trạng thái (job_get) trước, rồi chạy thử lại nếu việc chưa xảy ra.'
+      ? CONFIRM_USED
       : error === 'confirm_stale'
         ? 'The price changed: show the new estimateUsd to the user and confirm with the new confirmToken.'
         : error === 'confirm_invalid' || error === 'confirm_expired'
