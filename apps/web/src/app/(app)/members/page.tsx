@@ -3,6 +3,7 @@ import { WorkspaceMembers, WorkspaceName } from '@/components/WorkspaceMembers';
 import { PageHead } from '@/components/admin/PageHead';
 import { pool } from '@/lib/auth';
 import { currentUser } from '@/lib/current-user';
+import '../admin/admin.css'; // this page wears the Admin's look (the .admin wrapper), which only the Admin routes would otherwise load
 
 // A partner workspace's owner manages its members here (docs/WORKSPACES.md phase 3). The company's staff stay on Admin > Users, so ws_vet has no such page;
 // the /api/workspaces routes check the same again.

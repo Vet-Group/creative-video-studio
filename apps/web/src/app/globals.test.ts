@@ -25,7 +25,7 @@ const declarations = (block: string) => [...block.matchAll(/(--[\w-]+|color-sche
 
 // The dark theme redefines tokens only, so a colour written straight into a rule would stay light in it.
 test('rules use colour tokens only: no hex, rgb() or named colour outside the token blocks', () => {
-  for (const name of ['./globals.css', '../components/MediaOptimizer.module.css', '../components/PromptComposer.module.css']) {
+  for (const name of ['./globals.css', './(app)/admin/admin.css', '../components/MediaOptimizer.module.css', '../components/PromptComposer.module.css']) {
     let css = readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     for (const m of Object.values(tokenBlocks(css))) if (m) css = css.replace(m[0], '');
     const values = [...css.matchAll(/:\s*([^;{}]+)[;}]/g)].map((m) => m[1]!);
@@ -45,7 +45,7 @@ test('the dark theme and the system dark mode set the same tokens, each one defi
 // Text reads at 12 px or more (the 2026-11-18 phone pass); only a count, a pair of initials, a chart's SVG label and the login page's own tag draw smaller.
 test('no text rule sets a font size under 12 px, but for the count badge, the initials, the ring label and the login tag', () => {
   const small: string[] = [];
-  for (const name of ['./globals.css', '../components/MediaOptimizer.module.css', '../components/PromptComposer.module.css', '../components/FashionModelApp.module.css']) {
+  for (const name of ['./globals.css', './(app)/admin/admin.css', '../components/MediaOptimizer.module.css', '../components/PromptComposer.module.css', '../components/FashionModelApp.module.css']) {
     const css = readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const size = body!.match(/font-size:\s*([\d.]+)px/)?.[1];
