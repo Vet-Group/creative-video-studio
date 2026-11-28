@@ -61,9 +61,7 @@
 .optionEn { display: -webkit-box; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); color: var(--text-muted); font-size: 12px; line-height: 18px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; }
 .popNote { margin: -2px 2px 0; color: var(--text-muted); font-size: 12px; line-height: 18px; }
 .translation { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink-strong); font-size: 13px; line-height: 20px; white-space: pre-line; overflow-wrap: anywhere; }
-.skeleton { display: block; height: 80px; border-radius: 10px; background: linear-gradient(90deg, rgb(var(--tint) / .07), rgb(var(--tint) / .18), rgb(var(--tint) / .07)); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
-@keyframes shimmer { to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+.skeletonBox { display: block; height: 80px; border-radius: 10px; }
 .error { margin: 0; padding: 6px; color: var(--danger-text); font-size: 13px; }
 
 /* Empty and unfocused, the meta row would hold only the hidden hint: it takes no room then. */

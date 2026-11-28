@@ -16,6 +16,7 @@ import { useFashionModels } from '@/lib/use-fashion-models';
 import { useHydrated } from '@/lib/use-hydrated';
 import { reloadSamples, sampleThumb, samplesFailed, useSamples } from '@/lib/use-samples';
 import { MAX_AUDIO_BYTES, MAX_BYTES, MAX_VIDEO_BYTES, MAX_VIDEO_BYTES_R2 } from '@/lib/upload-limits';
+import { withTabTransition } from '@/lib/view-transition';
 import type { RefVideo } from './ReferenceVideo';
 import { AI_MODEL_SLOTS, slotOfLabel, UPLOAD_SLOTS, type UploadSlot } from '@/lib/upload-slots';
 import { type FashionModelItem, usable } from '@/lib/fashion-models';
@@ -590,13 +591,17 @@ export function WorkTabs<T extends string>({ prefix, tabs, labels, shown, onSele
     const next = moves[e.key];
     if (next === undefined) return;
     e.preventDefault();
-    onSelect(tabs[next]!);
+    withTabTransition(() => onSelect(tabs[next]!));
     document.getElementById(`${prefix}-tab-${tabs[next]}`)?.focus();
   }
   return (
     <div className="tabs" role="tablist" aria-label="Khu vực làm việc" onKeyDown={onKey}>
       {tabs.map((t) => (
-        <button key={t} type="button" role="tab" id={`${prefix}-tab-${t}`} aria-selected={shown === t} aria-controls={shown === t ? `${prefix}-panel-${t}` : undefined} tabIndex={shown === t ? 0 : -1} onClick={() => onSelect(t)}>
+        <button key={t} type="button" role="tab" id={`${prefix}-tab-${t}`} aria-selected={shown === t} aria-controls={shown === t ? `${prefix}-panel-${t}` : undefined} tabIndex={shown === t ? 0 : -1} onClick={(e) => {
+            // Only a person's click animates, which lands a frame later: a tab the page presses itself (an empty History's Bắt đầu ngay clicks the form's tab, then focuses the form) must have switched by then.
+            if (e.isTrusted) withTabTransition(() => onSelect(t));
+            else onSelect(t);
+          }}>
           {labels[t]}
         </button>
       ))}

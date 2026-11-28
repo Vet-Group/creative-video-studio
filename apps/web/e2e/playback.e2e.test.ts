@@ -1,6 +1,7 @@
 // Motion parity (docs/UI-MOTION-PARITY.md, acceptance 3): the Examples clips really play from real video files, and the playback rules hold.
 // A poster is never evidence of motion, so these specs read currentTime and decoded frames from the video elements.
 // With a mouse the Examples tiles wait for it (owner, 2026-11-09); the autoplay rules below run on a phone, where every visible clip still plays.
+// Under reduced motion no loop plays until the member presses Phát video xem trước in the account menu (owner, 2026-11-28; WCAG 2.2.2); e2e/motion-polish covers the switch itself.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page, test } from '@playwright/test';
@@ -30,6 +31,15 @@ const inView = (videos: Locator) =>
     }).length,
   );
 const frames = (video: Locator) => video.evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames);
+/** The loops stay on their poster: still paused at the start after a wait long enough for an autoplay to have begun. */
+const stays = async (page: Page, video: Locator) => {
+  await page.waitForTimeout(700);
+  expect(await video.evaluate((v: HTMLVideoElement) => v.paused && v.currentTime === 0)).toBe(true);
+};
+const resumeLoops = async (page: Page) => {
+  await page.getByRole('button', { name: /^Tài khoản:/ }).click();
+  await page.getByRole('menuitem', { name: 'Phát video xem trước' }).click();
+};
 const evidence = (what: string, data: Record<string, unknown>) => console.info(`[playback] ${what} ${JSON.stringify(data)}`);
 
 test('C1: example clips load from valid sources and move: readyState, currentTime and decoded frames advance', async ({ page }) => {
@@ -126,12 +136,15 @@ test.describe('on a phone', () => {
     evidence('broken source', { width: box.width, height: box.height });
   });
 
-  test('with reduced motion the examples still autoplay, as on the reference site, with no play buttons', async ({ page }) => {
+  test('with reduced motion no example plays and none has a play button; Phát video xem trước then starts those on screen', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const videos = await openExamples(page);
+    await page.waitForTimeout(700); // long enough for an autoplay to have started
+    expect(await playing(videos)).toBe(0);
+    await expect(page.getByRole('button', { name: /^Phát / })).toHaveCount(0);
+    await resumeLoops(page);
     await expect.poll(() => videos.first().evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0);
     expect(await playing(videos)).toBe(await inView(videos));
-    await expect(page.getByRole('button', { name: /^Phát / })).toHaveCount(0);
   });
 
   test('C2: when the browser blocks autoplay each clip shows a play button, and pressing it plays', async ({ page }) => {
@@ -168,26 +181,28 @@ test('the preset banner keeps looping when another preset swaps its clip in plac
   await expect.poll(moving).toBe(true);
 });
 
-test('with reduced motion the Create banner, the preset picker and the Explore prompt grid still loop, as the reference site does', async ({ page }) => {
+test('with reduced motion the Create banner, the preset picker and the Explore prompt grid stay on their posters until Phát video xem trước', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, 'member6');
   await page.goto('/create?preset=gentle-push-in');
   const banner = page.locator('.banner video');
-  await expect.poll(() => banner.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0)).toBe(true);
+  await stays(page, banner);
   await page.getByRole('button', { name: 'Chọn mẫu chuyển động khác' }).click();
   const picked = page.getByRole('list', { name: 'Danh sách mẫu chuyển động' }).locator('.preset-card', { hasText: 'Xoay chậm tại chỗ' }).locator('video');
-  await picked.scrollIntoViewIfNeeded(); // below the POD section, and a loop plays only once it is in view
-  await expect.poll(() => picked.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0)).toBe(true);
+  await picked.scrollIntoViewIfNeeded(); // below the POD section, where a loop would play once it is in view
+  await stays(page, picked);
   await page.keyboard.press('Escape');
 
   await page.goto('/explore');
   const tile = page.getByRole('list', { name: 'Mẫu chuyển động' }).getByRole('link', { name: 'Xoay chậm tại chỗ' }).locator('video');
   await tile.scrollIntoViewIfNeeded();
+  await stays(page, tile);
+  await resumeLoops(page);
   await expect.poll(() => tile.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0)).toBe(true);
 });
 
-test('with reduced motion the Explore model and feature cards and the Apps cards and header still loop', async ({ page }) => {
+test('with reduced motion the Explore model and feature cards and the Apps cards and header stay on their posters until Phát video xem trước', async ({ page }) => {
   // The test server has no samples, so the admin uploads the fixture clip under the slot names first and removes them afterwards.
   const clip = readFileSync(fileURLToPath(new URL('../public/fixtures/examples/example-1.mp4', import.meta.url)));
   const names = ['model-mock-e2e.mp4', 'app-character-swap.mp4', 'feature-try-on.mp4'];
@@ -207,24 +222,29 @@ test('with reduced motion the Explore model and feature cards and the Apps cards
     await page.goto('/explore');
     const model = page.getByRole('list', { name: 'Mô hình' }).getByRole('link', { name: /Mock E2E/ }).locator('video');
     await model.scrollIntoViewIfNeeded();
-    await moves(model);
+    await stays(page, model);
     const feature = page.getByRole('list', { name: 'Công cụ' }).locator('a[href="/try-on"] video');
     await feature.scrollIntoViewIfNeeded();
-    await moves(feature);
+    await stays(page, feature);
 
     await page.goto('/apps');
     const card = page.getByRole('list', { name: 'Danh sách ứng dụng' }).locator('a[href="/apps/character-swap"] video');
     await card.scrollIntoViewIfNeeded();
-    await moves(card);
+    await stays(page, card);
 
     await page.goto('/apps/character-swap');
+    await stays(page, page.locator('.head-loop video'));
+    await resumeLoops(page); // the choice is the device's, so the next pages play at once
     await moves(page.locator('.head-loop video'));
+    await page.goto('/apps');
+    await card.scrollIntoViewIfNeeded();
+    await moves(card);
   } finally {
     await asAdmin((name) => page.request.delete(`/api/admin/samples/${name}`));
   }
 });
 
-test('with reduced motion the About clips still loop: a step tile and the result loop under the steps', async ({ page }) => {
+test('with reduced motion the About clips stay on their posters until Phát video xem trước: a step tile and the result loop under the steps', async ({ page }) => {
   const clip = readFileSync(fileURLToPath(new URL('../public/fixtures/examples/example-1.mp4', import.meta.url)));
   const names = ['about-create-step-1.mp4', 'about-create-loop.mp4'];
   const asAdmin = async (each: (name: string) => Promise<{ ok(): boolean }>) => {
@@ -241,6 +261,9 @@ test('with reduced motion the About clips still loop: a step tile and the result
     await page.goto('/create');
     await page.getByRole('tab', { name: 'Giới thiệu' }).click();
     const moves = (video: Locator) => expect.poll(async () => { await video.scrollIntoViewIfNeeded(); return video.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0); }).toBe(true);
+    await stays(page, page.locator('.about-media video').first());
+    await stays(page, page.locator('.about-loop video'));
+    await resumeLoops(page);
     await moves(page.locator('.about-media video').first());
     await moves(page.locator('.about-loop video'));
   } finally {
@@ -248,7 +271,7 @@ test('with reduced motion the About clips still loop: a step tile and the result
   }
 });
 
-test('with reduced motion the Marketing format header and the hook and location pickers still loop, as on Fash; a chosen hook shows its still', async ({ page }) => {
+test('with reduced motion the Marketing format header and the hook and location pickers stay on their posters until Phát video xem trước; a chosen hook shows its still', async ({ page }) => {
   const clip = readFileSync(fileURLToPath(new URL('../public/fixtures/examples/example-1.mp4', import.meta.url)));
   const still = readFileSync(fileURLToPath(new URL('../public/fixtures/examples/example-1.jpg', import.meta.url)));
   const files: [string, Buffer, string][] = [['marketing-format-ugc.mp4', clip, 'video/mp4'], ['marketing-hook-blizzard.mp4', clip, 'video/mp4'], ['marketing-hook-blizzard.jpg', still, 'image/jpeg'], ['marketing-location-gym.mp4', clip, 'video/mp4']];
@@ -265,18 +288,23 @@ test('with reduced motion the Marketing format header and the hook and location 
     await signIn(page, 'member6');
     await page.goto('/marketing-studio');
     const moves = (video: Locator) => expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0)).toBe(true);
-    await moves(page.locator('.head-loop video'));
+    await stays(page, page.locator('.head-loop video'));
 
     const hookBox = page.getByRole('button', { name: /^Hook/ });
     await hookBox.click();
     const hooks = page.getByRole('dialog', { name: 'Chọn hook' });
-    await moves(hooks.getByRole('option', { name: 'Bão tuyết', exact: true }).locator('video'));
+    await stays(page, hooks.getByRole('option', { name: 'Bão tuyết', exact: true }).locator('video'));
     await hooks.getByRole('option', { name: 'Bão tuyết', exact: true }).click();
     await expect(hookBox.locator('img')).toHaveAttribute('src', '/api/samples/marketing-hook-blizzard.jpg');
     await expect(hookBox.locator('video')).toHaveCount(0);
 
     await page.getByRole('button', { name: /^Bối cảnh/ }).click();
-    await moves(page.getByRole('dialog', { name: 'Chọn bối cảnh' }).getByRole('option', { name: 'Phòng tập', exact: true }).locator('video'));
+    const place = page.getByRole('dialog', { name: 'Chọn bối cảnh' }).getByRole('option', { name: 'Phòng tập', exact: true }).locator('video');
+    await stays(page, place);
+    await page.keyboard.press('Escape');
+    await resumeLoops(page);
+    await page.getByRole('button', { name: /^Bối cảnh/ }).click();
+    await moves(place);
   } finally {
     await asAdmin((name) => page.request.delete(`/api/admin/samples/${name}`));
   }

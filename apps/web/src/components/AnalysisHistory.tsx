@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { analysisError, analysisFormat, mergeShots } from '@/lib/analyze';
 import type { AnalysisRow } from './AnalyzeView';
 import { Icon } from './Icon';
+import { ListSkeleton } from './ListSkeleton';
 import { LoadError } from './LoadError';
 
 const WHEN: Intl.DateTimeFormatOptions = { dateStyle: 'short', timeStyle: 'short' };
@@ -100,12 +101,7 @@ export function AnalysisHistory({
   /** Delete a finished (succeeded or failed) analysis of the caller's own (none is offered for another member's); the caller confirms. */
   onDelete: (a: AnalysisRow) => void;
 }) {
-  if (loading && items.length === 0)
-    return (
-      <p className="muted" role="status">
-        Đang tải…
-      </p>
-    );
+  if (loading && items.length === 0) return <ListSkeleton text="Đang tải…" />;
   if (error && items.length === 0) return <LoadError text="Không tải được lịch sử phân tích." onRetry={onRetry} />;
   if (items.length === 0) return <p className="muted">Chưa có phân tích nào. Chọn một video rồi bấm Phân tích để bắt đầu.</p>;
   return (

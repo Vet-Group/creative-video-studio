@@ -105,7 +105,7 @@ export function SampleDetail({ names, index, onIndex, hasDetails = () => true }:
   const backdropLabel = BACKGROUNDS.find(([value]) => backdrop?.sample === `try-on-bg-${value}.jpg`)?.[1] ?? details?.background;
 
   return (
-    <Modal open onClose={() => onIndex(null)} label={`Chi tiết: ${title}`} className="lightbox">
+    <Modal open onClose={() => onIndex(null)} label={`Chi tiết: ${title}`} className="lightbox" zoom>
       <div className="lightbox-media">
         {video ? <video key={name} ref={media} controls autoPlay muted playsInline poster={`/api/samples/${base}.jpg`} src={`/api/samples/${name}`} /> : <img key={name} ref={media} src={`/api/samples/${name}`} alt="Ảnh mẫu" />}
       </div>

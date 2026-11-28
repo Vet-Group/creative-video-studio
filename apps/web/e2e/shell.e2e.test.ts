@@ -206,7 +206,7 @@ test('on a short desktop window the nav scrolls, the account button stays in vie
     }).toPass();
     inside((await menu.boundingBox())!);
     const items = menu.getByRole('menuitem');
-    await expect(items).toHaveText([/^Cài đặt/, /^Hạn mức hôm nay/, /^Bảo mật/, /^Hỗ trợ/, /^Đăng xuất/]);
+    await expect(items).toHaveText([/^Cài đặt/, /^Hạn mức hôm nay/, /^Bảo mật/, /^Hỗ trợ/, /^Tạm dừng video xem trước/, /^Đăng xuất/]);
     for (const item of await items.all()) {
       await expect(item).toBeVisible();
       inside((await item.boundingBox())!);
@@ -263,7 +263,7 @@ test('the account menu works by keyboard: Enter opens it on Cài đặt, the arr
   await expect(chip).toHaveAttribute('aria-expanded', 'true');
   const menu = page.getByRole('menu', { name: 'Tài khoản: E2E Member 1' });
   const items = menu.getByRole('menuitem');
-  await expect(items).toHaveText([/^Cài đặt/, /^Hạn mức hôm nay/, 'Bảo mật', 'Hỗ trợ', 'Đăng xuất']);
+  await expect(items).toHaveText([/^Cài đặt/, /^Hạn mức hôm nay/, 'Bảo mật', 'Hỗ trợ', 'Tạm dừng video xem trước', 'Đăng xuất']);
   await expect(items.first()).toBeFocused();
   await expect(items.first()).toHaveAttribute('aria-keyshortcuts', 'Control+Comma');
   await expect(items.nth(1)).toContainText('/ 1000 clip'); // today's clips against the cap serve.ts sets, fetched on open

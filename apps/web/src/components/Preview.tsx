@@ -1,9 +1,11 @@
 'use client';
 // A looping sample clip: the poster first, then a muted loop while it is on screen. See docs/UI-MOTION-PARITY.md ("Parity matrix").
-// It plays only while visible and the tab is shown, every visible clip at once as on the reference site, reduced motion included (owner, 2026-11-02);
+// It plays only while visible and the tab is shown, every visible clip at once as on the reference site, unless previews are paused (reduced motion by
+// default, or the account menu's choice: lib/preview-pause.ts; owner 2026-11-28);
 // blocked autoplay keeps the poster with a play button; a broken source keeps a poster-sized placeholder.
 // A gallery tile (`onHover`) on a device with a mouse waits for the mouse instead, so a grid of dozens loads only posters (owner, 2026-11-09); a phone still plays what is visible.
 import { useEffect, useRef, useState } from 'react';
+import { restOnPoster, usePreviewsPaused } from '@/lib/preview-pause';
 
 type State = 'idle' | 'playing' | 'blocked' | 'error';
 
@@ -16,6 +18,7 @@ export function Preview({ src, poster, width, height, title, paused = false, onH
   const [state, setState] = useState<State>('idle');
   const [mouse, setMouse] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const stilled = usePreviewsPaused();
 
   // The tile around the clip takes the mouse, since its caption and buttons lie over the clip.
   useEffect(() => {
@@ -53,7 +56,7 @@ export function Preview({ src, poster, width, height, title, paused = false, onH
     return () => document.removeEventListener('visibilitychange', sync);
   }, []);
 
-  const want = visible && !tabHidden && !paused && state !== 'error' && (!mouse || hovered);
+  const want = visible && !tabHidden && !paused && !stilled && state !== 'error' && (!mouse || hovered);
   useEffect(() => {
     const v = video.current;
     if (!v || !want) return;
@@ -72,6 +75,10 @@ export function Preview({ src, poster, width, height, title, paused = false, onH
       setState((s) => (s === 'playing' ? 'idle' : s));
     };
   }, [want, attempt]);
+
+  useEffect(() => {
+    if (stilled && video.current) restOnPoster(video.current);
+  }, [stilled]);
 
   // The button stays until the clip is really playing, so a refused play() leaves a way to try again.
   const showPlay = state === 'blocked';

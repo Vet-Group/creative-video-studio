@@ -1,9 +1,11 @@
 'use client';
-// The account button (the sidebar's bottom chip, or the avatar in the phone top bar) and its menu: Settings, today's clip cap, security, help, sign out.
+// The account button (the sidebar's bottom chip, or the avatar in the phone top bar) and its menu: Settings, today's clip cap, security, help, the switch that
+// pauses the sample loops, sign out.
 import { type CSSProperties, type KeyboardEvent, useId, useRef, useState } from 'react';
 import { api, signOut } from '@/lib/api';
 import { isMac } from '@/lib/sidebar';
 import { NO_CAP } from '@/lib/caps';
+import { savePreviewChoice, usePreviewsPaused } from '@/lib/preview-pause';
 import { initials, levelOf, shareOf } from '@/lib/profile';
 import { Icon, type IconName } from './Icon';
 import type { Section, Usage } from './Settings';
@@ -21,6 +23,7 @@ export function AccountMenu({ name, email, color, variant, onSettings }: { name:
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
+  const stilled = usePreviewsPaused();
   const items = () => [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
 
   function show(at: 'first' | 'last') {
@@ -39,6 +42,10 @@ export function AccountMenu({ name, email, color, variant, onSettings }: { name:
   function choose(start: Section) {
     close(true); // focus on the button first, so the dialog returns it there when it closes
     onSettings(start);
+  }
+  function toggleLoops() {
+    close(true);
+    savePreviewChoice(stilled ? 'playing' : 'paused');
   }
   function onButtonKey(e: KeyboardEvent) {
     if (e.key === 'Escape' && open) {
@@ -128,6 +135,10 @@ export function AccountMenu({ name, email, color, variant, onSettings }: { name:
             </button>
           ))}
           <hr />
+          <button type="button" role="menuitem" tabIndex={-1} onClick={toggleLoops}>
+            <Icon name={stilled ? 'play' : 'pause'} size={16} />
+            <span className="account-item-text">{stilled ? 'Phát video xem trước' : 'Tạm dừng video xem trước'}</span>
+          </button>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => void signOut()}>
             <Icon name="logout" size={16} />
             <span className="account-item-text">Đăng xuất</span>

@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { api, errorText } from '@/lib/api';
 import type { AnalysisRow } from './AnalyzeView';
 import { confirmDialog } from './Confirm';
+import { ListSkeleton } from './ListSkeleton';
 import { LoadError } from './LoadError';
 import { type RemakeRow, RemakeResult } from './RemakePanel';
 
@@ -76,9 +77,7 @@ export function YourRemakes({ slug, exclude, initial }: { slug: string; exclude?
         (state === 'failed' ? (
           <LoadError text="Không tải được video của bạn." onRetry={() => (setState('loading'), setTries((n) => n + 1))} />
         ) : (
-          <p className="muted" role="status">
-            Đang tải…
-          </p>
+          <ListSkeleton text="Đang tải…" />
         ))}
       <ul className="remake-list">
         {shown.map((r) => (

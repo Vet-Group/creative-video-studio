@@ -14,6 +14,7 @@ import { GALLERY_SAMPLES, numberedSamples } from '@/lib/examples';
 import { cardTitleOfFormat, HOOKS, LOCATIONS } from '@/lib/marketing';
 import { PRODUCT_TYPES } from '@/lib/product-types';
 import { activeFilterChips, activeFilters, type ChipKey, dayGroups, filtersFromParams, type LibraryFilters, type LibraryView, libraryQuery, matchesVerdict, mergeFresh, NO_FILTERS, NO_STORE, readView, saveView, type VerdictFilter } from '@/lib/library-view';
+import { usePreviewsPaused } from '@/lib/preview-pause';
 import { alignInputs, reuseHref } from '@/lib/reuse';
 import { SWIPE_START_PX, swipeStep } from '@/lib/swipe';
 import { useMediaQuery } from '@/lib/use-media-query';
@@ -230,6 +231,7 @@ export function ClipCard({ clip, view, index, lead = false, select, selecting = 
   const noun = image ? 'ảnh' : 'clip';
   const mark = verdictText(clip.verdict);
   const video = useRef<HTMLVideoElement>(null);
+  const stilled = usePreviewsPaused();
   const labelId = useId();
   const about = { 'aria-describedby': labelId }; // each action says which item it acts on
 
@@ -349,7 +351,7 @@ export function ClipCard({ clip, view, index, lead = false, select, selecting = 
   // A video loads nothing (its poster stands in) until a mouse rests on it or it takes focus, then plays muted, so the grid can be skimmed without opening each item.
   const play = (on: boolean) => {
     const v = video.current;
-    if (v) on ? void v.play().catch(() => undefined) : v.pause();
+    if (v) on && !stilled ? void v.play().catch(() => undefined) : v.pause();
   };
   return (
     <article className="card lib-card" aria-label={name} data-clip-id={clip.id}>
@@ -716,7 +718,7 @@ export function ClipDetail({ clips, index, stores, admin, boards, makeApp = fals
     );
 
   return (
-    <Modal open onClose={() => onIndex(null)} label={`Chi tiết: ${title}`} className="lightbox">
+    <Modal open onClose={() => onIndex(null)} label={`Chi tiết: ${title}`} className="lightbox" zoom>
       <div
         ref={box}
         className="lightbox-media"

@@ -291,7 +291,7 @@ function HistoryCard({ job, isAdmin, select, selectBatch, onView }: { job: TrayJ
             <video ref={media} controls playsInline preload="metadata" poster={job.posterAssetId ? content(job.posterAssetId) : undefined} src={content(out)} onLoadedMetadata={() => setRevealed(true)} {...reveal} onKeyDown={(e) => e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.preventDefault(), toggleFullscreen(media.current))} />
           )
         ) : WAITING.includes(job.status) ? (
-          <span className="job-media-empty job-media-wait" style={{ aspectRatio: ratioBox(job.ratio) }}>
+          <span className="job-media-empty job-media-wait skeleton" style={{ aspectRatio: ratioBox(job.ratio) }}>
             {/* The first input photo, blurred, behind the wait; a Motion Control or video edit input is a clip, which has no thumbnail. */}
             {job.inputAssetIds[0] && job.feature !== 'motion_control' && job.feature !== 'video_edit' && <img className="job-wait-input" src={thumbUrl(job.inputAssetIds[0])} alt="" onError={(e) => (e.currentTarget.hidden = true)} />}
             <span className="job-wait-status">

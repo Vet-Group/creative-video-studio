@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FEEDBACK_KINDS, FEEDBACK_STATUSES, type FeedbackKind } from '@cvs/db';
 import { ApiError, api, errorText, sendJson, thumbUrl } from '@/lib/api';
 import { Icon } from './Icon';
+import { ListSkeleton } from './ListSkeleton';
 import { LoadError } from './LoadError';
 import { RatingBlock } from './Rating';
 import { BODY_MAX, feedbackTime, KIND_LABEL, type ListedFeedback, MAX_IMAGES, STATUS_LABEL, TITLE_MAX } from '@/lib/feedback';
@@ -118,7 +119,7 @@ export function Feedback() {
       </div>
 
       {loading ? (
-        <p className="muted" role="status">Đang tải…</p>
+        <ListSkeleton text="Đang tải…" />
       ) : loadError ? (
         <LoadError text="Không tải được danh sách góp ý." onRetry={() => setReload((n) => n + 1)} />
       ) : items.length === 0 ? (

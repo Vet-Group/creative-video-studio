@@ -1,8 +1,9 @@
 'use client';
 // The picture of a card: the sample's muted loop when one is uploaded, as the reference site plays on its cards (docs/UI-MOTION-PARITY.md), else its still.
-// The loop plays only while the card is on screen and the tab is shown. Reduced motion does not stop it: the reference site plays its loops
-// regardless, and the owner chose the same for every sample (2026-11-02).
+// The loop plays only while the card is on screen and the tab is shown, and not while previews are paused: under reduced motion by default, or by the
+// member's own choice in the account menu (lib/preview-pause.ts; WCAG 2.2.2, owner 2026-11-28, replacing the 2026-11-02 choice to loop under reduced motion).
 import { useEffect, useRef, useState } from 'react';
+import { restOnPoster, usePreviewsPaused } from '@/lib/preview-pause';
 
 /** `lazy`: a poster downloads at once even with preload="none", so a long grid fetched every still on open; a lazy card sets its poster only once it
  * comes within 800 px of view (also ahead of a horizontal row's scroll, where the browser supports scrollMargin). Only for a box with a fixed shape:
@@ -10,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 export function LoopVideo({ src, poster, lazy = false }: { src: string; poster: string | null; lazy?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [near, setNear] = useState(!lazy);
+  const stilled = usePreviewsPaused();
   useEffect(() => {
     const v = ref.current;
     if (near || !v) return;
@@ -20,6 +22,10 @@ export function LoopVideo({ src, poster, lazy = false }: { src: string; poster: 
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
+    if (stilled) {
+      restOnPoster(v);
+      return;
+    }
     let seen = false;
     const sync = () => {
       if (seen && document.visibilityState === 'visible') v.play().catch(() => {}); // a refused autoplay leaves the poster
@@ -36,7 +42,7 @@ export function LoopVideo({ src, poster, lazy = false }: { src: string; poster: 
       document.removeEventListener('visibilitychange', sync);
       v.pause();
     };
-  }, [src]); // a new src (another preset chosen) loads paused, so the watch starts again
+  }, [src, stilled]); // a new src (another preset chosen) loads paused, so the watch starts again
   return <video ref={ref} src={src} poster={(near && poster) || undefined} muted loop playsInline preload="none" aria-hidden="true" />;
 }
 
