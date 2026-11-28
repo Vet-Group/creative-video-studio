@@ -66,13 +66,36 @@ test('product recolor: picks a swatch and an own colour code, sees the price of 
     };
     (window as unknown as { escNext: () => void }).escNext = () => void (next = null);
   });
-  await expect(page.getByRole('button', { name: 'Lấy màu' })).toBeVisible(); // Chromium has the API, so the button showed at hydration
-  await page.getByRole('button', { name: 'Lấy màu' }).click();
+  await expect(page.getByRole('button', { name: 'Lấy màu', exact: true })).toBeVisible(); // Chromium has the API, so the button showed at hydration
+  await page.getByRole('button', { name: 'Lấy màu', exact: true }).click();
   await expect(hex).toHaveValue('#1A2B3C');
   await page.evaluate(() => (window as unknown as { escNext: () => void }).escNext());
-  await page.getByRole('button', { name: 'Lấy màu' }).click();
+  await page.getByRole('button', { name: 'Lấy màu', exact: true }).click();
   await expect(hex).toHaveValue('#1A2B3C');
   await hex.fill('');
+
+  // "Lấy màu từ ảnh": a 32 px photo of two flat colours is read in the browser, its two colours show as chips, and a chip fills the box; "Thêm màu" still adds it.
+  const drawn = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    [c.width, c.height] = [32, 32];
+    const x = c.getContext('2d')!;
+    x.fillStyle = 'rgb(200, 30, 30)';
+    x.fillRect(0, 0, 16, 32);
+    x.fillStyle = 'rgb(30, 60, 200)';
+    x.fillRect(16, 0, 16, 32);
+    return c.toDataURL('image/png');
+  });
+  await page.getByLabel('Ảnh lấy màu').setInputFiles({ name: 'ref.png', mimeType: 'image/png', buffer: Buffer.from(drawn.split(',')[1]!, 'base64') });
+  const photoColors = page.getByRole('group', { name: 'Màu lấy từ ảnh' });
+  await expect(page.getByRole('status').filter({ hasText: 'Tìm thấy 2 màu trong ảnh' })).toBeVisible();
+  await expect(photoColors.getByRole('button')).toHaveCount(2);
+  await expect(photoColors.getByRole('button', { name: 'Dùng màu #1E3CC8' })).toContainText('#1E3CC8');
+  await photoColors.getByRole('button', { name: 'Dùng màu #C81E1E' }).click();
+  await expect(hex).toHaveValue('#C81E1E');
+  await page.getByRole('button', { name: 'Thêm màu' }).click();
+  await expect(colors.getByRole('checkbox', { name: 'Mã #C81E1E' })).toBeChecked();
+  await colors.getByRole('checkbox', { name: 'Mã #C81E1E' }).click(); // back off the list, so the price below is the two colours' again
+  await expect(colors.getByRole('checkbox', { name: 'Mã #C81E1E' })).toHaveCount(0);
   await expect(runButton(page)).toContainText('$0.30');
   await expect(preview(page)).toContainText(`Đen: ${recolorPrompt('#111111')}`);
   await expect(page.getByText('1 màu còn lại dùng prompt như trên, chỉ khác tên và mã màu.')).toBeVisible();
