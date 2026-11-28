@@ -282,7 +282,7 @@ test('AC 15: the Library downloads two picked results as one zip, and refuses a 
   const zip = readFileSync((await download.path())!);
   expect([...zip.subarray(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
   expect(zip.readUInt32LE(zip.length - 22)).toBe(0x06054b50);
-  expect(zip.readUInt16LE(zip.length - 22 + 10)).toBe(2);
+  expect(zip.readUInt16LE(zip.length - 22 + 10)).toBe(3); // the two results and prompts.csv
 
   const live = (await mine()).map((j) => j.id).filter((id) => id !== gone);
   expect((await page.request.post('/api/library/zip', { data: { ids: [live[0], gone] } })).status()).toBe(403);

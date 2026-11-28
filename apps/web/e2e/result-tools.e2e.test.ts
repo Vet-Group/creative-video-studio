@@ -48,10 +48,16 @@ test('a breed swap batch downloads as a ZIP named by breed, and Xoá nền on a 
   await history(page).getByRole('button', { name: 'Chọn', exact: true }).click();
   for (const breed of ['Golden Retriever', 'Pug']) await history(page).getByRole('checkbox', { name: new RegExp(`^Chọn Đổi giống chó · ${breed} `) }).check();
   const [download] = await Promise.all([page.waitForEvent('download'), history(page).getByRole('button', { name: 'Tải xuống .zip' }).click()]);
-  const names = zipEntries(readFileSync((await download.path())!)).map((e) => e.name).sort();
-  expect(names).toHaveLength(2);
+  const entries = zipEntries(readFileSync((await download.path())!));
+  const names = entries.map((e) => e.name).sort();
+  expect(names).toHaveLength(3);
   expect(names[0]).toMatch(/^\d{8}-e2e-tools-a-golden-retriever-[\w-]{8}\.(png|jpg|webp)$/);
   expect(names[1]).toMatch(/^\d{8}-e2e-tools-a-pug-[\w-]{8}\.(png|jpg|webp)$/);
+  // prompts.csv closes the ZIP: a header, then one row per file that starts with that file's name.
+  expect(entries.at(-1)!.name).toBe('prompts.csv');
+  const rows = entries.at(-1)!.data.toString('utf8').replace(/^﻿/, '').trimEnd().split('\r\n');
+  expect(rows[0]).toMatch(/^Tệp,Loại,Mô hình,/);
+  expect(rows.slice(1).map((r) => r.split(',')[0]).sort()).toEqual(names.slice(0, 2));
 
   // Background Remover: the result copied into a new input of the member's, already in Background Remover's slot.
   await golden.getByRole('button', { name: 'Xoá nền' }).click();
