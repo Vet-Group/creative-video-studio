@@ -776,6 +776,31 @@ describe('POST /api/jobs for an image feature', () => {
       expect((await app('print_fix', 2, { params: { resolution: '1K', color: '#111111' } })).error).toBe('params may hold only resolution, quality, thinking and brief, as text');
     });
 
+    test('the seamless pattern takes a motif photo, a description or both, at most one image, ratio 1:1 only, and is estimated at its three calls', async () => {
+      // A priced Vertex row (a mock row books 0): Nano Banana 2.1 at its 1K and 2K prices, taking two images and other ratios, so only the app's own rules refuse.
+      await pool.query(
+        `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, image_prices, sources, enabled)
+         values ('app-seamless', 'vertex', 'gemini-nano-banana-2.1', 'App seamless', 'image', '{seamless_pattern}', '{auto,1:1,16:9}', '{}', 2, '{"1K": "0.034", "2K": "0.05"}', '{}', true)`,
+      );
+      const m = await newMember();
+      await insertAsset(`${m.id}-i1`, m.id);
+      const post = async (extra: Record<string, unknown>) => {
+        const res = await run(m.cookie, { feature: 'seamless_pattern', modelId: 'app-seamless', assetIds: [m.asset], ratio: '1:1', params: { resolution: '1K' }, ...extra });
+        const body = (await res.json()) as { id?: string; error?: string };
+        const job = body.id ? (await pool.query(`select j.prompt, j.aspect, j.input_asset_ids as inputs, c.usd::text as estimate from jobs j join cost_entries c on c.job_id = j.id and c.kind = 'estimate' where j.id = $1`, [body.id])).rows[0] : undefined;
+        return { status: res.status, error: body.error, job };
+      };
+      for (const ratio of ['auto', '16:9']) expect(await post({ ratio })).toMatchObject({ status: 400, error: 'the seamless pattern is a square tile: ratio 1:1' });
+      expect(await post({ assetIds: [m.asset, `${m.id}-i1`] })).toMatchObject({ status: 400, error: 'the seamless pattern takes at most one image: the motif' });
+      for (const prompt of [undefined, '   ']) expect(await post({ assetIds: [], prompt })).toMatchObject({ status: 400, error: 'the seamless pattern needs a motif photo, a description or both' });
+      // 3 x $0.034 at 1K, 3 x $0.05 at 2K.
+      expect(await post({})).toEqual({ status: 201, error: undefined, job: { prompt: FEATURE_PROMPTS.seamless_pattern, aspect: '1:1', inputs: [m.asset], estimate: '0.1020' } });
+      expect(await post({ assetIds: [], prompt: ' hoa cúc vàng ', params: { resolution: '2K', brief: 'hoa cúc vàng' } })).toEqual({
+        status: 201, error: undefined, job: { prompt: `${FEATURE_PROMPTS.seamless_pattern}. hoa cúc vàng`, aspect: '1:1', inputs: [], estimate: '0.1500' },
+      });
+      expect((await post({ prompt: 'hoa cúc vàng' })).job?.prompt).toBe(`${FEATURE_PROMPTS.seamless_pattern}. hoa cúc vàng`);
+    });
+
     test('Jewelry Try-On takes one or more pieces and then the person, up to the model limit, and stores its fixed instruction', async () => {
       expect((await app('jewelry_try_on', 1)).error).toBe('jewelry_try_on needs 2 images');
       expect((await app('jewelry_try_on', 5)).error).toMatch(/number of images/);

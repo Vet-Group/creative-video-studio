@@ -1278,6 +1278,19 @@ describe('image jobs', () => {
       expect((await costs(fresh)).map((c) => [c.kind, c.usd])).toEqual([['estimate', '0.1500'], ['actual_adjustment', '0.0000']]);
     });
 
+    test('a seamless pattern job makes its three calls at submit, the repairs with the rolled tile inline, and delivers one square PNG billed for the three', async () => {
+      const calls = await startVertex([await pictured()]);
+      const id = await vertexJob();
+      await pool.query(`update jobs set feature = 'seamless_pattern', aspect = '1:1' where id = $1`, [id]);
+      await send(id, 'u5');
+      await waitFor('the job to succeed', async () => (await status(id)) === 'succeeded');
+      expect(calls.n).toBe(3);
+      expect((await job(id)).provider_job_id).toMatch(/^seamless:/);
+      expect((await pool.query('select mime, width, height from assets where id = $1', [(await job(id)).output_asset_id])).rows[0]).toEqual({ mime: 'image/png', width: 16, height: 16 }); // an 8 px answer, worked at 16
+      // The adapter prices each call at the model's 0.15, so the three book 0.45 against the 0.15 this job reserved.
+      expect((await costs(id)).map((c) => [c.kind, c.usd])).toEqual([['estimate', '0.1500'], ['actual_adjustment', '0.3000']]);
+    });
+
     test("other failures are unchanged: a Vertex 503 fails unbilled without a retry, and another image provider's 429 ends failed_unknown with its estimate", async () => {
       const throttled: ImageProvider = {
         ...createMockImageProvider({ runMs: 300, dir: mockDir }),

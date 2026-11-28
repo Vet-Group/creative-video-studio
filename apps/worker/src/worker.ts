@@ -30,6 +30,7 @@ import { dropPreview, storePreview } from './preview';
 import { deleteObject, getObject, putObject } from './storage';
 import { closeStaleAnalyses, reaAnalyzeEnabled, runReaAnalyze } from './analyze';
 import { closeStaleRemakes, reaRemakeEnabled, runRemake, takeOverRemakes } from './remake';
+import { createSeamless, SEAMLESS_JOB } from './seamless';
 import { runSuggestion } from './suggest';
 import { stitchTurntable, turntableDue } from './turntable';
 
@@ -149,6 +150,8 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
   const draining = new AbortController();
   /** Jobs this process is submitting right now. */
   const submitting = new Set<string>();
+  /** A seamless pattern's three calls run at submit; its tile waits here (and in MinIO) for status, as a Vertex outcome does. */
+  const seamless = createSeamless({ put: putObject, get: getObject, delete: deleteObject });
 
   const boss = new PgBoss({ connectionString: deps.connectionString, max: 4 });
   boss.on('error', (e) => log('pg-boss', e));
@@ -211,6 +214,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       const provider = imageProviders[row.provider];
       if (!provider) return undefined;
       const job: ImageProviderJob = { providerJobId: row.provider_job_id, model: await loadImageModel(row.model, row.params.thinking), resolution: row.params.resolution! };
+      if (job.providerJobId.startsWith(SEAMLESS_JOB)) return { status: () => seamless.status(job), cancel: async () => ({ supported: false }), release: () => seamless.release(job) };
       return { status: (): Promise<ProviderStatus> => provider.status(job), cancel: () => provider.cancel(job), release: async (): Promise<void> => provider.release?.(job) };
     }
     const provider = providers[row.provider];
@@ -243,7 +247,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     return claimed;
   }
 
-  /** Calls the provider once. A failure before the call, or a 4xx refusal other than 408 or 429, is a clean release; any other failure once the call is made may have started a billed job. */
+  /** Calls the provider once (a seamless pattern three times, seamless.ts). A failure before the call, or a 4xx refusal other than 408 or 429, is a clean release; any other failure once the call is made may have started a billed job. */
   async function submit(jobId: string, signal: AbortSignal): Promise<void> {
     submitting.add(jobId);
     try {
@@ -281,7 +285,8 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
           const kept = KEPT_INPUT[job.feature];
           const ratio = kept !== undefined && job.aspect === 'auto' ? await closestRatio(await readAsset(job.input_asset_ids.at(kept)), model.ratios) : job.aspect;
           const request: ImageSubmitRequest = { model, prompt: job.prompt, imageUrls, ratio, resolution: job.params.resolution, quality: job.params.quality, thinking: job.params.thinking, view: job.params.view };
-          return { send: () => provider.submit(request) };
+          // A mock job sends one call as any other, so the e2e specs never compose a tile from the mock's file output.
+          return { send: () => (job.feature === 'seamless_pattern' && !job.is_mock ? seamless.submit(provider, request) : provider.submit(request)) };
         }
         const provider = providers[job.provider];
         if (!provider) throw new Error(`no adapter for provider ${job.provider}`);
