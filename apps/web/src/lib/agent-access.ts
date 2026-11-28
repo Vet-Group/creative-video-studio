@@ -1,6 +1,6 @@
-// Agent access (the "Connect AI" settings section): a personal access token (or, later, an OAuth connection) acts as its creator in one workspace. `guard()` is the only place an
-// agent identity is accepted (lib/session.ts): pages and currentUser never read it. Every agent write needs a single-use confirm token bound to the exact
-// request; a paid create goes through the same team and company caps as a browser Run and takes the connection's lock in the transaction that spends.
+// Agent access (the "Connect AI" settings section): a personal access token or an OAuth connection (lib/oauth.ts) acts as its creator in one workspace.
+// `guard()` is the only place an agent identity is accepted (lib/session.ts): pages and currentUser never read it. Every agent write needs a single-use
+// confirm token bound to the exact request; a paid create goes through the same team and company caps as a browser Run and takes the connection's lock in the transaction that spends.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { audit } from '@cvs/core/audit';
@@ -419,8 +419,8 @@ export async function agentPrecheck(g: { session: RequestSession }, request: Req
 /**
  * The last step of a paid create before its insert, in the route's transaction and after the route's own lock (so the lock order is the same everywhere):
  * takes the connection's lock, answers a dry run with 428, a confirm token for this estimate and the connection's spend this month (nothing is
- * written), refuses a confirm for another price
- * (409 confirm_stale with a fresh token), and else spends the nonce with `result`, the answer the route gives, to replay to a resend. Null goes on.
+ * written), refuses a confirm for another price (409 confirm_stale with a fresh token), and else spends the nonce with `result`, the answer the route
+ * gives, to replay to a resend. Null goes on.
  */
 export async function agentCharge(tx: Queryable, call: AgentCall | null, estimate: string | number | null, result: { status: number; body: unknown }): Promise<Response | null> {
   if (!call) return null;
