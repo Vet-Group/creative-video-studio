@@ -1,4 +1,5 @@
 // pnpm ship: the logic behind scripts/ship.ts, kept free of process and filesystem access so it can be tested with an injected runner.
+import { devNull } from 'node:os';
 export const REPO = 'Vet-Group/creative-video-studio';
 export const PUBLIC_LOGIN = 'https://video.vetgroup.net/login';
 export const LOCAL_LOGIN = 'http://127.0.0.1:3400/login';
@@ -366,7 +367,8 @@ export async function ship(opts: Options, d: Deps): Promise<string> {
     }
     return fail(`${what} answered ${out || 'nothing'}, expected 200`);
   };
-  await code(PUBLIC_LOGIN, () => d.run('curl', ['-s', '-m', '20', '-o', '/dev/null', '-w', '%{http_code}', PUBLIC_LOGIN]));
+  // devNull: on Windows spawnSync hands curl '/dev/null' literally, and curl exits 23 (write error) after printing 200. The ssh probe runs on Linux.
+  await code(PUBLIC_LOGIN, () => d.run('curl', ['-s', '-m', '20', '-o', devNull, '-w', '%{http_code}', PUBLIC_LOGIN]));
   await code(`${LOCAL_LOGIN} on the host`, () => ssh(`curl -s -m 20 -o /dev/null -w '%{http_code}' ${LOCAL_LOGIN}`));
   const since = `${startedAt.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
   const j = ssh(`journalctl -u cvs-worker --since ${shq(since)} --no-pager | grep -ciE 'error|fatal' || true`);

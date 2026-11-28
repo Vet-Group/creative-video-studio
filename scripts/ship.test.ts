@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { devNull } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { canSkipCi, checkPr, ciVerdict, IN_FLIGHT_SQL, parseInFlight, parseStatus, prsFromLog, ship, ShipError, summaryLine, TERMINAL, type Deps, type Options } from './ship-logic.ts';
@@ -212,6 +213,14 @@ describe('ship', () => {
       expect(h.calls.filter((c) => c.startsWith('gh pr view 5'))).toHaveLength(views);
       expect(names(h.calls)).toEqual([]);
     }
+  });
+
+  test("the local /login probe writes to the OS null device, not '/dev/null'", async () => {
+    const h = harness([...merged(), ...prod.slice(0, 1), [/vet\.sh status/, statusSeq()], ...prod.slice(2), ...readback], { pr: 5 });
+    await h.run();
+    const probe = h.calls.find((c) => c.startsWith('curl '))!;
+    expect(probe).toContain(` -o ${devNull} `);
+    expect(devNull === '/dev/null' || !probe.includes('/dev/null')).toBe(true);
   });
 
   test('a PR whose merge tree equals its head tree skips CI and deploys', async () => {
