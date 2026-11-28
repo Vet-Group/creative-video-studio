@@ -1,7 +1,7 @@
 // Motion parity (docs/UI-MOTION-PARITY.md, acceptance 3): the Examples clips really play from real video files, and the playback rules hold.
 // A poster is never evidence of motion, so these specs read currentTime and decoded frames from the video elements.
 // With a mouse the Examples tiles wait for it (owner, 2026-11-09); the autoplay rules below run on a phone, where every visible clip still plays.
-// Under reduced motion no loop plays until the member presses Phát video xem trước in the account menu (owner, 2026-11-28; WCAG 2.2.2); e2e/motion-polish covers the switch itself.
+// Under reduced motion no loop plays until the member turns the preview switch on in the account menu (owner, 2026-11-28; WCAG 2.2.2); e2e/motion-polish covers the switch itself.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page, test } from '@playwright/test';

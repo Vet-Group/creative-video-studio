@@ -64,7 +64,7 @@ These are single samples of about 1.4 s; a clip without a source may still be la
 **M.7 is done only when every core item holds.** Core items cannot be deferred:
 
 - **C1** Examples clips play from valid local sources (fixture or company clips) and move: `currentTime` and, where supported, the decoded frame count advance in the playback test.
-- **C2** Fallbacks work: a broken source keeps a poster-sized placeholder; blocked autoplay shows a poster with a play button. Since 2026-11-02 `prefers-reduced-motion` no longer stopped sample loops (owner's choice, matching Fash); on 2026-11-28 the owner reversed it for WCAG 2.2.2: under reduced motion no loop plays and every card shows its poster, until the member presses "Phát video xem trước" in the account menu. That menu item ("Tạm dừng video xem trước" / "Phát video xem trước") is the one switch for every card loop, stored per device (`lib/preview-pause.ts`).
+- **C2** Fallbacks work: a broken source keeps a poster-sized placeholder; blocked autoplay shows a poster with a play button. Since 2026-11-02 `prefers-reduced-motion` no longer stopped sample loops (owner's choice, matching Fash); on 2026-11-28 the owner reversed it for WCAG 2.2.2: under reduced motion no loop plays and every card shows its poster, until the member turns the preview switch on in the account menu. That menu item (a pause or play toggle for card previews) is the one switch for every card loop, stored per device (`lib/preview-pause.ts`).
 - **C3** Create and Library work at 1440×1000, 1280×800, 1024×800, 1023×800 and 390×844, including the drawer, the Create tabs and the sticky Run bar below 1024 px.
 - **C4** Evidence is attached: playback test logs and the screenshot comparison (item 7 below).
 
