@@ -1,7 +1,7 @@
 import type { ChangeEntry } from '../changelog';
 
 export default {
-  at: '2026-11-28T21:12:00+07:00',
+  at: '2026-11-28T21:08:00+07:00',
   kind: 'improved',
   title: 'Vùng an toàn cho TikTok, Reels và Shorts trên video 9:16',
   details: [
