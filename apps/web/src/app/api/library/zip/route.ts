@@ -71,7 +71,7 @@ export async function GET(request: Request) {
     const name = uniqueName(taken, downloadName(r.day, r.name, r.id, image ? safeExtension(r.filename) : 'mp4', itemLabel(r.params)));
     // The prompt is the Library detail's Mô tả: the creator's own words, else a brief. What the Library list hides stays hidden: a closed store's name (from non-Admins) and the cost outside the company workspace.
     const length = r.duration_ms === null ? r.duration_s : Math.round(r.duration_ms / 100) / 10;
-    csv.push([name, image ? 'ảnh' : 'video', r.model_label, r.shape, image ? (r.params.resolution ?? '') : `${length}s`, (r.prompt ?? r.brief ?? '').replaceAll('**', ''), r.name, r.store_name, r.created, company ? r.cost_usd : null]);
+    csv.push([name, image ? 'ảnh' : 'video', r.model_label, r.shape, image ? (r.params.resolution ?? '') : length == null ? '' : `${length}s`, (r.prompt ?? r.brief ?? '').replaceAll('**', ''), r.name, r.store_name, r.created, company ? r.cost_usd : null]);
     return { name, bytes: Number(r.bytes), open: () => getObject(r.s3_key) };
   });
   const sheet = new TextEncoder().encode(toCsv(csv));
