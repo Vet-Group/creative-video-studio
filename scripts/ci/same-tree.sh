@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Decides whether the E2E run of a push to main can be skipped because the exact same tree already passed all six
-# E2E shards on the merged PR's head. It writes `skip=true` or `skip=false` to $GITHUB_OUTPUT (stdout when unset).
+# Decides whether the E2E run of a push to main can be skipped: the merge queue already ran E2E on this exact commit (main is
+# fast-forwarded to the commit the merge_group run tested), or the exact same tree already passed all six E2E shards on the
+# merged PR's head. It writes `skip=true` or `skip=false` to $GITHUB_OUTPUT (stdout when unset).
 # It fails safe: anything unexpected (API error, no PR, several commits, partial results) means skip=false, so the shards run.
 #
 #   same-tree.sh              needs GITHUB_REPOSITORY, GITHUB_SHA, BEFORE (the push's previous main tip), GH_TOKEN
@@ -8,6 +9,16 @@
 set -uo pipefail
 
 SHARDS="1 2 3 4 5 6"
+
+# queue_passed <sha> <runs>
+# <runs> is a stream of workflow-run JSON objects. Prints the reason; returns 0 only when an E2E run of event merge_group on <sha>
+# concluded success. Its same-tree job is skipped, so that success means all six shards passed.
+queue_passed() {
+  local sha=$1 runs=$2 ok
+  ok=$(jq -s --arg sha "$sha" 'any(.[]; .name == "E2E" and .event == "merge_group" and .head_sha == $sha and .conclusion == "success")' <<<"$runs" 2>/dev/null) || { echo "cannot read the merge_group runs"; return 1; }
+  [[ $ok == true ]] || { echo "no E2E run of the merge queue concluded success on $sha"; return 1; }
+  echo "E2E already passed in the merge queue on $sha"
+}
 
 # decide <sha> <pulls> <push tree> <head tree> <check-runs> <commits in the push>
 # <pulls> and <check-runs> are streams of JSON objects. Prints the reason; returns 0 only when every condition holds.
@@ -26,7 +37,12 @@ decide() {
 }
 
 gather() {
-  local r=$GITHUB_REPOSITORY sha=$GITHUB_SHA pulls head push_tree head_tree runs commits
+  local r=$GITHUB_REPOSITORY sha=$GITHUB_SHA queue reason pulls head push_tree head_tree runs commits
+  if queue=$(gh api "repos/$r/actions/runs?head_sha=$sha&event=merge_group" --paginate --jq '.workflow_runs[]') && reason=$(queue_passed "$sha" "$queue"); then
+    echo "$reason"
+    return 0
+  fi
+  echo "${reason:-cannot list the merge_group runs of $sha}; checking the merged PR's head" >&2
   pulls=$(gh api "repos/$r/commits/$sha/pulls" --paginate --jq '.[]') || { echo "cannot list the PRs of $sha"; return 1; }
   head=$(jq -rs --arg sha "$sha" '[.[] | select(.merge_commit_sha == $sha) | .head.sha] | first // empty' <<<"$pulls") || return 1
   [[ $head =~ ^[0-9a-f]{40}$ ]] || { echo "no PR head found for $sha"; return 1; }
@@ -45,10 +61,11 @@ self_test() {
   for i in $SHARDS; do runs+='{"name":"E2E '$i'/6","conclusion":"success"}'$'\n'; done
   # shellcheck disable=SC2016 # a skipped matrix job is reported under its unexpanded name
   runs+='{"name":"E2E ${{ matrix.shard }}/6","conclusion":"skipped"}'$'\n'
-  expect() { # expect <true|false> <label> <decide args...>
+  local check=decide
+  expect() { # expect <true|false> <label> <args of $check...>
     local want=$1 label=$2 got=false
     shift 2
-    decide "$@" >/dev/null 2>&1 && got=true
+    "$check" "$@" >/dev/null 2>&1 && got=true
     [[ $got == "$want" ]] || { echo "FAIL $label: want $want, got $got"; fails=1; }
   }
   expect true "all conditions hold" "$sha" "$pr" t1 t1 "$runs" 1
@@ -65,6 +82,17 @@ self_test() {
   expect false "one shard failed" "$sha" "$pr" t1 t1 "${runs/\"E2E 5\/6\",\"conclusion\":\"success\"/\"E2E 5/6\",\"conclusion\":\"failure\"}" 1
   expect false "one shard still running" "$sha" "$pr" t1 t1 "${runs/\"E2E 2\/6\",\"conclusion\":\"success\"/\"E2E 2/6\",\"conclusion\":null}" 1
   expect false "garbage check-runs" "$sha" "$pr" t1 t1 "not json" 1
+  check=queue_passed
+  local q='{"name":"E2E","event":"merge_group","head_sha":"'$sha'","status":"completed","conclusion":"success"}'
+  expect true "merge queue E2E passed" "$sha" "$q"
+  expect true "merge queue E2E passed among other runs" "$sha" '{"name":"CI","event":"merge_group","head_sha":"'$sha'","conclusion":null}'$'\n'"$q"
+  expect false "merge queue E2E failed" "$sha" "${q/\"success\"/\"failure\"}"
+  expect false "merge queue E2E in progress" "$sha" "${q/\"completed\",\"conclusion\":\"success\"/\"in_progress\",\"conclusion\":null}"
+  expect false "another workflow passed in the queue" "$sha" "${q/\"E2E\"/\"CI\"}"
+  expect false "E2E passed on a push, not the queue" "$sha" "${q/merge_group/push}"
+  expect false "E2E passed in the queue on another commit" bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb "$q"
+  expect false "no merge_group runs" "$sha" ""
+  expect false "garbage merge_group runs" "$sha" "not json"
   [[ $fails == 0 ]] && echo "self-test passed"
   return $fails
 }

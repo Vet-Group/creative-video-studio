@@ -5,6 +5,7 @@ export const LOCAL_LOGIN = 'http://127.0.0.1:3400/login';
 const CI_WORKFLOWS = ['CI', 'E2E'];
 const POLL_MS = 30_000;
 const CI_TIMEOUT_MS = 40 * 60_000;
+const MERGE_TIMEOUT_MS = 60 * 60_000;
 const WATCH_POLL_MS = 60_000;
 const WATCH_TIMEOUT_MS = 90 * 60_000;
 
@@ -71,7 +72,11 @@ export function canSkipCi(mergeTree: string, headTree: string): boolean {
 
 export type CiVerdict = { state: 'success' | 'failure' | 'pending'; detail: string };
 
-/** `gh run list --commit <sha> --json name,status,conclusion` (newest run first): both workflows must be done, success or skipped. */
+/**
+ * `gh run list --commit <sha> --json name,status,conclusion` (newest run first): both workflows must be done, success or skipped.
+ * A commit the merge queue landed has a merge_group run and then a push run of each workflow, so a workflow is done when any of
+ * its runs concluded success or skipped; otherwise its newest run decides between pending and failure.
+ */
 export function ciVerdict(raw: string): CiVerdict {
   let runs: { name: string; status: string; conclusion: string }[];
   try {
@@ -81,12 +86,38 @@ export function ciVerdict(raw: string): CiVerdict {
   }
   const pending: string[] = [];
   for (const name of CI_WORKFLOWS) {
+    if (runs.some((r) => r.name === name && (r.conclusion === 'success' || r.conclusion === 'skipped'))) continue;
     const run = runs.find((r) => r.name === name);
     if (!run) pending.push(`${name} not started`);
     else if (run.status !== 'completed') pending.push(`${name} ${run.status}`);
     else if (run.conclusion !== 'success' && run.conclusion !== 'skipped') return { state: 'failure', detail: `${name} ${run.conclusion}` };
   }
   return pending.length ? { state: 'pending', detail: pending.join(', ') } : { state: 'success', detail: 'CI and E2E done' };
+}
+
+export const MERGE_STATE_QUERY =
+  'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state mergeCommit{oid} mergeQueueEntry{state} autoMergeRequest{enabledAt}}}}';
+
+export type MergeVerdict = { state: 'merged'; oid: string } | { state: 'waiting' | 'dropped' | 'failure'; detail: string };
+
+/** `gh api graphql` with MERGE_STATE_QUERY after `gh pr merge` exited 0, which with a merge queue on main only queues the PR. */
+export function mergeVerdict(raw: string): MergeVerdict {
+  type Pr = { state?: string; mergeCommit?: { oid?: string } | null; mergeQueueEntry?: { state?: string } | null; autoMergeRequest?: object | null };
+  let pr: Pr | undefined;
+  try {
+    pr = JSON.parse(raw).data?.repository?.pullRequest ?? undefined;
+  } catch {
+    return { state: 'failure', detail: 'gh returned something that is not JSON' };
+  }
+  if (!pr) return { state: 'failure', detail: 'gh returned no pull request' };
+  if (pr.state === 'MERGED') {
+    const oid = pr.mergeCommit?.oid ?? '';
+    return /^[0-9a-f]{40}$/.test(oid) ? { state: 'merged', oid } : { state: 'waiting', detail: 'merged, but GitHub shows no merge commit yet' };
+  }
+  if (pr.state !== 'OPEN') return { state: 'failure', detail: `the PR is ${pr.state ?? 'in an unknown state'}` };
+  if (pr.mergeQueueEntry) return { state: 'waiting', detail: `in the merge queue (${pr.mergeQueueEntry.state ?? 'unknown state'})` };
+  if (pr.autoMergeRequest) return { state: 'waiting', detail: 'auto-merge is on, not in the merge queue yet' };
+  return { state: 'dropped', detail: 'the PR is open but neither in the merge queue nor set to auto-merge (removed from the queue, e.g. by a failed check)' };
 }
 
 /** PR numbers from subjects ending in `(#N)`, oldest first. `git log` lists the newest first. */
@@ -174,23 +205,39 @@ export async function ship(opts: Options, d: Deps): Promise<string> {
     }
     if (v.ok) log(`PR #${opts.pr} is open, mergeable, head ${v.head.slice(0, 8)} on ${v.branch}, every check green`);
     if (dry || !v.ok) {
-      log(`would merge: gh pr merge ${opts.pr} --squash --match-head-commit <head>, then delete the branch`);
+      log(`would merge: gh pr merge ${opts.pr} --squash --match-head-commit <head>, wait until it is merged (the merge queue may hold it), then delete the branch`);
       extraPr = opts.pr;
     } else {
       const merge = gh('pr', 'merge', String(opts.pr), '--repo', REPO, '--squash', '--match-head-commit', v.head);
       if (merge.code !== 0) fail(`gh pr merge failed (not retried): ${merge.stderr.trim()}`);
-      log(`merged #${opts.pr}`);
+      // With the merge queue gh may only have queued the PR, and deleting its branch before it merges drops it from the queue.
+      log(`gh pr merge accepted #${opts.pr}; waiting until GitHub shows it merged (polling every 30 s for up to 60 minutes)`);
+      const [owner, name] = REPO.split('/') as [string, string];
+      const kept = `; branch ${v.branch} is kept`;
+      const mergeDeadline = d.now().getTime() + MERGE_TIMEOUT_MS;
+      let dropped = 0;
+      for (;;) {
+        const r = gh('api', 'graphql', '-f', `query=${MERGE_STATE_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${opts.pr}`);
+        if (r.code !== 0) fail(`gh api graphql failed while waiting for #${opts.pr} to merge: ${r.stderr.trim()}${kept}`);
+        const m = mergeVerdict(r.stdout);
+        if (m.state === 'merged') {
+          target = m.oid;
+          break;
+        }
+        if (m.state === 'failure') fail(`#${opts.pr} did not merge: ${m.detail}${kept}`);
+        // Two reads in a row, 30 s apart: the queue has time to register, and a read racing the merge itself is not taken for a drop.
+        dropped = m.state === 'dropped' ? dropped + 1 : 0;
+        if (dropped >= 2) fail(`#${opts.pr} did not merge: ${m.detail}${kept}`);
+        if (d.now().getTime() >= mergeDeadline) fail(`#${opts.pr} did not merge within 60 minutes (${m.detail})${kept}`);
+        log(`not merged yet: ${m.detail}`);
+        await d.sleep(POLL_MS);
+      }
+      log(`merged #${opts.pr} as ${target.slice(0, 8)}`);
       if (v.branch === 'main' || !/^[A-Za-z0-9._/-]+$/.test(v.branch)) log(`WARN: not deleting branch ${v.branch}`);
       else {
         const del = gh('api', '-X', 'DELETE', `repos/${REPO}/git/refs/heads/${v.branch}`);
         log(del.code === 0 ? `deleted remote branch ${v.branch}` : `WARN: could not delete remote branch ${v.branch}: ${del.stderr.trim()}`);
       }
-      for (let i = 0; i < 6 && !target; i++) {
-        const oid = /^[0-9a-f]{40}$/.exec(JSON.parse(gh('pr', 'view', String(opts.pr), '--repo', REPO, '--json', 'mergeCommit').stdout || '{}').mergeCommit?.oid ?? '');
-        if (oid) target = oid[0];
-        else await d.sleep(5000);
-      }
-      if (!target) fail(`#${opts.pr} merged but GitHub gave no merge commit; run pnpm ship without a PR number`);
       prHead = v.head;
     }
   } else log('step 1: no PR given');

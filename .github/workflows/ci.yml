@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The merge queue on main runs the required checks on the commit main will be fast-forwarded to.
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:

@@ -50,16 +50,32 @@ is the ssh profile used for the in-flight count and the read-back. It stops at t
 retries a merge or a deploy. In order:
 
 1. With a PR: it must be open, not a draft, mergeable, with every check on its head green (skipped counts). It is squash-merged with
-   `--match-head-commit`, and the remote branch is deleted through the API (not `--delete-branch`, which removes local worktrees).
+   `--match-head-commit`, it waits until GitHub shows the PR merged (see "Merge queue" below), and only then the remote branch is
+   deleted through the API (not `--delete-branch`, which removes local worktrees).
    The target is the merge commit; with no PR it is `origin/main`.
 2. CI: when the merge commit has the same tree as the PR head whose checks were green, nothing new has to be tested and it deploys
    at once (E2E's "Same tree already tested" does the same on `main`). When the PR was behind `main` the trees differ, so it waits
    up to 40 minutes for the workflows `CI` and `E2E` on the merge commit (success or skipped), failing fast on a failure or cancel.
+   A workflow counts as done when any of its runs on that commit succeeded, so the merge queue's run is enough.
 3. It waits until no row in `jobs`, `analyses` or `remakes` is in a non-terminal state on prod (`--wait-idle`), then runs
    `vet.sh backup` and `vet.sh deploy <full sha>`.
 4. Read-back: `vet.sh status` shows the target commit, or a descendant of it when `main` moved before the gate ran (the gate deploys
    whatever `main` is at), with `cvs-web` and `cvs-worker` active, `/login` answers 200 publicly and on
    the host, and it counts `error|fatal` lines in the `cvs-worker` journal since the deploy started (a warning, not a failure).
+
+Merge queue on `main` (squash; required checks "Typecheck, test, build, checks" and "E2E 1/6" to "E2E 6/6"):
+
+- `gh pr merge N --squash --match-head-commit SHA` now only queues the PR. GitHub tests it on top of `main` and the PRs ahead of it
+  (the `merge_group` runs of `CI` and `E2E`), then fast-forwards `main` to exactly that commit. A failed check drops the PR from
+  the queue. Deleting the head branch also drops it, so never delete it before the PR shows as merged.
+- Right after opening a PR, `gh pr merge N --auto --match-head-commit SHA` lets GitHub queue and merge it once its checks are green,
+  with no polling (no strategy flag is needed: the queue sets squash). Then deploy with `pnpm ship` (no PR number).
+- `pnpm ship N` waits for the queue: it polls every 30 s for up to 60 minutes until the PR is merged, then deletes the branch and
+  deploys the merge commit. It fails at once, keeping the branch, when the PR is closed, or is open on two reads in a row with
+  neither a queue entry nor auto-merge (dropped from the queue). Without the queue the PR is merged at the first read.
+- The push to `main` that follows runs E2E again, but "Same tree already tested" skips the six shards when the `merge_group` E2E
+  run on that exact commit succeeded.
+- Emergency bypass, owner only: `gh pr merge N --admin --squash` merges at once without the queue.
 
 Two sessions can run `pnpm ship` at the same moment: the second deploy waits on `ops.lock` (`install.sh`, shared with backup)
 and runs after the first.
