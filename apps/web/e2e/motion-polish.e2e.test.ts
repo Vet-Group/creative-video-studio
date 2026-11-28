@@ -147,24 +147,21 @@ test('under reduced motion the shell takes no view-transition name and a move be
   await expect(page).toHaveURL(/\/library/);
 });
 
-test('switching a tool tab runs inside a view transition, and still switches under reduced motion', async ({ page }) => {
+// The tabs keep their own panel fade (motion.e2e); a view transition would run the switch a frame late, so a tab starts none and has switched when the click returns.
+test('a tool tab has switched when its click returns and starts no view transition', async ({ page }) => {
   const calls = await watchTransitions(page);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page, 'member6');
   await page.goto('/create');
   await expect(modelButton(page)).toContainText('Mock E2E'); // hydrated: the tab click lands
-  await page.getByRole('tab', { name: 'Ví dụ' }).click();
-  await expect(page.getByRole('tab', { name: 'Ví dụ' })).toHaveAttribute('aria-selected', 'true');
-  expect(await calls()).toContain('tab');
-  await page.getByRole('tab', { name: 'Lịch sử' }).click();
-  await expect(page.getByRole('tab', { name: 'Lịch sử' })).toHaveAttribute('aria-selected', 'true');
-
   const before = (await calls()).length;
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.getByRole('tab', { name: 'Giới thiệu' }).click();
-  await expect(page.getByRole('tab', { name: 'Giới thiệu' })).toHaveAttribute('aria-selected', 'true');
-  expect((await calls()).slice(before)).not.toContain('tab');
+  for (const name of ['Ví dụ', 'Lịch sử', 'Giới thiệu']) {
+    const tab = page.getByRole('tab', { name, exact: true });
+    await tab.click();
+    expect(await tab.getAttribute('aria-selected')).toBe('true'); // no frame's wait
+  }
+  expect((await calls()).slice(before)).toEqual([]);
 });
 
 /** Records the dialog animations the lightbox zoom starts (its keyframes and duration), apart from the backdrop's. */

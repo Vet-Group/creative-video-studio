@@ -299,18 +299,17 @@ button.primary:hover:not(:disabled), .runbar button.primary.run:hover:not(:disab
 @keyframes model-pop-in { from { opacity: 0; scale: .96; } }
 @keyframes vt-fade-in { from { opacity: 0; } }
 @keyframes vt-fade-out { to { opacity: 0; } }
-/* View transitions: a move between pages (app/(app)/template.tsx) and a tab switch (lib/view-transition.ts). The page leaving fades out fast, the one arriving fades in, opacity only.
+/* View transitions: a move between pages (app/(app)/template.tsx). The page leaving fades out fast, the one arriving fades in, opacity only.
    The sidebar and top bar take names of their own and swap in place, as does the rest of the page, so only the content ever animates. The overlay never takes the pointer, so a click
    during a transition still lands; a browser without the API never starts one, and under reduced motion every animation below is off. */
 :root::view-transition { pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
   .sidebar { view-transition-name: shell-sidebar; }
   .topbar { view-transition-name: shell-topbar; }
-  :root:active-view-transition-type(tab) [role='tabpanel']:not([hidden]) { view-transition-name: tab-panel; }
-  ::view-transition-group(root), ::view-transition-group(shell-sidebar), ::view-transition-group(shell-topbar), ::view-transition-group(tab-panel), ::view-transition-group(.page-in), ::view-transition-group(.page-out) { animation: none; }
+  ::view-transition-group(root), ::view-transition-group(shell-sidebar), ::view-transition-group(shell-topbar), ::view-transition-group(.page-in), ::view-transition-group(.page-out) { animation: none; }
   ::view-transition-old(root), ::view-transition-old(shell-sidebar), ::view-transition-old(shell-topbar) { display: none; }
-  ::view-transition-new(root), ::view-transition-new(shell-sidebar), ::view-transition-new(shell-topbar), ::view-transition-new(tab-panel) { animation: none; mix-blend-mode: normal; }
-  ::view-transition-old(.page-out), ::view-transition-old(tab-panel) { animation: vt-fade-out var(--dur-press) var(--ease-out) both; mix-blend-mode: normal; }
+  ::view-transition-new(root), ::view-transition-new(shell-sidebar), ::view-transition-new(shell-topbar) { animation: none; mix-blend-mode: normal; }
+  ::view-transition-old(.page-out) { animation: vt-fade-out var(--dur-press) var(--ease-out) both; mix-blend-mode: normal; }
   ::view-transition-new(.page-in) { animation: vt-fade-in var(--dur-fast) var(--ease-out) both; }
 }
 @media (prefers-reduced-motion: reduce) {
