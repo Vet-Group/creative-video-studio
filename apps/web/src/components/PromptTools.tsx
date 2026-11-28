@@ -152,7 +152,7 @@ export function PromptTools({ feature, format, value, onChange, maxLength, onRun
               </button>
             )}
           </div>
-          {ai.busy && [0, 1, 2].map((i) => <span key={i} className={s.skeleton} />)}
+          {ai.busy && [0, 1, 2].map((i) => <span key={i} className={`skeleton ${s.skeletonBox}`} />)}
           {/* Numbered to compare, with its direction and length; the Vietnamese summary first to read fast, the English the field takes under it (owner, 2026-11-03). */}
           {ai.options.map((o, i) => {
             const vi = ai.meanings[i];
@@ -195,9 +195,9 @@ export function PromptTools({ feature, format, value, onChange, maxLength, onRun
             <>
               <BusyNote text="Đang dịch sang tiếng Việt…" />
               <span className="busy-lines" aria-hidden="true">
-                <span />
-                <span />
-                <span />
+                <span className="skeleton" />
+                <span className="skeleton" />
+                <span className="skeleton" />
               </span>
             </>
           )}

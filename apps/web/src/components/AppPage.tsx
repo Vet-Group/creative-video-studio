@@ -75,7 +75,7 @@ function ItemChecks({ label, items, picked, onChange, single, children }: { labe
   );
 }
 
-/** The picture of an app on a card and in the page header: its sample loop or still, else a tinted tile with the icon of its category. The loop plays under reduced motion too, as on the reference site's Apps pages. */
+/** The picture of an app on a card and in the page header: its sample loop or still, else a tinted tile with the icon of its category. The loop rests on its poster under reduced motion or when previews are paused (lib/preview-pause.ts). */
 export function AppArt({ app, page, lazy }: { app: AppConfig; page?: boolean; lazy?: boolean }) {
   const media = appMedia(app, useSamples());
   const has = Boolean(media.video || media.poster);

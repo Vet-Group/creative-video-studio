@@ -85,7 +85,7 @@ function Start({ app }: { app?: string }) {
 }
 
 /** A sample's loop or still; the empty stripes while it is not uploaded, so the slot keeps its place.
- * About clips play under reduced motion too (owner, 2026-11-02): they show what a result looks like, and a still poster hid that. */
+ * About clips rest on their poster under reduced motion or when previews are paused (owner, 2026-11-28; the 2026-11-02 choice to play them is replaced). */
 function Media({ name }: { name: string }) {
   return (
     <span className="about-media">

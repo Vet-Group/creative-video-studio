@@ -143,3 +143,19 @@ test('a not-ready Run is a neutral grey whose label reads 4.5:1 in light and in 
     expect(contrast(token(fg), token(bg)), theme).toBeGreaterThanOrEqual(4.5);
   }
 });
+
+// Motion is opt-out for the people who asked for less: the view transitions and the loading sweep animate only inside the no-preference query, and a reduce query
+// switches every view-transition animation off, so a browser that starts one anyway swaps the page at once.
+test('view transitions and the .skeleton sweep animate only under no-preference, and reduced motion turns every view-transition animation off', () => {
+  const css = readFileSync(new URL('./globals.css', import.meta.url), 'utf8');
+  const insideNoPreference = (needle: string) => {
+    const at = css.indexOf(needle);
+    expect(at, needle).toBeGreaterThan(-1);
+    return css.slice(css.lastIndexOf('@media', at), at).startsWith('@media (prefers-reduced-motion: no-preference)');
+  };
+  expect(insideNoPreference('animation: skeleton-sweep')).toBe(true);
+  expect(insideNoPreference('animation: vt-fade-in')).toBe(true);
+  expect(insideNoPreference('animation: vt-fade-out')).toBe(true);
+  expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*::view-transition-group\(\*\), ::view-transition-old\(\*\), ::view-transition-new\(\*\) \{ animation: none !important; \}/);
+  expect(css).toMatch(/:root::view-transition \{ pointer-events: none; \}/); // the overlay never takes a click
+});

@@ -219,7 +219,7 @@ export function AnalysisWait({ row, children }: { row: Pick<AnalysisRow, 'status
   const progress = runProgress(now === undefined ? 0 : Math.max(0, (now - Date.parse(row.createdAt)) / 1000), analysisRun(row.sourceDurationS));
   const elapsed = elapsedLabel(row, now);
   return (
-    <div className="analysis-wait" role="status">
+    <div className="analysis-wait skeleton" role="status">
       <strong>Đang phân tích video…</strong>
       <span className="muted">
         {progress.label}

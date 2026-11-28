@@ -125,6 +125,7 @@
   --dur-fast: 150ms;
   --dur-base: 200ms;
   --dur-slow: 300ms;
+  --dur-sweep: 1.4s; /* one pass of the loading sweep (.skeleton) */
   --ease-out: cubic-bezier(.22, 1, .36, 1);
 }
 /* Dark: chosen in Settings (html[data-theme], set before paint by the root layout), or the system's when nothing is chosen. The login page keeps its own studio look. */
@@ -284,9 +285,36 @@ button.primary:hover:not(:disabled), .runbar button.primary.run:hover:not(:disab
   .model-pop { animation: model-pop-in var(--dur-fast) var(--ease-out); transform-origin: left top; }
   .model-pop[data-from='above'] { transform-origin: left bottom; }
 }
+/* The one loading placeholder, for a list, a grid or a wait: the quiet surface, with a soft light sweeping across it when motion is welcome and a still block
+   under reduced motion. Each place adds its own size and radius. */
+.skeleton { background-color: var(--surface-2); }
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton { background-image: linear-gradient(90deg, transparent 25%, rgb(var(--tint) / .08) 50%, transparent 75%); background-size: 200% 100%; animation: skeleton-sweep var(--dur-sweep) linear infinite; }
+}
+@keyframes skeleton-sweep { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.skeleton-rows { display: grid; gap: 8px; }
+.skeleton-rows > .skeleton { height: 56px; border-radius: 10px; }
 @keyframes toast-in { from { opacity: 0; translate: 0 12px; } }
 @keyframes panel-in { from { opacity: 0; } }
 @keyframes model-pop-in { from { opacity: 0; scale: .96; } }
+@keyframes vt-fade-in { from { opacity: 0; } }
+@keyframes vt-fade-out { to { opacity: 0; } }
+/* View transitions: a move between pages (app/(app)/template.tsx). The page leaving fades out fast, the one arriving fades in, opacity only.
+   The sidebar and top bar take names of their own and swap in place, as does the rest of the page, so only the content ever animates. The overlay never takes the pointer, so a click
+   during a transition still lands; a browser without the API never starts one, and under reduced motion every animation below is off. */
+:root::view-transition { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar { view-transition-name: shell-sidebar; }
+  .topbar { view-transition-name: shell-topbar; }
+  ::view-transition-group(root), ::view-transition-group(shell-sidebar), ::view-transition-group(shell-topbar), ::view-transition-group(.page-in), ::view-transition-group(.page-out) { animation: none; }
+  ::view-transition-old(root), ::view-transition-old(shell-sidebar), ::view-transition-old(shell-topbar) { display: none; }
+  ::view-transition-new(root), ::view-transition-new(shell-sidebar), ::view-transition-new(shell-topbar) { animation: none; mix-blend-mode: normal; }
+  ::view-transition-old(.page-out) { animation: vt-fade-out var(--dur-press) var(--ease-out) both; mix-blend-mode: normal; }
+  ::view-transition-new(.page-in) { animation: vt-fade-in var(--dur-fast) var(--ease-out) both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
 select { border: 1px solid transparent; border-radius: 8px; background: var(--fill); }
 /* A select with a see-through background opens its list on the system's white: the options keep the theme's own colours instead. */
 option { background-color: var(--surface); color: var(--ink); }
@@ -503,7 +531,7 @@ dialog.modal.jobs-drawer[open] { animation: jobs-drawer-in .28s cubic-bezier(.2,
 .job-media img { cursor: zoom-in; }
 .job-media-empty { color: var(--text-muted); font-size: 14px; }
 /* A queued or running job: a pulsing box in the result's ratio, the status inside it (as lobehub's GenerationFeed loading item). */
-.job-media-wait { display: grid; place-items: center; height: 100%; max-width: 100%; border-radius: 12px; background: var(--surface-2); animation: skeleton-pulse 1.4s ease-in-out infinite; }
+.job-media-wait { display: grid; place-items: center; height: 100%; max-width: 100%; border-radius: 12px; }
 .job-media { position: relative; }
 /* The wait shows the job's first input photo, blurred and dimmed; the status, the usual time and a thin bar sit on a solid chip so they read on any photo. */
 .job-media-wait { position: relative; overflow: hidden; }
@@ -544,11 +572,10 @@ dialog.modal.jobs-drawer[open] { animation: jobs-drawer-in .28s cubic-bezier(.2,
 .busy-bar::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; border-radius: inherit; background: var(--brand); animation: busy-slide 1.1s ease-in-out infinite; }
 @keyframes busy-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 .busy-lines { display: grid; gap: 8px; padding: 6px 2px 2px; }
-.busy-lines > span { height: 10px; border-radius: 5px; background: linear-gradient(90deg, rgb(var(--tint) / .07), rgb(var(--tint) / .18), rgb(var(--tint) / .07)); background-size: 200% 100%; animation: busy-shimmer 1.2s linear infinite; }
+.busy-lines > span { height: 10px; border-radius: 5px; }
 .busy-lines > span:nth-child(2) { width: 85%; }
 .busy-lines > span:nth-child(3) { width: 55%; }
-@keyframes busy-shimmer { to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .busy-bar::after { width: 100%; animation: none; opacity: .5; } .busy-lines > span { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .busy-bar::after { width: 100%; animation: none; opacity: .5; } }
 .job-inputs { display: flex; flex-wrap: wrap; gap: 8px !important; margin: 0; padding: 0; list-style: none; }
 .job-inputs img { display: block; width: 48px; height: 48px; object-fit: cover; border-radius: 6px; background: var(--fill); }
 .job-chips { display: flex; gap: 6px; margin: 0; }
@@ -2803,10 +2830,8 @@ dialog.modal.template-sheet { width: 100%; max-width: none; margin: auto 0 0; bo
 .lib-row .danger:hover { background: var(--danger-soft); color: var(--danger); }
 .lib-row > :is([role='alertdialog'], .error) { flex-basis: 100%; margin: 0; padding-left: 68px; font-size: 13px; }
 .lib-row > [role='alertdialog'] button { height: 30px; padding: 0 10px; font-size: 12px; }
-.library-skeleton .skeleton { display: block; aspect-ratio: 3 / 4; border-radius: 14px; background: var(--surface-2); animation: skeleton-pulse 1.4s ease-in-out infinite; }
+.library-skeleton .skeleton { display: block; aspect-ratio: 3 / 4; border-radius: 14px; }
 .library-list.library-skeleton .skeleton { aspect-ratio: auto; height: 77px; border-radius: 0; border-top: 1px solid var(--hairline); }
-@keyframes skeleton-pulse { 50% { opacity: .5; } }
-@media (prefers-reduced-motion: reduce) { .library-skeleton .skeleton, .job-media-wait, .analysis-wait { animation: none; } }
 .library-more, .changelog-more { display: block; height: 36px; margin: 0 auto; padding: 0 20px; border-color: rgb(var(--tint) / .15); font-size: 14px; font-weight: 500; }
 .zip-float { position: sticky; bottom: 16px; z-index: 5; width: fit-content; max-width: 100%; margin: 16px auto 0; padding: 6px 6px 6px 16px; gap: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 24px rgb(var(--shade) / .12); }
 .zip-float > span { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -3311,7 +3336,7 @@ dialog.modal.tool-guide { width: min(52rem, calc(100vw - 2rem)); }
 .analyze-form-title { margin: 0 0 4px; font-size: 16px; line-height: 24px; }
 .analyze-run { display: inline-flex; align-items: center; gap: 6px; } /* the global .icon is a block, which put the chart icon on a line of its own */
 .analysis-wait .job-wait-bar { margin-top: 4px; }
-.analysis-wait { display: grid; gap: 4px; padding: 16px; border-radius: 12px; background: var(--surface-2); animation: skeleton-pulse 1.4s ease-in-out infinite; }
+.analysis-wait { display: grid; gap: 4px; padding: 16px; border-radius: 12px; }
 .analysis-box { container-type: inline-size; min-width: 0; }
 .analysis-result { margin-top: 16px; display: grid; gap: 8px; min-width: 0; }
 .analysis-shots { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
