@@ -84,6 +84,8 @@ describe('sample names and bytes', () => {
   });
   test('takes WebVTT captions (.vtt, text/vtt): UTF-8 text opening with WEBVTT, a byte-order mark allowed', () => {
     expect(['tutorial-try-on.vtt', 'Tutorial.vtt', 'a.srt'].map(sampleType)).toEqual(['text/vtt', null, null]);
+    // The vertical cut of each tutorial (components/About.tsx Tutorial): <name>-9x16 with an mp4, a jpg poster and a vtt.
+    expect(['tutorial-try-on-9x16.mp4', 'tutorial-try-on-9x16.jpg', 'tutorial-try-on-9x16.vtt'].map(sampleType)).toEqual(['video/mp4', 'image/jpeg', 'text/vtt']);
     const text = (s: string) => new TextEncoder().encode(s);
     expect(['WEBVTT\n\n00:00.000 --> 00:02.000\nXin chào', '\uFEFFWEBVTT', 'WEBVTT - phụ đề', 'WEBVTTX', 'webvtt', ''].map((s) => sampleBytesMatch('text/vtt', text(s)))).toEqual([true, true, true, false, false, false]);
     expect([sampleBytesMatch('text/vtt', jpeg), sampleBytesMatch('text/vtt', new Uint8Array([0x57, 0x45, 0x42, 0x56, 0x54, 0x54, 0x0a, 0xff]))]).toEqual([false, false]); // not UTF-8
