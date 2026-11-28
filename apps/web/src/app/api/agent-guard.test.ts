@@ -175,6 +175,32 @@ describe('who a token is', () => {
     expect((await limits.GET(as(ok.token, '/api/me/limits'))).status).toBe(200);
   });
 
+  test('a lower-case scheme and extra spaces still sign in; a known id with a wrong secret is audited on that connection', async () => {
+    const t = await fresh();
+    for (const authorization of [`bearer ${t.token}`, `Bearer  ${t.token}`]) {
+      expect((await limits.GET(req('/api/me/limits', { headers: { authorization } }))).status).toBe(200);
+    }
+    if (oauthKind()) return; // an OAuth access token carries no id to match
+    const id = t.token.split('_')[2]!;
+    const wrong = `cvs_pat_${id}_${'x'.repeat(43)}`;
+    const res = await limits.GET(as(wrong, '/api/me/limits', { headers: { 'cf-connecting-ip': '198.51.100.9' } }));
+    expect([res.status, await errorOf(res)]).toEqual([401, 'unauthenticated']);
+    const rows = (await pool.query(`select actor_id, new_value from audit_entries where action = 'agent.refused' and target = $1`, [`api_token:${t.id}`])).rows;
+    expect(rows).toEqual([{ actor_id: t.userId, new_value: { reason: 'bad_secret' } }]);
+    expect(logged.some((l) => l.includes('agent.auth_fail') && l.includes('"reason":"bad_secret"'))).toBe(true);
+    expect(logged.some((l) => l.includes(wrong))).toBe(false);
+
+    for (let i = 0; i < 6; i++) await limits.GET(as(wrong, '/api/me/limits', { headers: { 'cf-connecting-ip': `198.51.100.${10 + i}` } }));
+    const count = async (tokenId: string) =>
+      (await pool.query(`select count(*)::int as n from audit_entries where action = 'agent.refused' and target = $1`, [`api_token:${tokenId}`])).rows[0].n;
+    expect(await count(t.id)).toBe(5); // at most 5 a minute per connection
+
+    const revoked = await fresh();
+    await pool.query('update api_tokens set revoked_at = now() where id = $1', [revoked.id]);
+    await limits.GET(as(`cvs_pat_${revoked.token.split('_')[2]}_${'x'.repeat(43)}`, '/api/me/limits', { headers: { 'cf-connecting-ip': '198.51.100.30' } }));
+    expect(await count(revoked.id)).toBe(0); // a revoked key is not reported as a bad copy
+  });
+
   test('a demotion pauses the token and a re-promotion restores it', async () => {
     const t = await fresh();
     await pool.query(`update users set role = 'member' where id = $1`, [t.userId]);

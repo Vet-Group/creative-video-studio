@@ -121,6 +121,20 @@ describe('/api/mcp', () => {
     }
   });
 
+  test('a request with no CVS token logs why, never the header value', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const list = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
+      await post(list, { 'cf-connecting-ip': '198.51.100.40' });
+      await post(list, { authorization: 'Bearer ${CVS_AGENT_TOKEN}', 'cf-connecting-ip': '198.51.100.40' });
+      const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('agent.auth_fail'));
+      // No header is an OAuth client's first probe and stays quiet.
+      expect(lines).toEqual(['agent.auth_fail {"reason":"unexpanded_env","ip":"198.51.100.40"}']);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   test('a JSON-RPC batch is 400 batch_not_supported and runs no tool', async () => {
     const a = await agent();
     const call = (id: number) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'whoami', arguments: {} } });
