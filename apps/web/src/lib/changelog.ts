@@ -1,8 +1,9 @@
 // The changelog members read on /changelog (the "What's new" page), in plain Vietnamese: what a member can now do and why it matters, not how it was built.
-// Every pull request with a change a member or an Admin can notice adds one entry file to changelog-entries/, named after its `at`
-// (2026-11-16T16:30:00+07:00 is 20261116-163000.ts), and exporting the entry `satisfies ChangeEntry`. Skip refactors, CI, tests and docs.
-// `at` is the squash-merge time of the pull request (the last one when several are folded together), in Vietnam time (+07:00).
-// It is the real merge time; it no longer has to be later than the entries already live, because a member's seen state is kept per entry.
+// Every pull request with a change a member or an Admin can notice adds one entry file to changelog-entries/, named after its pull request
+// (pr-735.ts), and exporting the entry `satisfies ChangeEntry`. Skip refactors, CI, tests and docs. Older files are named after their `at`
+// (20261116-163000.ts for 2026-11-16T16:30:00+07:00); leave them. A new entry's `prs` must hold the number in its file name.
+// `at` is the time you write the entry (never in the future), in Vietnam time (+07:00); change it if the release time changes.
+// It does not have to be later than the entries already live: the list is sorted by `at`, and a member's seen state is kept per entry.
 // `audience: 'admin'` hides the entry from members (and `kind: 'ops'` is only for such entries). Never write secrets, emails,
 // staff names or internal host names here. Everything an entry holds is shown to the reader, and an entry shows its `prs` to Admins only.
 
@@ -28,5 +29,5 @@ export interface ChangeEntry {
 
 export const KIND_LABEL: Record<ChangeKind, string> = { new: 'Mới', improved: 'Cải tiến', fixed: 'Sửa lỗi', ops: 'Vận hành' };
 
-/** Every entry, newest first: changelog-entries/index.ts is generated from the entry files (scripts/changelog-index.ts). */
-export const CHANGELOG: ChangeEntry[] = ENTRIES;
+/** Every entry, newest first: changelog-entries/index.ts is generated from the entry files (scripts/changelog-index.ts), in file name order. */
+export const CHANGELOG: ChangeEntry[] = [...ENTRIES].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));

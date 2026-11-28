@@ -29,7 +29,7 @@ pnpm typecheck && pnpm test
 node scripts/check-english.mjs
 ```
 
-Every pull request with a change a member or an Admin can notice adds one entry file to `apps/web/src/lib/changelog-entries/` (the "What's new" page), in plain Vietnamese. The file is named after the entry's `at` (`20261116-163000.ts` for `2026-11-16T16:30:00+07:00`); the folder's `index.ts` is generated and not committed, so entries from parallel pull requests never conflict. The rules are at the top of `apps/web/src/lib/changelog.ts`.
+Every pull request with a change a member or an Admin can notice adds one entry file to `apps/web/src/lib/changelog-entries/` (the "What's new" page), in plain Vietnamese. Name a new entry `pr-<number>.ts` (`pr-735.ts`), set `at` to the time you write it (not in the future), and make `prs` hold that number; older files are named after their `at` (`20261116-163000.ts`) and stay as they are. The page sorts by `at`, not by file name. The folder's `index.ts` is generated and not committed, so entries from parallel pull requests never conflict. The rules are at the top of `apps/web/src/lib/changelog.ts`.
 
 ## Autonomous run
 
