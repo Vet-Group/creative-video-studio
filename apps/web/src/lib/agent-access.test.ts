@@ -10,7 +10,7 @@ process.env.BETTER_AUTH_SECRET = randomBytes(32).toString('hex');
 process.env.APP_URL = 'http://localhost';
 
 const { pool } = await import('@/lib/auth');
-const { agentBadPath, agentDenied, agentPrecheck, bodyHash, canonicalJSON, confirmExempt, createPat, hits, ipKey, limited, MAX_ACTIVE_TOKENS, MAX_RATE_KEYS, newPat, readConfirm, signConfirm } = await import('./agent-access');
+const { agentBadPath, agentDenied, agentPrecheck, bodyHash, canonicalJSON, confirmExempt, createPat, headerProblem, hits, ipKey, limited, MAX_ACTIVE_TOKENS, MAX_RATE_KEYS, newPat, readConfirm, signConfirm } = await import('./agent-access');
 
 beforeAll(async () => {
   await pool.query(`insert into users (id, email, name, role) values ('u-admin', 'a@example.test', 'A', 'admin')`);
@@ -193,6 +193,19 @@ describe('the in-memory rate limiter', () => {
     expect(hits.has('new')).toBe(false);
     expect(limited('tracked', 5)).toBe(0);
     expect(hits.get('tracked')).toHaveLength(2);
+  });
+
+  test('a header with no CVS token is named by what is wrong with it, never by its value', () => {
+    const cases: [string | null, string][] = [
+      [null, 'no_header'],
+      ['Basic abc', 'not_bearer'],
+      ['Bearer ', 'empty_token'],
+      ['Bearer', 'empty_token'],
+      ['Bearer ${CVS_AGENT_TOKEN}', 'unexpanded_env'],
+      ['bearer $CVS_AGENT_TOKEN', 'unexpanded_env'],
+      ['Bearer sk-something', 'not_cvs_token'],
+    ];
+    for (const [header, want] of cases) expect([header, headerProblem(header)]).toEqual([header, want]);
   });
 
   test('an IPv6 client is keyed by its /64, an IPv4 client by its address', () => {

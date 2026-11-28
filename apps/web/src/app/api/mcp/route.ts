@@ -1,5 +1,5 @@
 import { createMcpHandler, originValidationResponse } from '@modelcontextprotocol/server';
-import { agentContext, agentSession } from '@/lib/agent-access';
+import { agentContext, agentSession, failHits, headerProblem, ipKey, limited } from '@/lib/agent-access';
 import { createServer } from '@/lib/mcp/server';
 import { resourceMetadataUrl } from '@/lib/oauth';
 
@@ -44,7 +44,13 @@ async function serve(request: Request): Promise<Response> {
   const badOrigin = originValidationResponse(request, [new URL(process.env.APP_URL!).hostname]);
   if (badOrigin) return badOrigin;
   const agent = await agentSession(request);
-  if (!agent) return unauthorized('unauthenticated', false);
+  if (!agent) {
+    // A header that is not a CVS token is a failed sign-in, otherwise silent: logged and counted like one. No header at all is an OAuth client's first probe.
+    const reason = headerProblem(request.headers.get('authorization'));
+    const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
+    if (reason !== 'no_header' && !limited(`fail:${ipKey(ip)}`, 20, true, failHits)) console.warn(`agent.auth_fail ${JSON.stringify({ reason, ip })}`);
+    return unauthorized('unauthenticated', false);
+  }
   if (agent.error) return agent.error.status === 401 ? unauthorized(((await agent.error.json()) as { error: string }).error, true) : agent.error;
   // The SDK's legacy path runs up to 100 batched messages at once for this one request's unit of the rate limit.
   if (await isBatch(request)) return Response.json({ error: 'batch_not_supported' }, { status: 400 });

@@ -32,6 +32,7 @@ const REFUSED: Record<string, string> = {
   confirm_expired: 'xác nhận đã hết hạn',
   confirm_stale: 'xác nhận đã cũ',
   confirm_used: 'xác nhận đã dùng rồi',
+  bad_secret: 'khoá chép sai hoặc thiếu ký tự',
 };
 // A tool name is one of the MCP server's own (lib/mcp/tools.ts); anything else is not echoed.
 const TOOL = /^[a-z][a-z0-9_]{0,40}$/;

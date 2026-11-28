@@ -22,7 +22,8 @@ export const MAX_ACTIVE_TOKENS = 10;
 export const PAT_DAYS = [7, 30, 90] as const;
 const PAT = /^cvs_pat_([A-Za-z0-9]{12})_[A-Za-z0-9_-]{43}$/;
 const OAT = /^cvs_oat_[A-Za-z0-9_-]{43}$/;
-const BEARER = /^Bearer (cvs_(?:pat|oat)_\S*)$/;
+// The scheme is case-insensitive (RFC 9110 §11.1) and pasted snippets often carry two spaces.
+const BEARER = /^Bearer\s+(cvs_(?:pat|oat)_\S*)$/i;
 const SESSION_COOKIE = /(?:^|;)\s*(?:__Secure-)?better-auth\.session_token=/;
 const CONFIRM_TTL_S = 600;
 /** The largest body a confirm hashes (the clone is held in memory); JSON admin and run bodies are a few KB. */
@@ -222,6 +223,15 @@ export function ipKey(ip: string): string {
   const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
   return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
 }
+/** Why an Authorization header holds no CVS token, for the log only (never the value): what a misconfigured MCP client most often sends. */
+export function headerProblem(header: string | null): string {
+  if (header === null) return 'no_header';
+  const value = /^bearer\b\s*(.*)$/i.exec(header)?.[1];
+  if (value === undefined) return 'not_bearer';
+  if (!value) return 'empty_token';
+  if (value.startsWith('$') || value.includes('${')) return 'unexpanded_env';
+  return 'not_cvs_token';
+}
 const tooMany = (seconds: number) => Response.json({ error: 'rate_limited' }, { status: 429, headers: { 'X-Retry-After': String(seconds) } });
 
 type Resolved = { session: RequestSession; error?: never } | { error: Response; session?: never } | null;
@@ -265,7 +275,18 @@ export async function agentSession(request: Request): Promise<Resolved> {
 
 async function lookup(token: string): Promise<(RequestSession & { agent: AgentInfo }) | string> {
   const pat = PAT.exec(token);
-  if (pat) return connection('t.secret_hash = $1 and t.id = $2', [sha256(token), pat[1]]);
+  if (pat) {
+    const found = await connection('t.secret_hash = $1 and t.id = $2', [sha256(token), pat[1]]);
+    if (found !== 'unknown') return found;
+    // A live connection's id with a wrong secret is a mistyped or truncated copy: show it in that connection's activity.
+    const owner = (
+      await pool.query<{ user_id: string }>(`select user_id from api_tokens where id = $1 and revoked_at is null and (expires_at is null or expires_at > now())`, [pat[1]])
+    ).rows[0]?.user_id;
+    if (!owner) return 'unknown';
+    // At most 5 rows a minute per connection, also for a concurrent burst that passed the per-IP check together.
+    if (!limited(`bad_secret:${pat[1]}`, 5, true, failHits)) await audit(pool, { actorId: owner, action: 'agent.refused', target: `api_token:${pat[1]}`, newValue: { reason: 'bad_secret' } });
+    return 'bad_secret';
+  }
   // An OAuth access token (lib/oauth.ts) names its connection; an expired one is as unknown.
   if (OAT.test(token)) return connection('t.id = (select a.api_token_id from oauth_access_tokens a where a.hash = $1 and a.expires_at > now())', [sha256(token)]);
   return 'unknown';

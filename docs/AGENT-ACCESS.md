@@ -125,13 +125,16 @@ Never a token, secret or hash; the target is `api_token:<id>`.
 | `agent.request` | every agent write that reaches its handler (method, path, workspace, confirm nonce), also when an MCP tool made it |
 | `agent.tool` | every MCP tool call, one row (tool, a 16-hex digest of its arguments, outcome); never the arguments |
 | `agent.read` | every agent GET under `/api/admin/` |
-| `agent.refused` | a request refused before its handler: 400 `bad_path`, 403 `not_allowed_for_agent`, 409 `confirm_invalid` / `confirm_expired` / `confirm_used` (method, path, reason) |
+| `agent.refused` | a request refused before its handler: 400 `bad_path`, 403 `not_allowed_for_agent`, 409 `confirm_invalid` / `confirm_expired` / `confirm_used` (method, path, reason); a 401 `bad_secret` when a PAT names a known id with a wrong secret (a mistyped or truncated copy) |
 | `agent.token_create`, `agent.token_update`, `agent.token_revoke` | token lifecycle, by the Admin who did it (an OAuth code reuse revokes with reason `code_reuse`, a client's own RFC 7009 revoke with `oauth_revoke`) |
 | `agent.oauth_consent` | an Admin approved an OAuth client: client id, its self-declared name, the redirect host, workspace |
 | `agent.oauth_refresh_reuse` | a spent refresh token came back after the grace: the connection was revoked |
 
 Log lines (no audit row): `agent.dry_run` for each 428 of a non-paid write (a dry run is the first step of every write, and the confirmed write
-gets its own row; the 30-a-minute limit bounds them), `agent.auth_fail` for a failed sign-in.
+gets its own row; the 30-a-minute limit bounds them), `agent.auth_fail` for a failed sign-in. On `/api/mcp` an Authorization header that
+holds no CVS token is a failed sign-in too: it logs `agent.auth_fail` with a reason (`not_bearer`, `empty_token`, `unexpanded_env` for a
+`${CVS_AGENT_TOKEN}` the client did not replace, `not_cvs_token`), never the header value, and counts against the per-IP limit. No header at all
+(an OAuth client's first probe) is not logged. The `Bearer` scheme is case-insensitive.
 Spent confirms (`agent_confirms`) are deleted after a day by the daily purge job.
 
 ## Kill switch
@@ -145,7 +148,7 @@ are refused (409 `agent_api_off`) and Settings shows agent access as off. Tokens
 |---|---|
 | 400 `ambiguous_credentials` | a session cookie was sent with the token; send only the token |
 | 400 `bad_path` | encoded slash/backslash or a dot segment in the path |
-| 401 `unauthenticated` / `agent_api_off` | see "What a token is" / "Kill switch" |
+| 401 `unauthenticated` / `agent_api_off` | see "What a token is" / "Kill switch"; the web log's `agent.auth_fail` reason says why (see "Audit") |
 | 403 `not_allowed_for_agent` | the route is in the deny list |
 | 409 `confirm_*` | see "Replay and retries" |
 | 409 `workspace_changed` | an `x-cvs-workspace` header names another workspace than the token's; leave it out |
