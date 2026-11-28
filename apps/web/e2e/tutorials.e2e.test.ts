@@ -8,11 +8,12 @@ import { signIn } from './support.test';
 
 const fixture = (name: string) => readFileSync(fileURLToPath(new URL(`../public/fixtures/examples/${name}`, import.meta.url)));
 
-/** Answers as if an Admin had uploaded these samples: the e2e bucket holds none. */
-async function withSamples(page: Page, names: string[]): Promise<void> {
-  await page.route('**/api/samples', async (r) =>
-    r.fulfill({ json: { samples: [...((await (await r.fetch()).json()) as { samples: object[] }).samples, ...names.map((name) => ({ name, bytes: 1, version: 'v1' }))] } }),
-  );
+/** Answers as if an Admin had uploaded these samples: the e2e bucket holds none. The list answers only once `gate` is open, when given. */
+async function withSamples(page: Page, names: string[], gate?: Promise<void>): Promise<void> {
+  await page.route('**/api/samples', async (r) => {
+    await gate;
+    return r.fulfill({ json: { samples: [...((await (await r.fetch()).json()) as { samples: object[] }).samples, ...names.map((name) => ({ name, bytes: 1, version: 'v1' }))] } });
+  });
   for (const name of names) {
     const type = name.endsWith('.mp4') ? 'video/mp4' : name.endsWith('.vtt') ? 'text/vtt' : 'image/jpeg';
     const body = type === 'text/vtt' ? 'WEBVTT\n\n00:00.000 --> 00:01.000\nThử đồ\n' : fixture(type === 'video/mp4' ? 'example-1.mp4' : 'example-1.jpg');
@@ -82,4 +83,45 @@ test('a tutorial tops the Try On About and the Hướng dẫn page once uploaded
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   expect(Math.abs(box.width / box.height - 16 / 9)).toBeLessThan(0.02);
+});
+
+test('a phone plays the vertical cut in a centred 9:16 box no taller than 75svh that holds its place while the sample list loads; a wider screen keeps 16:9', async ({ page }) => {
+  await signIn(page, 'tutor');
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  await withSamples(page, ['tutorial-try-on.mp4', 'tutorial-try-on.jpg', 'tutorial-try-on-9x16.mp4', 'tutorial-try-on-9x16.jpg', 'tutorial-try-on-9x16.vtt'], gate);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/try-on');
+  await page.getByRole('tab', { name: 'Giới thiệu' }).click();
+  const figure = page.locator('article.about > .about-video');
+  await expect(figure).toHaveAttribute('aria-hidden', 'true'); // the list has not answered: the empty box stands in
+  const held = (await figure.boundingBox())!;
+  await page.evaluate(() => {
+    const w = window as unknown as { cls: number };
+    w.cls = 0;
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[]) if (!e.hadRecentInput) w.cls += e.value;
+    }).observe({ type: 'layout-shift' });
+  });
+  open();
+  const video = figure.locator('video');
+  await expect(video).toHaveAttribute('src', '/api/samples/tutorial-try-on-9x16.mp4?v=v1');
+  await expect(video).toHaveAttribute('poster', '/api/samples/tutorial-try-on-9x16.jpg?v=v1');
+  await expect(video.locator('track')).toHaveAttribute('src', '/api/samples/tutorial-try-on-9x16.vtt?v=v1');
+  const box = (await figure.boundingBox())!;
+  for (const k of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(box[k] - held[k]), `${k}: ${JSON.stringify({ held, box })}`).toBeLessThan(0.5); // the video arrives in the box the stand-in held
+  expect(Math.abs(box.width / box.height - 9 / 16)).toBeLessThan(0.02);
+  expect(box.height).toBeLessThanOrEqual(844 * 0.75 + 1);
+  expect(Math.abs(box.x + box.width / 2 - 195)).toBeLessThan(1);
+  expect(await page.evaluate(() => (window as unknown as { cls: number }).cls)).toBeLessThan(0.01);
+
+  // A wider screen plays the 16:9 files, and a phone again the vertical ones.
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(video).toHaveAttribute('src', '/api/samples/tutorial-try-on.mp4?v=v1');
+  await expect(video).toHaveAttribute('poster', '/api/samples/tutorial-try-on.jpg?v=v1');
+  await expect(video.locator('track')).toHaveCount(0);
+  const wide = (await figure.boundingBox())!;
+  expect(Math.abs(wide.width / wide.height - 16 / 9)).toBeLessThan(0.02);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(video).toHaveAttribute('src', '/api/samples/tutorial-try-on-9x16.mp4?v=v1');
 });

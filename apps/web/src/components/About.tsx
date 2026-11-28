@@ -8,6 +8,7 @@ import { type AboutBlock, type AboutCard, type AboutPage, type SpecModel, withLi
 import { type AboutKey, aboutPath, updatedLabel } from '@/lib/about-updated';
 import { relatedApps } from '@/lib/apps';
 import { cardSample } from '@/lib/examples';
+import { PHONE, useMediaQuery } from '@/lib/use-media-query';
 import { samplesPending, useSamples, versionedSample } from '@/lib/use-samples';
 import { usePageUpdate } from './AboutUpdates';
 import { CardMedia } from './CardMedia';
@@ -15,13 +16,16 @@ import { Icon } from './Icon';
 import { useSmartRemakeEnabled } from './SmartRemakeGate';
 
 /** A page's tutorial video with sound, as the reference site's How to Use clips: its poster under a large play button, then the native controls once
- * started; captions from `<name>.vtt` when uploaded (off by default, the clips burn them in). Nothing until its `<name>.mp4` sample is uploaded. */
+ * started; captions from `<name>.vtt` when uploaded (off by default, the clips burn them in). Nothing until its `<name>.mp4` sample is uploaded.
+ * A phone plays `<name>-9x16.*`, the vertical cut (owner, 2026-11-29), when that mp4 is uploaded, else the 16:9 files. */
 export function Tutorial({ name, title }: { name: string; title: string }) {
   const have = useSamples();
-  const { video, poster } = cardSample(have, name);
+  const tall = useMediaQuery(PHONE) && have.has(`${name}-9x16.mp4`);
+  const base = tall ? `${name}-9x16` : name;
+  const { video, poster } = cardSample(have, base);
   const ref = useRef<HTMLVideoElement>(null);
   const [started, setStarted] = useState(false);
-  // While the sample list loads, the empty 16:9 box keeps the video's place, so the text below does not jump down when the video arrives.
+  // While the sample list loads, the empty box keeps the video's place (16:9, or 9:16 on a phone, by CSS), so the text below does not jump down when the video arrives.
   if (!video) return samplesPending() ? <figure className="about-video" aria-hidden="true" /> : null;
   const start = () => {
     setStarted(true);
@@ -29,9 +33,9 @@ export function Tutorial({ name, title }: { name: string; title: string }) {
     requestAnimationFrame(() => ref.current?.focus()); // the button goes: the keyboard carries on in the player
   };
   return (
-    <figure className="about-video">
+    <figure className={tall ? 'about-video about-video-tall' : 'about-video'}>
       <video ref={ref} src={versionedSample(video)} poster={poster ? versionedSample(poster) : undefined} controls={started} playsInline preload="none" aria-label={`Video hướng dẫn: ${title}`}>
-        {have.has(`${name}.vtt`) && <track kind="captions" src={versionedSample(`/api/samples/${name}.vtt`)} srcLang="vi" label="Tiếng Việt" />}
+        {have.has(`${base}.vtt`) && <track kind="captions" src={versionedSample(`/api/samples/${base}.vtt`)} srcLang="vi" label="Tiếng Việt" />}
       </video>
       {!started && (
         <button type="button" className="about-video-play" aria-label={`Phát video hướng dẫn: ${title}`} onClick={start}>
