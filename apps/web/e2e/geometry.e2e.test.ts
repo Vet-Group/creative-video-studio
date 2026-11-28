@@ -184,7 +184,7 @@ test.describe('1440x1000', () => {
 
   test('S6 page: white background, 16px/24px, rendered font is the self-hosted Inter', async ({ page }) => {
     expect(await css(page.locator('body'), 'background-color', 'font-size', 'line-height')).toEqual(['rgb(255, 255, 255)', '16px', '24px']);
-    expect((await css(page.locator('body'), 'font-family'))[0]).toMatch(/^"Inter Variable", Inter, Arial, sans-serif$/);
+    expect((await css(page.locator('body'), 'font-family'))[0]).toMatch(/^"Inter Variable", Inter, "Inter Fallback", Arial, sans-serif$/);
     const loaded = await page.evaluate(() => [...document.fonts].some((f) => f.family.replaceAll('"', '') === 'Inter Variable' && f.status === 'loaded'));
     expect(loaded, 'an Inter Variable face is loaded from our own files').toBe(true);
   });
