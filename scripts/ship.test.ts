@@ -196,6 +196,24 @@ describe('ship', () => {
     expect(h.calls.some((c) => c.includes(IN_FLIGHT_SQL.slice(0, 40)))).toBe(true);
   });
 
+  test('a PR whose mergeability is still UNKNOWN is read again, then merged', async () => {
+    let reads = 0;
+    const view: [RegExp, () => object] = [/gh pr view 5 .*statusCheckRollup/, () => ({ stdout: pr({ mergeable: reads++ < 2 ? 'UNKNOWN' : 'MERGEABLE' }) })];
+    const h = harness([view, ...merged(), ...prod.slice(0, 1), [/vet\.sh status/, statusSeq()], ...prod.slice(2), ...readback], { pr: 5 });
+    expect(await h.run()).toBe(`deployed ${'b'.repeat(8)} (#11, #12), verified`);
+    expect(reads).toBe(3);
+    expect(h.logs.join('\n')).toContain('mergeability not computed yet');
+  });
+
+  test('a PR that stays UNKNOWN fails after six more reads, and a CONFLICTING one at once', async () => {
+    for (const [mergeable, views] of [['UNKNOWN', 7], ['CONFLICTING', 1]] as const) {
+      const h = harness([[/gh pr view 5 .*statusCheckRollup/, ok(pr({ mergeable }))]], { pr: 5 });
+      await expect(h.run()).rejects.toThrow(`not mergeable (${mergeable})`);
+      expect(h.calls.filter((c) => c.startsWith('gh pr view 5'))).toHaveLength(views);
+      expect(names(h.calls)).toEqual([]);
+    }
+  });
+
   test('a PR whose merge tree equals its head tree skips CI and deploys', async () => {
     const h = harness([...merged(), ...prod.slice(0, 1), [/vet\.sh status/, statusSeq()], ...prod.slice(2), ...readback], { pr: 5 });
     expect(await h.run()).toBe(`deployed ${'b'.repeat(8)} (#11, #12), verified`);

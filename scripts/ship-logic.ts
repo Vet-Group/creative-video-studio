@@ -6,6 +6,8 @@ const CI_WORKFLOWS = ['CI', 'E2E'];
 const POLL_MS = 30_000;
 const CI_TIMEOUT_MS = 40 * 60_000;
 const MERGE_TIMEOUT_MS = 60 * 60_000;
+const UNKNOWN_READS = 6;
+const UNKNOWN_POLL_MS = 5_000;
 const WATCH_POLL_MS = 60_000;
 const WATCH_TIMEOUT_MS = 90 * 60_000;
 
@@ -185,12 +187,20 @@ export async function ship(opts: Options, d: Deps): Promise<string> {
     log(`step 1: reading PR #${opts.pr}${opts.watch ? ' (watching until it is green)' : ''}`);
     const watchDeadline = d.now().getTime() + WATCH_TIMEOUT_MS;
     let seenHead = '';
+    let unknownReads = 0;
     let v: PrVerdict;
     for (;;) {
       const view = gh('pr', 'view', String(opts.pr), '--repo', REPO, '--json', 'state,isDraft,mergeable,headRefOid,headRefName,statusCheckRollup');
       if (view.code !== 0) fail(`gh pr view failed: ${view.stderr.trim()}`);
       v = checkPr(view.stdout);
       if (v.ok) break;
+      // GitHub computes mergeability lazily after main moves, so UNKNOWN usually turns MERGEABLE within seconds; only CONFLICTING is final.
+      if (!v.fatal && JSON.parse(view.stdout).mergeable === 'UNKNOWN' && unknownReads < UNKNOWN_READS) {
+        unknownReads++;
+        log(`mergeability not computed yet, reading again in ${UNKNOWN_POLL_MS / 1000} s (${unknownReads}/${UNKNOWN_READS})`);
+        await d.sleep(UNKNOWN_POLL_MS);
+        continue;
+      }
       if (v.fatal || !opts.watch) return fail(`PR #${opts.pr} is not ready: ${v.reason}`);
       const head = (JSON.parse(view.stdout).headRefOid as string | undefined) ?? '';
       if (head !== seenHead) log(`PR head is ${head.slice(0, 8)}`);
