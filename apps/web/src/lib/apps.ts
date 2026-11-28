@@ -51,7 +51,7 @@ export interface AppConfig {
   ratio?: boolean;
   /** The ratio every Run sends, on an app that makes one shape only (the seamless pattern's square tile, which POST /api/jobs holds it to). */
   fixedRatio?: string;
-  /** Shows the resolution field (Upscale); the options are the keys of the model's prices. */
+  /** Shows the resolution field (Upscale, the seamless pattern); the options are the keys of the model's prices (1K and 2K only for the seamless pattern: api/image-models). */
   resolution?: boolean;
   /** Shows the views (PRODUCT_VIEWS) to pick (the multi-angle app): Run sends one job per view picked, each with its `params.view`. */
   views?: boolean;
@@ -389,6 +389,7 @@ export const APPS: AppConfig[] = [
     prompt: 'optional',
     notePlaceholder: 'Ví dụ: hoa cúc vàng nhỏ trên nền xanh navy',
     fixedRatio: '1:1',
+    resolution: true,
   },
   {
     // Ours too, with its own page (components/SmartRemakeApp.tsx) and off unless both REA flags are on (visibleApps). It spends no job: a remake is video spend

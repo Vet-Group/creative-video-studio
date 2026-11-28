@@ -871,10 +871,10 @@ describe('Sửa lại hình in', () => {
 
 describe('Ảnh lặp liền mạch', () => {
   const app = appBySlug('seamless-pattern')!;
-  it('sits after the print fix and before Smart Remake, as a photo app on its own feature, new from 2026-11-28, with one optional motif slot, a description box and a square tile', () => {
+  it('sits after the print fix and before Smart Remake, as a photo app on its own feature, new from 2026-11-28, with one optional motif slot, a description box, a resolution field and a square tile', () => {
     const slugs = APPS.map((a) => a.slug);
     expect(slugs.indexOf('smart-remake')).toBe(slugs.indexOf('seamless-pattern') + 1);
-    expect(app).toMatchObject({ feature: 'seamless_pattern', category: 'photo', name: 'Ảnh lặp liền mạch', prompt: 'optional', added: '2026-11-28', fixedRatio: '1:1', notePlaceholder: 'Ví dụ: hoa cúc vàng nhỏ trên nền xanh navy' });
+    expect(app).toMatchObject({ feature: 'seamless_pattern', category: 'photo', name: 'Ảnh lặp liền mạch', prompt: 'optional', added: '2026-11-28', fixedRatio: '1:1', resolution: true, notePlaceholder: 'Ví dụ: hoa cúc vàng nhỏ trên nền xanh navy' });
     expect(APPS.filter((a) => a.fixedRatio).map((a) => a.slug)).toEqual(['seamless-pattern']);
     expect(app.slots.map((s) => [s.label, s.inputLabel, !!s.optional, !!s.many])).toEqual([['Hoạ tiết (tuỳ chọn)', 'Ảnh hoạ tiết', true, false]]);
     expect(JOB_APPS.map((a) => a.slug)).toContain('seamless-pattern');
