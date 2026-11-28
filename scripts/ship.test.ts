@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { devNull } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { canSkipCi, checkPr, ciVerdict, IN_FLIGHT_SQL, parseInFlight, parseStatus, prsFromLog, ship, ShipError, summaryLine, TERMINAL, type Deps, type Options } from './ship-logic.ts';
@@ -52,6 +53,9 @@ describe('ciVerdict', () => {
     [[run('CI', 'completed', 'failure'), run('E2E', 'in_progress')], 'failure'],
     [[run('CI', 'completed', 'success'), run('E2E', 'completed', 'cancelled')], 'failure'],
     [[run('lockfile', 'completed', 'failure'), run('CI', 'completed', 'success'), run('E2E', 'completed', 'success')], 'success'],
+    // A commit the merge queue landed: the push runs (newest) follow the merge_group runs.
+    [[run('E2E', 'in_progress'), run('CI', 'completed', 'success'), run('E2E', 'completed', 'success'), run('CI', 'completed', 'success')], 'success'],
+    [[run('E2E', 'in_progress'), run('CI', 'completed', 'success'), run('E2E', 'completed', 'failure'), run('CI', 'completed', 'success')], 'pending'],
   ])('%j is %s', (runs, state) => {
     expect(ciVerdict(JSON.stringify(runs)).state).toBe(state);
   });
@@ -146,12 +150,15 @@ const readback = [
   [/rev-parse --verify b{7}\^/, ok(MERGE)],
   [/merge-base --is-ancestor/, ancestry([[MERGE, MERGE]])],
 ] as [RegExp, () => object][];
+/** The merge state `gh api graphql` returns after `gh pr merge`. */
+const prState = (state: string, over: Record<string, unknown> = {}) =>
+  JSON.stringify({ data: { repository: { pullRequest: { state, mergeCommit: state === 'MERGED' ? { oid: MERGE } : null, mergeQueueEntry: null, autoMergeRequest: null, ...over } } } });
 const merged = (head = HEAD, mergeTree = T1, headTree = T1) =>
   [
     [/gh pr view 5 .*statusCheckRollup/, ok(pr({ headRefOid: head }))],
     [/gh pr merge 5/, ok()],
     [/gh api -X DELETE/, ok()],
-    [/gh pr view 5 .*mergeCommit/, ok(JSON.stringify({ mergeCommit: { oid: MERGE } }))],
+    [/gh api graphql/, ok(prState('MERGED'))],
     [/git -C \/repo fetch/, ok()],
     [/rev-parse origin\/main/, ok(MAIN)],
     [new RegExp(`rev-parse ${MERGE}\\^\\{tree\\}`), ok(mergeTree)],
@@ -190,13 +197,64 @@ describe('ship', () => {
     expect(h.calls.some((c) => c.includes(IN_FLIGHT_SQL.slice(0, 40)))).toBe(true);
   });
 
+  test('a PR whose mergeability is still UNKNOWN is read again, then merged', async () => {
+    let reads = 0;
+    const view: [RegExp, () => object] = [/gh pr view 5 .*statusCheckRollup/, () => ({ stdout: pr({ mergeable: reads++ < 2 ? 'UNKNOWN' : 'MERGEABLE' }) })];
+    const h = harness([view, ...merged(), ...prod.slice(0, 1), [/vet\.sh status/, statusSeq()], ...prod.slice(2), ...readback], { pr: 5 });
+    expect(await h.run()).toBe(`deployed ${'b'.repeat(8)} (#11, #12), verified`);
+    expect(reads).toBe(3);
+    expect(h.logs.join('\n')).toContain('mergeability not computed yet');
+  });
+
+  test('a PR that stays UNKNOWN fails after six more reads, and a CONFLICTING one at once', async () => {
+    for (const [mergeable, views] of [['UNKNOWN', 7], ['CONFLICTING', 1]] as const) {
+      const h = harness([[/gh pr view 5 .*statusCheckRollup/, ok(pr({ mergeable }))]], { pr: 5 });
+      await expect(h.run()).rejects.toThrow(`not mergeable (${mergeable})`);
+      expect(h.calls.filter((c) => c.startsWith('gh pr view 5'))).toHaveLength(views);
+      expect(names(h.calls)).toEqual([]);
+    }
+  });
+
+  test("the local /login probe writes to the OS null device, not '/dev/null'", async () => {
+    const h = harness([...merged(), ...prod.slice(0, 1), [/vet\.sh status/, statusSeq()], ...prod.slice(2), ...readback], { pr: 5 });
+    await h.run();
+    const probe = h.calls.find((c) => c.startsWith('curl '))!;
+    expect(probe).toContain(` -o ${devNull} `);
+    expect(devNull === '/dev/null' || !probe.includes('/dev/null')).toBe(true);
+  });
+
   test('a PR whose merge tree equals its head tree skips CI and deploys', async () => {
     const h = harness([...merged(), ...prod.slice(0, 1), [/vet\.sh status/, statusSeq()], ...prod.slice(2), ...readback], { pr: 5 });
     expect(await h.run()).toBe(`deployed ${'b'.repeat(8)} (#11, #12), verified`);
     expect(names(h.calls)).toEqual(['gh pr merge 5 --repo Vet-Group/creative-video-studio --squash --match-head-commit ' + HEAD, 'bash /repo/scripts/run/vet.sh backup', `bash /repo/scripts/run/vet.sh deploy ${MERGE}`]);
     expect(h.calls.some((c) => c.startsWith('gh run list'))).toBe(false);
     expect(h.calls).toContain('gh api -X DELETE repos/Vet-Group/creative-video-studio/git/refs/heads/feat/x');
+    expect(h.calls.filter((c) => c.startsWith('gh api graphql'))).toHaveLength(1);
     expect(h.logs.join('\n')).toContain('step 3: skipped');
+  });
+
+  test('a PR held by the merge queue is polled until merged, and its branch is deleted only then', async () => {
+    // Auto-merge, then the queue, then one read racing the merge (no entry, not yet MERGED), which is not taken for a drop.
+    const states = [prState('OPEN', { autoMergeRequest: { enabledAt: 'x' } }), prState('OPEN', { mergeQueueEntry: { state: 'AWAITING_CHECKS' } }), prState('OPEN'), prState('MERGED')];
+    let polls = 0;
+    const h = harness([[/gh api graphql/, () => ({ stdout: states[polls++]! })], ...merged(), ...prod.slice(0, 1), [/vet\.sh status/, statusSeq()], ...prod.slice(2), ...readback], { pr: 5 });
+    expect(await h.run()).toBe(`deployed ${'b'.repeat(8)} (#11, #12), verified`);
+    expect(polls).toBe(4);
+    const lastPoll = h.calls.findLastIndex((c) => c.startsWith('gh api graphql'));
+    expect(h.calls.findIndex((c) => c.startsWith('gh api -X DELETE'))).toBe(lastPoll + 1);
+    expect(h.calls[lastPoll]).toContain('number=5');
+    expect(h.logs.join('\n')).toContain('in the merge queue (AWAITING_CHECKS)');
+  });
+
+  test.each([
+    ['dropped from the queue', [prState('OPEN'), prState('OPEN')], /neither in the merge queue nor set to auto-merge/],
+    ['closed', [prState('OPEN', { mergeQueueEntry: { state: 'QUEUED' } }), prState('CLOSED')], /the PR is CLOSED/],
+  ])('a PR %s fails and keeps its branch', async (_name, states, error) => {
+    let polls = 0;
+    const h = harness([[/gh api graphql/, () => ({ stdout: states[polls++]! })], ...merged()], { pr: 5 });
+    await expect(h.run()).rejects.toThrow(error);
+    expect(polls).toBe(2);
+    expect(h.calls.some((c) => c.startsWith('gh api -X DELETE') || c.startsWith('ssh') || c.includes('vet.sh'))).toBe(false);
   });
 
   test('a PR that was behind main waits for CI on the merge commit', async () => {
