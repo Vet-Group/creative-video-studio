@@ -893,9 +893,9 @@ describe('Ảnh lặp liền mạch', () => {
     expect(appInputs(app, { images: [[img('m')]], prompt: '' })).toEqual({ assetIds: ['m'] });
   });
 
-  it('sends a fixed English instruction for a flat, even, edge-to-edge repeat, from the photo or the description that follows it', () => {
+  it('sends a fixed English instruction for a flat, even, edge-to-edge repeat that is one repeat only, from the photo or the description that follows it', () => {
     const prompt = FEATURE_PROMPTS.seamless_pattern!;
-    for (const kept of ['A seamless repeating surface pattern for all-over print', 'from the motif in the photo', 'from the description after this instruction', 'no text, no border, no frame, the pattern fills the whole square edge to edge']) expect(prompt).toContain(kept);
+    for (const kept of ['A seamless repeating surface pattern for all-over print', 'from the motif in the photo', 'from the description after this instruction', 'The square is exactly one repeat', 'never copying, mirroring or tiling any part of it inside the square', 'no text, no border, no frame, the pattern fills the whole square edge to edge']) expect(prompt).toContain(kept);
     expect(prompt).toMatch(/^[ -~]+$/); // English only
     expect(prompt).not.toMatch(/\.$/); // the member's description follows after ". "
   });
