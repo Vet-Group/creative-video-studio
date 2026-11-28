@@ -185,4 +185,16 @@ describe('GET /api/image-models', () => {
       await setEnabled('nano-banana-2.1-vertex', false);
     }
   });
+
+  test('offers the seamless pattern at 1K and 2K only: Nano Banana Pro keeps its 4K for the other features', async () => {
+    await setEnabled('nano-banana-pro-vertex', true);
+    try {
+      const one = (await list('try_on')).find((m) => m.id === 'nano-banana-pro-vertex')!;
+      const [pro] = await list('seamless_pattern');
+      expect(one.resolutions).toEqual(['1K', '2K', '4K']);
+      expect([pro!.id, pro!.resolutions, pro!.prices]).toEqual(['nano-banana-pro-vertex', ['1K', '2K'], { '1K': (Number(one.prices['1K']) * 3).toFixed(4), '2K': (Number(one.prices['2K']) * 3).toFixed(4) }]);
+    } finally {
+      await setEnabled('nano-banana-pro-vertex', false);
+    }
+  });
 });

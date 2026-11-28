@@ -69,6 +69,9 @@ export const extraInputUsd = (endpoint: string, images: number): number => (Obje
 /** The billed model calls one job of `feature` makes: the seamless pattern draws its tile, then repairs its seams twice (apps/worker/src/seamless.ts), so its estimate and shown prices are three images. */
 export const callsPerJob = (feature: string): number => (feature === 'seamless_pattern' ? 3 : 1);
 
+/** The resolutions a seamless pattern is made at: at 4K each of the several RGB pictures a job holds at once is 50 MB, and five jobs may run together. */
+export const SEAMLESS_RESOLUTIONS = ['1K', '2K'];
+
 /** An image model row's prices (resolution to USD) at a thinking level: its `thinking_prices` for the level, or for the default (first) level when the job names none; else `image_prices`. */
 export function imagePricesFor(
   m: { image_prices: Record<string, string>; thinking_levels: string[]; thinking_prices: Record<string, Record<string, string>> | null },

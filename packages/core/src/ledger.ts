@@ -97,10 +97,13 @@ async function bookTo(tx: Queryable, job: JobRow, kind: 'actual_adjustment' | 'l
   await append(tx, job, { kind, usd: target - total, isFinal: true });
 }
 
-/** The larger of the reported cost and the estimate (plan v3 rule); an unbilled failure (cost 0) goes to 0. */
-function closingRow(costUsd: string | number, estimate: number, unbilledAsRelease: boolean): { kind: 'actual_adjustment' | 'release'; target: number } {
+/**
+ * The larger of the reported cost and the estimate (plan v3 rule); an unbilled failure (cost 0) goes to 0. An `exact` cost is booked as it is: the summed calls of a job
+ * of several that failed part-way (apps/worker/src/seamless.ts), which the estimate of all of them would overcharge.
+ */
+function closingRow(costUsd: string | number, estimate: number, unbilledAsRelease: boolean, exact = false): { kind: 'actual_adjustment' | 'release'; target: number } {
   const cost = units(costUsd);
-  return cost === 0 && unbilledAsRelease ? { kind: 'release', target: 0 } : { kind: 'actual_adjustment', target: Math.max(cost, estimate) };
+  return cost === 0 && unbilledAsRelease ? { kind: 'release', target: 0 } : { kind: 'actual_adjustment', target: exact ? cost : Math.max(cost, estimate) };
 }
 
 /** The reservation, written in the transaction that inserts the job (status queued). False when the job is not queued or already has rows. */
@@ -114,8 +117,8 @@ export async function reserve(tx: Queryable, jobId: string, estimateUsd: string 
 export type Settlement =
   /** `tokens`: what the provider billed the job in tokens, when it says (jobs.provider_tokens). */
   | { status: 'succeeded'; costUsd: string | number; outputAssetId: string; posterAssetId: string | null; tokens?: number }
-  /** `billed`: the provider ran and billed the job though we fail it (a clip we reject), so cost 0 keeps the estimate instead of meaning unbilled. */
-  | { status: 'failed'; costUsd: string | number; error: string; billed?: boolean; tokens?: number };
+  /** `billed`: the provider ran and billed the job though we fail it (a clip we reject), so cost 0 keeps the estimate instead of meaning unbilled. `exact`: the cost is the exact sum of the calls billed (ProviderStatus exactCost), booked as it is. */
+  | { status: 'failed'; costUsd: string | number; error: string; billed?: boolean; tokens?: number; exact?: boolean };
 
 /** A running job reached the provider's final state: succeeded, or failed with the cost the provider reports (0 means unbilled). False when it is no longer running. */
 export async function settle(pool: LedgerPool, jobId: string, s: Settlement): Promise<boolean> {
@@ -123,7 +126,7 @@ export async function settle(pool: LedgerPool, jobId: string, s: Settlement): Pr
     const job = await lockJob(tx, jobId);
     const bal = await balance(tx, jobId);
     if (job.status !== 'running' || bal.final) return false;
-    const { kind, target } = closingRow(s.costUsd, bal.estimate, s.status === 'failed' && !s.billed);
+    const { kind, target } = closingRow(s.costUsd, bal.estimate, s.status === 'failed' && !s.billed, s.status === 'failed' && s.exact);
     await bookTo(tx, job, kind, target, bal.total);
     if (s.status === 'succeeded') {
       await tx.query(`update jobs set status = 'succeeded', output_asset_id = $2, poster_asset_id = $3, provider_tokens = $4, finished_at = now() where id = $1`, [jobId, s.outputAssetId, s.posterAssetId, s.tokens ?? null]);
@@ -164,13 +167,13 @@ export async function cancelQueued(pool: LedgerPool, jobId: string, userId: stri
   });
 }
 
-/** The provider reported a final cost for a job we had given up on (timed_out or failed_unknown). A cost of 0 on a failed or canceled job means unbilled and releases the estimate; a late success keeps the larger of the cost and the estimate, as `settle` does. */
-export async function lateBill(pool: LedgerPool, jobId: string, costUsd: string | number, succeeded = false, tokens?: number): Promise<boolean> {
+/** The provider reported a final cost for a job we had given up on (timed_out or failed_unknown). A cost of 0 on a failed or canceled job means unbilled and releases the estimate; a late success keeps the larger of the cost and the estimate, as `settle` does, and so does a failure unless its cost is `exact`. */
+export async function lateBill(pool: LedgerPool, jobId: string, costUsd: string | number, succeeded = false, tokens?: number, exact = false): Promise<boolean> {
   return withTransaction(pool, async (tx) => {
     const job = await lockJob(tx, jobId);
     const bal = await balance(tx, jobId);
     if (bal.final || bal.rows === 0 || !['timed_out', 'failed_unknown'].includes(job.status)) return false;
-    const { kind, target } = closingRow(costUsd, bal.estimate, !succeeded);
+    const { kind, target } = closingRow(costUsd, bal.estimate, !succeeded, !succeeded && exact);
     await bookTo(tx, job, kind === 'release' ? 'release' : 'late_bill', target, bal.total);
     if (tokens !== undefined) await tx.query('update jobs set provider_tokens = $2 where id = $1', [jobId, tokens]);
     return true;

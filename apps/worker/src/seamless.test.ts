@@ -5,7 +5,7 @@ import type { ImageProvider, ImageSubmitRequest, ProviderStatus } from '@cvs/cor
 import { ProviderHttpError } from '@cvs/core/providers/http';
 import sharp from 'sharp';
 import { describe, expect, test } from 'vitest';
-import { boxWeight, createSeamless, crossWeight, FIX1, FIX2, type OutcomeStore, roll, SEAMLESS_JOB, seamlessTile, tileSide } from './seamless';
+import { boxWeight, createSeamless, crossWeight, decode, FIX1, FIX2, type OutcomeStore, roll, SEAMLESS_JOB, seamlessTile, tileSide } from './seamless';
 
 const N = 64;
 const noise = () => randomBytes(N * N * 3);
@@ -43,6 +43,20 @@ describe('the repair weights', () => {
 
   test('works on whole pixels: the tile side is a multiple of 16', () => {
     expect([tileSide(1024), tileSide(2048), tileSide(1030), tileSide(8)]).toEqual([1024, 2048, 1024, 16]);
+  });
+});
+
+describe('decode', () => {
+  test('stretches an off-size, non-square or transparent picture to n x n RGB, transparency on white', async () => {
+    // 70 x 50, the left half opaque red, the right half clear.
+    const rgba = Buffer.alloc(70 * 50 * 4);
+    for (let i = 0; i < 70 * 50; i++) if (i % 70 < 35) rgba.set([200, 10, 10, 255], i * 4);
+    const half = await sharp(rgba, { raw: { width: 70, height: 50, channels: 4 } }).png().toBuffer();
+    const raw = await decode(half, N);
+    expect(raw.length).toBe(N * N * 3);
+    expect([px(raw, 2, N / 2), px(raw, N - 3, N / 2)]).toEqual([[200, 10, 10], [255, 255, 255]]); // the opaque half kept, the clear half white
+    const grey = await sharp(Buffer.alloc(30 * 30, 90), { raw: { width: 30, height: 30, channels: 1 } }).png().toBuffer();
+    expect(px(await decode(grey, N), N / 2, N / 2)).toEqual([90, 90, 90]); // one channel in, three out
   });
 });
 
@@ -115,6 +129,8 @@ describe('createSeamless', () => {
     return { provider, sent, released };
   }
   const statusOf = (s: ReturnType<typeof createSeamless>, providerJobId: string) => s.status({ providerJobId, model, resolution: '1K' });
+  const quick = (store = memory(), deadlineMs?: number) => createSeamless(store, [0, 0, 0], deadlineMs); // the 429 waits skipped
+  const tooMany = () => new ProviderHttpError(429, '{}', 'vertex: HTTP 429 {}');
 
   test('throws a refusal of the first call (a 4xx, a 429) unchanged and keeps nothing: nothing was billed, so the worker releases or queues the job again', async () => {
     for (const status of [400, 429]) {
@@ -126,20 +142,41 @@ describe('createSeamless', () => {
     }
   });
 
-  test('never throws a failure after the first call took: it ends failed at the cost of the calls so far, which settle books up to the estimate', async () => {
-    const cases: [string, (ProviderStatus | Error)[], number, number][] = [
-      ['the first call answered a refusal (unbilled)', [refused], 1, 0],
-      ['the second call answered a refusal', [await ok(), refused], 2, 0.034],
-      ['the second call was refused with a 429', [await ok(), new ProviderHttpError(429, '{}', 'vertex: HTTP 429 {}')], 1, 0.034],
-      ['the third call answered a refusal', [await ok(), await ok(), refused], 3, 0.068],
+  test('never throws a failure after the first call took: it ends failed at the exact cost of the calls billed, which settle books as it is', async () => {
+    const blocked: ProviderStatus = { state: 'failed', error: 'vertex returned no image: a safety block', costUsd: 0.034, costSource: 'estimate' }; // a 200 without an image is billed
+    const cases: [string, (ProviderStatus | Error)[], RegExp, number][] = [
+      ['the first call answered a refusal (unbilled)', [refused], /after 1 of 3 calls: vertex: HTTP 400/, 0],
+      ['the first call was blocked for safety (billed)', [blocked], /after 1 of 3 calls: vertex returned no image/, 0.034],
+      ['the second call answered a refusal', [await ok(), refused], /after 2 of 3 calls: vertex: HTTP 400/, 0.034],
+      ['the second call stayed refused with 429 through every retry', [await ok(), tooMany(), tooMany(), tooMany(), tooMany()], /after 1 of 3 calls: vertex: HTTP 429/, 0.034],
+      ['the third call answered a refusal', [await ok(), await ok(), refused], /after 3 of 3 calls: vertex: HTTP 400/, 0.068],
+      ['the second call was queued, not answered (counted at its estimate)', [await ok(), { state: 'queued' }], /after 2 of 3 calls: Nano Banana 2.1 queued the call/, 0.068],
     ];
-    for (const [what, answers, made, cost] of cases) {
-      const s = createSeamless(memory());
+    for (const [what, answers, error, cost] of cases) {
+      const s = quick();
       const { providerJobId } = await s.submit(fake(answers).provider, req);
       const st = await statusOf(s, providerJobId);
-      expect(st, what).toMatchObject({ state: 'failed', error: expect.stringMatching(new RegExp(`^the seamless pattern stopped after ${made} of 3 calls: vertex: HTTP (400|429)`)) });
+      expect(st, what).toMatchObject({ state: 'failed', error: expect.stringMatching(error), exactCost: true });
       expect((st as { costUsd: number }).costUsd, what).toBeCloseTo(cost, 10);
     }
+  });
+
+  test('sends call 2 or 3 again after a 429, up to three times within the deadline, but never a 4xx or call 1', async () => {
+    const retried = fake([await ok(), tooMany(), tooMany(), await ok(), tooMany(), await ok()]);
+    const s = quick();
+    const { providerJobId } = await s.submit(retried.provider, req);
+    expect(retried.sent.map((r) => r.prompt)).toEqual(['the pattern', FIX1, FIX1, FIX1, FIX2, FIX2]);
+    expect(await statusOf(s, providerJobId)).toMatchObject({ state: 'succeeded' });
+    // Past the deadline no retry starts; a 400 is never sent again.
+    for (const [answers, deadline, sends] of [[[await ok(), tooMany(), await ok()], 0, 2], [[await ok(), new ProviderHttpError(400, '{}', 'vertex: HTTP 400 {}'), await ok()], undefined, 2]] as const) {
+      const once = fake([...answers]);
+      const t = quick(memory(), deadline);
+      expect(await statusOf(t, (await t.submit(once.provider, req)).providerJobId)).toMatchObject({ state: 'failed', exactCost: true });
+      expect(once.sent).toHaveLength(sends);
+    }
+    const first = fake([tooMany(), await ok()]);
+    await expect(quick().submit(first.provider, req)).rejects.toBeInstanceOf(ProviderHttpError);
+    expect(first.sent).toHaveLength(1);
   });
 
   test("sends the job's prompt and motif, then each rolled tile inline with its repair, all at 1:1, and keeps one square PNG at the three calls summed", async () => {
@@ -161,6 +198,8 @@ describe('createSeamless', () => {
     expect(await statusOf(next, providerJobId)).toEqual(st);
     await next.release({ providerJobId, model, resolution: '1K' });
     expect(store.keys.size).toBe(0);
-    expect(await statusOf(createSeamless(store), providerJobId)).toEqual({ state: 'failed', error: 'the seamless pattern was lost when the worker restarted', costUsd: 0.034, costSource: 'estimate' });
+    const lost = await statusOf(createSeamless(store), providerJobId);
+    expect(lost).toMatchObject({ state: 'failed', error: 'the seamless pattern was lost when the worker restarted', costSource: 'estimate', exactCost: true });
+    expect((lost as { costUsd: number }).costUsd).toBeCloseTo(0.102, 10); // all three calls were billed
   });
 });

@@ -76,6 +76,7 @@ export const DEFAULT_OPTIONS: WorkerOptions = {
   globalLimit: 5,
   pollingIntervalSeconds: 2,
   // Vertex's longest submit: 4 calls of 300 s with up to three 60 s waits after a 429 (vertex.ts), 1,380 s. cvs-worker.service's TimeoutStopSec (1,500 s) is above it.
+  // A seamless pattern's submit makes up to three such Vertex calls (seamless.ts), so in the worst case it outlasts the drain and ends failed_unknown with its estimate.
   drainMs: 1_400_000,
   // About 60 s in all; drainMs covers it on a stop.
   saveIdRetryMs: [1_000, 2_000, 4_000, 8_000, 15_000, 30_000],
@@ -211,10 +212,10 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
   /** The status and cancel calls of a job that has a provider id: the model's kind picks the image or the video adapter. Undefined without an adapter. */
   async function adapterFor(row: { provider: string; provider_job_id: string; model: string; kind: string; duration_s: number; params: Record<string, string> }) {
     if (row.kind === 'image') {
-      const provider = imageProviders[row.provider];
+      // A seamless pattern's outcome is the worker's own (seamless.ts): it is read back even when its provider is no longer configured.
+      const provider = row.provider_job_id.startsWith(SEAMLESS_JOB) ? seamless : imageProviders[row.provider];
       if (!provider) return undefined;
       const job: ImageProviderJob = { providerJobId: row.provider_job_id, model: await loadImageModel(row.model, row.params.thinking), resolution: row.params.resolution! };
-      if (job.providerJobId.startsWith(SEAMLESS_JOB)) return { status: () => seamless.status(job), cancel: async () => ({ supported: false }), release: () => seamless.release(job) };
       return { status: (): Promise<ProviderStatus> => provider.status(job), cancel: () => provider.cancel(job), release: async (): Promise<void> => provider.release?.(job) };
     }
     const provider = providers[row.provider];
@@ -589,7 +590,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
         } else if (status.state === 'failed' && status.rateLimited && (await requeueRateLimited(row.id, status.error))) {
           await forget();
         } else if (status.state === 'failed' || status.state === 'canceled') {
-          if (await settle(pool, row.id, { status: 'failed', costUsd: status.costUsd, error: status.error })) await forget();
+          if (await settle(pool, row.id, { status: 'failed', costUsd: status.costUsd, error: status.error, exact: status.exactCost })) await forget();
         } else if (row.expired && (await timeOut(row.id)) && adapter) await adapter.cancel().catch((e) => log(`cancel ${row.id}`, e));
       } catch (e) {
         log(`running job ${row.id}`, e);
@@ -662,7 +663,9 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
             continue;
           }
           if (status.state === 'succeeded' || status.state === 'failed' || status.state === 'canceled') {
-            if (await lateBill(pool, row.id, status.costUsd, status.state === 'succeeded', status.state === 'succeeded' ? status.tokens : undefined)) await adapter.release().catch((e) => log(`release ${row.id}`, e));
+            if (await lateBill(pool, row.id, status.costUsd, status.state === 'succeeded', status.state === 'succeeded' ? status.tokens : undefined, status.state !== 'succeeded' && status.exactCost === true)) {
+              await adapter.release().catch((e) => log(`release ${row.id}`, e));
+            }
             continue;
           }
         }
@@ -777,6 +780,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       // The heartbeat goes on meanwhile, so no other worker takes these submits for lost.
       const deadline = Date.now() + o.drainMs;
       while (submitting.size > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+      // A seamless pattern's submit, up to three Vertex calls, is the likeliest to be cut here.
       if (submitting.size > 0) console.error(`worker: stopping with ${submitting.size} submit(s) still in flight after ${o.drainMs} ms; they end as failed_unknown`);
       stopping.abort();
       clearInterval(heartbeat);

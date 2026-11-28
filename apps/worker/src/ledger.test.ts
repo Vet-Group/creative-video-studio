@@ -112,6 +112,19 @@ describe('settle', () => {
     expect(await statusOf(free)).toBe('failed');
   });
 
+  test("books a failure's exact cost as it is (the calls a seamless pattern made before it stopped), and keeps raising any other failure to the estimate", async () => {
+    const partial = await reservedJob('0.1020', { status: 'running' }); // three calls of 0.034
+    const single = await reservedJob('0.1020', { status: 'running' });
+    const unbilled = await reservedJob('0.1020', { status: 'running' });
+    await settle(pool, partial, { status: 'failed', costUsd: 0.034, error: 'stopped after 1 of 3 calls', exact: true });
+    await settle(pool, single, { status: 'failed', costUsd: 0.034, error: 'crashed late' });
+    await settle(pool, unbilled, { status: 'failed', costUsd: 0, error: 'refused', exact: true });
+    expect((await rowsOf(partial)).map((r) => [r.kind, r.usd])).toEqual([['estimate', '0.1020'], ['actual_adjustment', '-0.0680']]);
+    expect(await total(partial)).toEqual({ usd: '0.0340', is_final: true });
+    expect(await total(single)).toEqual({ usd: '0.1020', is_final: true });
+    expect(await total(unbilled)).toEqual({ usd: '0.0000', is_final: true });
+  });
+
   test('only one of two concurrent settlements books the job', async () => {
     const id = await reservedJob('1.0000', { status: 'running' });
     const results = await Promise.all([
@@ -200,6 +213,15 @@ describe('lateBill', () => {
   test('ignores a job that is still running', async () => {
     const id = await reservedJob('2.0000', { status: 'running' });
     expect(await lateBill(pool, id, 5)).toBe(false);
+  });
+
+  test("books a late failure's exact cost as it is, but a late success and an inexact failure at the estimate at least", async () => {
+    const [exact, inexact, success] = [await reservedJob('0.1020', { status: 'timed_out' }), await reservedJob('0.1020', { status: 'failed_unknown' }), await reservedJob('0.1020', { status: 'timed_out' })];
+    expect(await lateBill(pool, exact, 0.068, false, undefined, true)).toBe(true);
+    expect(await lateBill(pool, inexact, 0.068)).toBe(true);
+    expect(await lateBill(pool, success, 0.068, true, undefined, true)).toBe(true); // exact applies to a failure only
+    expect((await rowsOf(exact)).map((r) => [r.kind, r.usd])).toEqual([['estimate', '0.1020'], ['late_bill', '-0.0340']]);
+    expect([await total(exact), await total(inexact), await total(success)]).toEqual([{ usd: '0.0680', is_final: true }, { usd: '0.1020', is_final: true }, { usd: '0.1020', is_final: true }]);
   });
 });
 

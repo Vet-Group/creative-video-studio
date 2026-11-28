@@ -5,8 +5,9 @@
 // Vertex probe (Nano Banana 2.1, 1K) measured a mean difference of 6.6 across the wrap against 6.67 between neighbouring inside columns.
 // The calls run inside the job's submit (worker.ts), never in its delivery, which is retried and would pay for them again.
 import { randomUUID } from 'node:crypto';
+import { callsPerJob } from '@cvs/core/models';
 import type { CostSource, ImageProvider, ImageProviderJob, ImageSubmitRequest, ProviderStatus } from '@cvs/core/providers';
-import { imageEstimate } from '@cvs/core/providers/http';
+import { imageEstimate, ProviderHttpError } from '@cvs/core/providers/http';
 import sharp from 'sharp';
 import { fitForInline } from './real-providers';
 
@@ -20,6 +21,11 @@ export const FIX2 =
 
 /** A seamless pattern's provider job id starts with this; the worker, not the provider, keeps its outcome. */
 export const SEAMLESS_JOB = 'seamless:';
+
+// Call 1 is paid once call 2 or 3 is refused with 429 (Google bills no refused call), so a refusal is waited out this many times before the job fails. A retry starts only
+// within RETRY_DEADLINE_MS of the submit's start, which leaves room in the worker's 1,400 s drain for the adapter's own 429 round (up to about 3 min) and an image call (6 to 8 s).
+const RETRY_MS = [2_000, 5_000, 10_000];
+const RETRY_DEADLINE_MS = 300_000;
 
 /** The side of the working tile: the first picture's width as a multiple of 16, so the half, quarter and sixteenth rolls land on whole pixels. */
 export const tileSide = (width: number): number => Math.max(16, Math.round(width / 16) * 16);
@@ -64,19 +70,23 @@ export function mix(base: Buffer, top: Buffer, n: number, w: (x: number, y: numb
 
 // The probe's proportions: a repair band of half-width n/8, feathered over n/16, and n/16 at every border left exactly as it was.
 const sizes = (n: number) => ({ hw: n / 8, f: n / 16, m: n / 16 });
+/** f(v) for v = 0 .. n - 1, worked out once, so a pixel's weight is two lookups (mix runs it on every pixel: 4 million at 2K). */
+const table = (n: number, f: (v: number) => number) => Float64Array.from({ length: n }, (_, v) => f(v));
 
 /** Where call 2's picture is taken: the centre cross, faded to 0 within the margin of every border, so the borders stay R1's. */
 export function crossWeight(n: number): (x: number, y: number) => number {
   const { hw, f, m } = sizes(n);
-  const edge = (v: number) => 1 - ramp(Math.min(v, n - 1 - v), m, m + f);
-  return (x, y) => Math.max(ramp(Math.abs(x - n / 2), hw, hw + f) * edge(y), ramp(Math.abs(y - n / 2), hw, hw + f) * edge(x));
+  const arm = table(n, (v) => ramp(Math.abs(v - n / 2), hw, hw + f));
+  const edge = table(n, (v) => 1 - ramp(Math.min(v, n - 1 - v), m, m + f));
+  return (x, y) => Math.max(arm[x]! * edge[y]!, arm[y]! * edge[x]!);
 }
 
 /** Where call 3's picture is taken: around the two seam pieces the cross's fade left, which the quarter roll moved to (n/4, 3n/4) and (3n/4, n/4). */
 export function boxWeight(n: number): (x: number, y: number) => number {
   const { hw, f, m } = sizes(n);
-  const box = (x: number, y: number, cx: number, cy: number, hx: number, hy: number) => Math.min(ramp(Math.abs(x - cx), hx, hx + f), ramp(Math.abs(y - cy), hy, hy + f));
-  return (x, y) => Math.max(box(x, y, n / 4, (3 * n) / 4, m + f, hw), box(x, y, (3 * n) / 4, n / 4, hw, m + f));
+  const quarter = table(n, (v) => ramp(Math.abs(v - n / 4), m + f, m + 2 * f)); // the cut's length, along it
+  const band = table(n, (v) => ramp(Math.abs(v - (3 * n) / 4), hw, hw + f)); // the repair band, across it
+  return (x, y) => Math.max(Math.min(quarter[x]!, band[y]!), Math.min(band[x]!, quarter[y]!));
 }
 
 /** The tile from call 1's picture `a` (n x n RGB): `redraw` sends a rolled picture to the model with an instruction and answers its picture at n x n. */
@@ -87,8 +97,8 @@ export async function seamlessTile(a: Buffer, n: number, redraw: (prompt: string
   return mix(r2, await redraw(FIX2, r2), n, boxWeight(n));
 }
 
-/** A picture's bytes as n x n RGB, stretched to the square (the model may answer a size off by a few pixels). */
-async function decode(bytes: Buffer, n: number): Promise<Buffer> {
+/** A picture's bytes as n x n RGB, stretched to the square (the model may answer a size off by a few pixels), any transparency on white. */
+export async function decode(bytes: Buffer, n: number): Promise<Buffer> {
   return sharp(bytes).resize(n, n, { fit: 'fill' }).flatten({ background: '#ffffff' }).toColourspace('srgb').raw().toBuffer();
 }
 
@@ -102,25 +112,39 @@ export interface OutcomeStore {
 }
 
 /** The seamless pattern's submit and the status and release of its jobs, which read back the outcome submit kept. */
-export function createSeamless(store: OutcomeStore) {
+export function createSeamless(store: OutcomeStore, retryMs = RETRY_MS, deadlineMs = RETRY_DEADLINE_MS) {
   const outcomes = new Map<string, ProviderStatus>();
   const keyOf = (providerJobId: string) => `seamless-outcomes/${providerJobId.slice(SEAMLESS_JOB.length)}.json`;
   return {
     /**
      * Makes the three calls on `provider` (the job's model, ratio 1:1, its resolution), composes the tile and keeps a PNG outcome for status. What the first call's submit
-     * throws (an input it cannot read, a 4xx, a 429) is thrown unchanged: nothing was billed, so the worker releases the estimate or queues the job again. Any failure
-     * after it ends in a failed outcome at the cost of the calls so far, never a throw.
+     * throws (an input it cannot read, a 4xx, a 429) is thrown unchanged: nothing was billed, so the worker releases the estimate or queues the job again. A 429 on call 2
+     * or 3 is sent again after each of `retryMs` (within `deadlineMs`). Any other failure after call 1 ends in a failed outcome, never a throw, whose cost is the exact sum
+     * of the calls the provider billed (`exactCost`), which settle books as it is rather than the three calls of the estimate.
      */
     async submit(provider: ImageProvider, req: ImageSubmitRequest): Promise<{ providerJobId: string }> {
+      const started = Date.now();
       let made = 0; // calls the provider took
       let costUsd = 0;
       let costSource: CostSource = 'reported';
+      const send = async (r: ImageSubmitRequest): Promise<{ providerJobId: string }> => {
+        for (let n = 0; ; n++) {
+          try {
+            return await provider.submit(r);
+          } catch (e) {
+            const wait = retryMs[n];
+            if (made === 0 || !(e instanceof ProviderHttpError && e.status === 429) || wait === undefined || Date.now() - started + wait > deadlineMs) throw e;
+            await new Promise((resolve) => setTimeout(resolve, wait));
+          }
+        }
+      };
       const call = async (prompt: string, imageUrls: string[]): Promise<Buffer> => {
-        const job: ImageProviderJob = { ...(await provider.submit({ ...req, prompt, imageUrls, ratio: '1:1' })), model: req.model, resolution: req.resolution };
+        const job: ImageProviderJob = { ...(await send({ ...req, prompt, imageUrls, ratio: '1:1' })), model: req.model, resolution: req.resolution };
         made++;
         const s = await provider.status(job);
         await provider.release?.(job).catch(() => undefined); // a failure only leaves the provider's copy behind
-        // shortcut: a provider that queues the call (fal) is not polled; the feature is on the Vertex rows only (migration 0130), whose calls answer at once.
+        // shortcut: a provider that queues the call (fal) is not polled; the feature is on the Vertex rows only (migration 0130), whose calls answer at once. The queued call
+        // may still be billed, so it counts at its estimate beside the calls before it; none follows it.
         if (!('costUsd' in s)) {
           costUsd += imageEstimate(job).costUsd;
           costSource = 'estimate';
@@ -144,7 +168,7 @@ export function createSeamless(store: OutcomeStore) {
         outcome = { state: 'succeeded', outputUrl: `data:image/png;base64,${(await png(tile, n)).toString('base64')}`, costUsd, costSource };
       } catch (e) {
         if (made === 0) throw e;
-        outcome = { state: 'failed', error: `the seamless pattern stopped after ${made} of 3 calls: ${e instanceof Error ? e.message : e}`.slice(0, 1000), costUsd, costSource };
+        outcome = { state: 'failed', error: `the seamless pattern stopped after ${made} of 3 calls: ${e instanceof Error ? e.message : e}`.slice(0, 1000), costUsd, costSource, exactCost: true };
       }
       const providerJobId = `${SEAMLESS_JOB}${randomUUID()}`;
       outcomes.set(providerJobId, outcome);
@@ -154,8 +178,11 @@ export function createSeamless(store: OutcomeStore) {
     },
     async status(job: ImageProviderJob): Promise<ProviderStatus> {
       const kept = outcomes.get(job.providerJobId) ?? (await store.get(keyOf(job.providerJobId)).then((b) => JSON.parse(new TextDecoder().decode(b)) as ProviderStatus, () => undefined));
-      // The calls were made and billed: settle books the estimate.
-      return kept ?? { state: 'failed', error: 'the seamless pattern was lost when the worker restarted', ...imageEstimate(job) };
+      // The calls were made and billed: all three of them are booked.
+      return kept ?? { state: 'failed', error: 'the seamless pattern was lost when the worker restarted', costUsd: imageEstimate(job).costUsd * callsPerJob('seamless_pattern'), costSource: 'estimate', exactCost: true };
+    },
+    async cancel(): Promise<{ supported: boolean }> {
+      return { supported: false }; // the calls ran at submit
     },
     // Not in status: a delivery that fails after a read must find the tile again on the next pass.
     async release(job: ImageProviderJob): Promise<void> {

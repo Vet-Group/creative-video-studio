@@ -776,11 +776,11 @@ describe('POST /api/jobs for an image feature', () => {
       expect((await app('print_fix', 2, { params: { resolution: '1K', color: '#111111' } })).error).toBe('params may hold only resolution, quality, thinking and brief, as text');
     });
 
-    test('the seamless pattern takes a motif photo, a description or both, at most one image, ratio 1:1 only, and is estimated at its three calls', async () => {
+    test('the seamless pattern takes a motif photo, a description or both, at most one image, ratio 1:1 at 1K or 2K only, and is estimated at its three calls', async () => {
       // A priced Vertex row (a mock row books 0): Nano Banana 2.1 at its 1K and 2K prices, taking two images and other ratios, so only the app's own rules refuse.
       await pool.query(
         `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, image_prices, sources, enabled)
-         values ('app-seamless', 'vertex', 'gemini-nano-banana-2.1', 'App seamless', 'image', '{seamless_pattern}', '{auto,1:1,16:9}', '{}', 2, '{"1K": "0.034", "2K": "0.05"}', '{}', true)`,
+         values ('app-seamless', 'vertex', 'gemini-nano-banana-2.1', 'App seamless', 'image', '{seamless_pattern}', '{auto,1:1,16:9}', '{}', 2, '{"1K": "0.034", "2K": "0.05", "4K": "0.08"}', '{}', true)`,
       );
       const m = await newMember();
       await insertAsset(`${m.id}-i1`, m.id);
@@ -792,6 +792,7 @@ describe('POST /api/jobs for an image feature', () => {
       };
       for (const ratio of ['auto', '16:9']) expect(await post({ ratio })).toMatchObject({ status: 400, error: 'the seamless pattern is a square tile: ratio 1:1' });
       expect(await post({ assetIds: [m.asset, `${m.id}-i1`] })).toMatchObject({ status: 400, error: 'the seamless pattern takes at most one image: the motif' });
+      expect(await post({ params: { resolution: '4K' } })).toMatchObject({ status: 400, error: 'the seamless pattern is made at 1K or 2K' }); // the model prices 4K, the app does not offer it
       for (const prompt of [undefined, '   ']) expect(await post({ assetIds: [], prompt })).toMatchObject({ status: 400, error: 'the seamless pattern needs a motif photo, a description or both' });
       // 3 x $0.034 at 1K, 3 x $0.05 at 2K.
       expect(await post({})).toEqual({ status: 201, error: undefined, job: { prompt: FEATURE_PROMPTS.seamless_pattern, aspect: '1:1', inputs: [m.asset], estimate: '0.1020' } });
