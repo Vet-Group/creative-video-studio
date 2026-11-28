@@ -13,6 +13,7 @@ import { ImageViewer } from './ImageViewer';
 import { useImageModels } from './image-tools';
 import { InputThumb, JobPrompt, Recreate, roleOf, toggleFullscreen, useForm } from './jobs';
 import { Modal } from './Modal';
+import { isNineSixteen, SafeZone, SafeZoneRow, type SafePlatform } from './SafeZone';
 
 /** A sample's details file, in the shape its page refills from (`?example=`): Marketing's format and duration, or Try On's model, resolution and background. */
 interface SampleDetails {
@@ -64,6 +65,8 @@ export function SampleDetail({ names, index, onIndex, hasDetails = () => true }:
   const [details, setDetails] = useState<SampleDetails | null>(null);
   const [note, setNote] = useState('');
   const [viewing, setViewing] = useState(false);
+  const [safe, setSafe] = useState<SafePlatform | null>(null); // the safe zone shown over a 9:16 video; kept while stepping
+  const [tall, setTall] = useState<string | null>(null); // the sample whose file measured 9:16: a sample has no clip.ratio, and its details may not name one
   const media = useRef<HTMLVideoElement & HTMLImageElement>(null);
   const narrow = useMediaQuery(NARROW);
   const form = useForm();
@@ -107,11 +110,19 @@ export function SampleDetail({ names, index, onIndex, hasDetails = () => true }:
   return (
     <Modal open onClose={() => onIndex(null)} label={`Chi tiết: ${title}`} className="lightbox">
       <div className="lightbox-media">
-        {video ? <video key={name} ref={media} controls autoPlay muted playsInline poster={`/api/samples/${base}.jpg`} src={`/api/samples/${name}`} /> : <img key={name} ref={media} src={`/api/samples/${name}`} alt="Ảnh mẫu" />}
+        {video ? (
+          <>
+            <video key={name} ref={media} controls autoPlay muted playsInline poster={`/api/samples/${base}.jpg`} src={`/api/samples/${name}`} onLoadedMetadata={(e) => setTall(isNineSixteen(e.currentTarget.videoWidth, e.currentTarget.videoHeight) ? name : null)} />
+            {safe && tall === name && <SafeZone platform={safe} />}
+          </>
+        ) : (
+          <img key={name} ref={media} src={`/api/samples/${name}`} alt="Ảnh mẫu" />
+        )}
       </div>
       <div className="lightbox-side">
         {/* Fash's Try On lists the photos before the prompt; its Marketing the other way round. */}
         <h2>{picture && details?.modelId ? <ModelName id={details.modelId} feature={feature} fallback={title} /> : title}</h2>
+        {video && tall === name && <SafeZoneRow value={safe} onChange={setSafe} />}
         {picture && inputs}
         {text && <JobPrompt text={text} onUse={form?.prompt && (() => form.prompt!(text))} />}
         {!picture && inputs}
