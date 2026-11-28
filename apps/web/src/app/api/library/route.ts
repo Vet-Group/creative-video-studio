@@ -1,16 +1,12 @@
 import { COMPANY_WORKSPACE_ID, FEATURES, IMAGE_RATIOS } from '@cvs/db';
 import { itemLabel, JOB_APPS } from '@/lib/apps';
 import { pool } from '@/lib/auth';
-import { downloadName, EXAMPLE_ORDER, extensionOf, ICT_DAY, LIBRARY_LISTED, LIVE_CLIP, OWN_PROMPT } from '@/lib/clips';
+import { downloadName, EXAMPLE_ORDER, extensionOf, ICT_DAY, LIBRARY_LISTED, LIVE_CLIP, OWN_PROMPT, SHAPE, SHAPE_JOIN } from '@/lib/clips';
 import { GALLERY_SAMPLES } from '@/lib/examples';
 import { BOARD_ID } from '@/lib/library-boards';
 import { guard } from '@/lib/session';
 
 const PAGE = 24;
-/** The shape of an output: its real width:height as the nearest of the ratios a job can ask for (not `auto`), else the ratio the job was saved with. Over the output asset `o`, as the lateral `sh`. */
-const RATIO_VALUES = IMAGE_RATIOS.filter((r) => r !== 'auto').map((r) => `('${r}', ${Number(r.split(':')[0]) / Number(r.split(':')[1])}::float8)`).join(', ');
-const SHAPE_JOIN = `left join lateral (select r.label from (values ${RATIO_VALUES}) r(label, v) where o.width > 0 and o.height > 0 order by abs(ln(o.width::float8 / o.height) - ln(r.v)) limit 1) sh on true`;
-const SHAPE = 'coalesce(sh.label, j.aspect)';
 /** The words are matched in these texts: the model name, the creator's own prompt, a brief (Marketing keeps one too) and the store name. */
 const SEARCHED = ['m.label', OWN_PROMPT, `j.params->>'brief'`, 's.name'];
 const bad = (error: string) => Response.json({ error }, { status: 400 });

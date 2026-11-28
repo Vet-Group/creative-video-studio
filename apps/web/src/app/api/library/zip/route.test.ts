@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 import { DeleteBucketCommand, DeleteObjectsCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { createTestDatabase } from '@cvs/db/testing';
+import { parseCsv } from '@/lib/csv';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 const testDb = await createTestDatabase();
@@ -56,7 +57,7 @@ function entries(zip: Uint8Array) {
     const body = zip.subarray(data, data + size);
     expect(crc32(body)).toBe(crc);
     p += 46 + n;
-    return { name, text: new TextDecoder().decode(body) };
+    return { name, text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(body) }; // ignoreBOM keeps prompts.csv's byte order mark in the text
   });
 }
 
@@ -101,6 +102,7 @@ describe('/api/library/zip', () => {
       { name: '20261023-nguyen-van-dat-abcdef12.mp4', text: 'first' },
       { name: '20261023-bob-bbbbbbbb.mp4', text: 'second' },
       { name: '20261023-bob-bbbbbbbb-2.mp4', text: 'third' },
+      { name: 'prompts.csv', text: expect.stringMatching(/^\uFEFFTệp,Loại,/) },
     ]);
   });
 
@@ -117,7 +119,39 @@ describe('/api/library/zip', () => {
       '20261023-nguyen-van-dat-golden-retriever-ab12cd34-2.mp4',
       '20261023-nguyen-van-dat-mat-sau-cd34ef56.mp4',
       '20261023-nguyen-van-dat-ef56ab12.mp4',
+      'prompts.csv',
     ]);
+  });
+
+  test('adds prompts.csv at the root: one row per file in zip order, the prompt as the Library detail shows it, and nothing the Library list would hide', async () => {
+    const own = await job(alice.id, 'csv-own', 'a');
+    await pool.query(`update jobs set preset_id = null, prompt = $2 where id = $1`, [own, '=HYPERLINK("x"), **bold** & more']);
+    const brief = await job(bob.id, 'csv-brief', 'b', 'succeeded', { brief: 'The **brief**' }); // a preset's item: the brief is its words, the composed prompt is not
+    const closed = await job(bob.id, 'csv-closed', 'c');
+    const open = await job(bob.id, 'csv-open', 'd');
+    await pool.query(`insert into stores (id, name, code, hidden, workspace_id) values ('csv-s1', 'Closed store', 'CSV1', true, 'ws_vet'), ('csv-s2', 'Open store', 'CSV2', false, 'ws_vet')`);
+    await pool.query(`update jobs set store_id = case id when $1 then 'csv-s1' else 'csv-s2' end where id = any($2::text[])`, [closed, [closed, open]]);
+    await pool.query(`insert into cost_entries (kind, usd, month, day, job_id, is_final, ref, workspace_id) values ('estimate', 1.25, '2026-10', '2026-10-23', $1, true, 'csv-cost', 'ws_vet')`, [own]);
+    const admin = await newUser('csv-admin@example.test', 'Csv Admin', 'admin');
+    const rowsFor = async (cookie: string) => {
+      const { downloadUrl } = (await (await POST(req('/api/library/zip', cookie, { ids: [own, brief, closed, open] }))).json()) as { downloadUrl: string };
+      const all = entries(new Uint8Array(await (await GET(req(downloadUrl, cookie))).arrayBuffer()));
+      const sheet = all.at(-1)!;
+      expect(sheet.name).toBe('prompts.csv');
+      expect(sheet.text.startsWith('\uFEFF')).toBe(true);
+      expect(sheet.text.endsWith('\r\n')).toBe(true);
+      const [header, ...rows] = parseCsv(sheet.text);
+      expect(header).toEqual(['Tệp', 'Loại', 'Mô hình', 'Tỉ lệ', 'Thời lượng hoặc độ phân giải', 'Prompt', 'Người tạo', 'Cửa hàng', 'Ngày tạo', 'Chi phí (USD)']);
+      expect(rows.map((r) => r[0])).toEqual(all.slice(0, -1).map((e) => e.name)); // one row per file, as named and ordered in the zip
+      return rows;
+    };
+    const rows = await rowsFor(alice.cookie);
+    expect(rows[0]).toEqual(['20261023-nguyen-van-dat-csv-own.mp4', 'video', 'Zip test', '9:16', '8s', "'=HYPERLINK(\"x\"), bold & more", 'Nguyễn Văn Đạt', '', '2026-10-23 10:00', '1.2500']);
+    expect(rows[1]![5]).toBe('The brief');
+    expect(rows[1]![6]).toBe('Bob');
+    // Another member's closed store stays out of a member's sheet; an Admin, who sees it in the Library, gets it. The open store shows to both.
+    expect(rows.map((r) => r[7])).toEqual(['', '', '', 'Open store']);
+    expect((await rowsFor(admin.cookie)).map((r) => r[7])).toEqual(['', '', 'Closed store', 'Open store']);
   });
 
   test('refuses the whole list when one item is deleted, failed or unknown', async () => {

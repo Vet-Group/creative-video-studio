@@ -1,4 +1,5 @@
 // What the Library routes share: which jobs are Library clips and what a clip's download is called.
+import { IMAGE_RATIOS } from '@cvs/db';
 import { thumbUrl } from './api';
 import { itemLabel } from './apps';
 import { pool } from './auth';
@@ -38,6 +39,11 @@ export async function bestClips(workspaceId: string): Promise<Map<string, { vide
 
 /** The ICT day of a job's Run as 'YYYYMMDD'; the first column of a download name. */
 export const ICT_DAY = `to_char(j.created_at at time zone 'Asia/Ho_Chi_Minh', 'YYYYMMDD')`;
+
+/** The shape of an output: its real width:height as the nearest of the ratios a job can ask for (not `auto`), else the ratio the job was saved with. Over the output asset `o`, as the lateral `sh`. */
+const RATIO_VALUES = IMAGE_RATIOS.filter((r) => r !== 'auto').map((r) => `('${r}', ${Number(r.split(':')[0]) / Number(r.split(':')[1])}::float8)`).join(', ');
+export const SHAPE_JOIN = `left join lateral (select r.label from (values ${RATIO_VALUES}) r(label, v) where o.width > 0 and o.height > 0 order by abs(ln(o.width::float8 / o.height) - ln(r.v)) limit 1) sh on true`;
+export const SHAPE = 'coalesce(sh.label, j.aspect)';
 
 /** Lower-case ASCII words joined by dashes: accents and the stroked d folded, anything else dropped. */
 const slugOf = (s: string): string =>

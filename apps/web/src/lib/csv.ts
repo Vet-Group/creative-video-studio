@@ -4,6 +4,9 @@
 export const text = (v: string | null) => (v && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 const quote = (v: string | null) => ((v ?? '').match(/[",\r\n]/) ? `"${(v ?? '').replaceAll('"', '""')}"` : (v ?? ''));
 
+/** A whole CSV document of `rows` for a file in a zip: a byte order mark, CRLF line ends, RFC 4180 quoting, and every cell that Excel would read as a formula prefixed with a quote. */
+export const toCsv = (rows: (string | null)[][]) => `﻿${rows.map((r) => r.map((v) => quote(text(v))).join(',')).join('\r\n')}\r\n`;
+
 /** A CSV download named `fileName`: a label line, then the header, then the rows. */
 export function csvResponse(label: string, fileName: string, header: string[], rows: (string | null)[][]) {
   const lines = [[label], header, ...rows].map((r) => r.map(quote).join(','));
