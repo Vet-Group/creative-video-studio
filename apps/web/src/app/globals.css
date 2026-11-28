@@ -3599,6 +3599,10 @@ dialog.modal.compare-two { width: min(1100px, calc(100vw - 32px)); max-width: no
 .imagebar-refs { position: relative; }
 .imagebar .slot-count:not(dialog *) { order: 1; margin: 0 0 0 auto; font-size: 12px; line-height: 21px; }
 .imagebar .field-head:not(dialog *) { justify-content: flex-start; min-height: 21px; }
+/* One row whatever the count says ("0/4" before the model list arrives, "0/14" after) or the font: the name gives way with an ellipsis, so the strip never gains a line. */
+.imagebar .field-head:not(dialog *):has(.uploads-link ~ .uploads-link) { flex-wrap: nowrap; }
+.imagebar .field-head .optional-head:not(dialog *) { min-width: 0; }
+.imagebar .field-head .optional-head .field-label:not(dialog *) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .imagebar .slot:not(dialog *) { gap: 6px; width: max-content; max-width: 100%; max-height: 122px; min-height: 0; padding: 6px 6px 0 0; overflow-y: auto; border: 0; border-radius: 0; scrollbar-width: thin; }
 .imagebar .slot:not(dialog *):hover { background: transparent; }
 .imagebar .slot-thumbs:not(dialog *) { gap: 6px; }
@@ -3617,10 +3621,14 @@ dialog.modal.compare-two { width: min(1100px, calc(100vw - 32px)); max-width: no
 .imagebar :is(.select-pop, .store-pop):not(dialog *) { right: auto; min-width: 12rem; }
 .imagebar .store-pop:not(dialog *) { min-width: 16rem; }
 .imagebar .locked-fields:not(dialog *) { display: contents; }
-/* While the model list loads, the stand-in pills take about the room of the real ones, so on a phone they wrap into as many rows and the bar does not grow when the pills arrive. */
+/* While the model list loads, the stand-in pills take about the room of the real ones, so on a phone they wrap into as many rows and the bar does not grow when the pills arrive.
+   The model pill, stand-in or real, fills what is left of the first row beside the style pill (ellipsis when long), so its own width (a model's name, a font
+   that has just swapped in) never decides whether the row below it wraps. */
 @media (max-width: 1023px) {
   .imagebar .locked-fields[data-loading]:not(dialog *) .select-trigger { min-width: 7rem; }
-  .imagebar-chips .locked-fields[data-loading]:not(dialog *) .field:first-child .select-trigger { min-width: 15rem; }
+  .imagebar-foot .locked-fields[data-loading]:not(dialog *) .select-trigger { min-width: 6rem; } /* the image count's pill is about 98 px: a wider stand-in wraps a row the real one does not */
+  .imagebar-chips .locked-fields[data-loading]:not(dialog *) .field:first-child, .imagebar-chips > .field:has([aria-haspopup='dialog']):not(dialog *) { flex: 1 1 9rem; min-width: 0; }
+  .imagebar-chips .locked-fields[data-loading]:not(dialog *) .field:first-child .select-trigger, .imagebar-chips > .field:has([aria-haspopup='dialog']) .select-trigger:not(dialog *) { width: 100%; min-width: 0; max-width: none; }
 }
 .imagebar-more-on { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--ink); color: var(--on-ink); font-size: 12px; line-height: 18px; text-align: center; }
 .imagebar-chips > .run { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; margin: 0 0 0 auto; padding: 0 20px; border: 0; border-radius: 999px; font-size: 14px; line-height: 21px; font-weight: 500; white-space: nowrap; transition: background-color var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out), scale var(--dur-fast) var(--ease-out); }

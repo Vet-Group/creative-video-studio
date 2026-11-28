@@ -13,4 +13,4 @@ export const HOME_COOKIE = 'cvs-home';
 
 export type Landing = keyof typeof LANDINGS;
 
-export const isLanding = (v: unknown): v is Landing => typeof v === 'string' && v in LANDINGS;
+export const isLanding = (v: unknown): v is Landing => typeof v === 'string' && Object.hasOwn(LANDINGS, v);
