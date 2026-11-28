@@ -293,6 +293,7 @@ export const USERS = {
   clsimg: { email: 'clsimg@e2e.test', name: 'E2E CLS Image', role: 'member' },
   // home-redirect.e2e: a member of a team that lands on Explore.
   homea: { email: 'homea@e2e.test', name: 'E2E Home A', role: 'member' },
+  photochk: { email: 'photochk@e2e.test', name: 'E2E Photo Check', role: 'member' }, // the pre-flight photo check
 } as const;
 
 export type UserKey = keyof typeof USERS;
