@@ -4,7 +4,8 @@
 // where call 3 redraws them (C2). Every pixel near C2's borders is then a pixel of a rolled image, so the tile wraps as smoothly as any inside line: the 2026-11-28
 // Vertex probe (Nano Banana 2.1, 1K) measured a mean difference of 6.6 across the wrap against 6.67 between neighbouring inside columns.
 // A job with no motif photo first draws one (MOTIF), so it makes four calls: from a description alone, call 1 drew one arrangement 2 x 2 in all six 1K Runs on prod
-// (2026-11-29, PR #747 and #748), while from a photo it did not. The Run is still priced at three calls (owner's choice); the ledger books the calls made.
+// (2026-11-29, PR #747 and #748), while from a photo it did not. A motif of one small group came back stamped in a grid in all three probes (PR #752), so MOTIF asks
+// for five to eight different motifs. The Run is still priced at three calls (owner's choice); the ledger books the calls made.
 // The calls run inside the job's submit (worker.ts), never in its delivery, which is retried and would pay for them again.
 import { randomUUID } from 'node:crypto';
 import { callsPerJob, FEATURE_PROMPTS } from '@cvs/core/models';
@@ -23,7 +24,8 @@ export const FIX2 =
 
 /** The motif call of a job with no motif photo; the member's description follows it after ". ". */
 export const MOTIF =
-  'A single illustration of the subject described after this instruction, to be used as the motif of a print: one small group of the motifs, each whole, centred on a plain background with empty space around it. ' +
+  'A sheet of the subject described after this instruction, to be used as the motifs of a print: five to eight different motifs of it that vary in pose, size and angle, each whole and separate, ' +
+  'scattered loosely on a plain background with empty space between them. ' +
   'Flat vector-like illustration, crisp edges, no pattern, no repetition, no text, no border, no frame';
 
 /** The member's description in a job's prompt: what follows the fixed instruction (basePrompt, apps/web/src/lib/prompt-limit.ts), or the whole prompt when it does not start with it. */
@@ -199,7 +201,7 @@ export function createSeamless(store: OutcomeStore, retryMs = RETRY_MS, deadline
     },
     async status(job: ImageProviderJob): Promise<ProviderStatus> {
       const kept = outcomes.get(job.providerJobId) ?? (await store.get(keyOf(job.providerJobId)).then((b) => JSON.parse(new TextDecoder().decode(b)) as ProviderStatus, () => undefined));
-      // The calls were made and billed: all three of them are booked.
+      // The calls were made and billed: the three of a job with a motif photo are booked.
       // shortcut: a job without a motif photo made four, but the job here does not say which it was; book them too if such restarts show up in the ledger.
       return kept ?? { state: 'failed', error: 'the seamless pattern was lost when the worker restarted', costUsd: imageEstimate(job).costUsd * callsPerJob('seamless_pattern'), costSource: 'estimate', exactCost: true };
     },
