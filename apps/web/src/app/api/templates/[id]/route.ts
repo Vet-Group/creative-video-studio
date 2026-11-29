@@ -59,7 +59,13 @@ export async function GET(request: Request, { params }: RouteContext) {
   ).rows[0];
   if (!t) return notFound();
   const data = t.data as TemplateData;
-  const copies = t.user_id === userId ? null : await copiesOf([...data.images, ...(data.endFrame ? [data.endFrame] : []), ...(data.videoRef ? [data.videoRef] : []), ...(data.clips ?? [])], t.user_id, userId, g.workspaceId);
+  // A read-only agent connection reads the template without getting copies of the author's uploads (that would write assets).
+  const copies =
+    t.user_id === userId
+      ? null
+      : g.session.agent?.readOnly
+        ? new Map<string, string>()
+        : await copiesOf([...data.images, ...(data.endFrame ? [data.endFrame] : []), ...(data.videoRef ? [data.videoRef] : []), ...(data.clips ?? [])], t.user_id, userId, g.workspaceId);
   // `bytes` adds the size, which the reference video's form check reads (ReferenceVideo.tsx); the other inputs do not carry it.
   const own = async (ids: string[], bytes = false) =>
     (

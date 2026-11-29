@@ -106,7 +106,9 @@ consent page; `api_tokens.read_only`, migration 0131) may only read. Every other
 estimate or charge, and audited as `agent.refused` (shown in the connection's activity as "khoá chỉ được xem"), except the two POST reads in
 `CONFIRM_EXEMPT` (`/api/library/zip`, `/api/library/lookbook`). Over MCP the write tools (`asset_upload`, `job_create`, `job_cancel`,
 `analysis_create`, `remake_create`) answer the same refusal, and `whoami` reports `connection.readOnly`. The flag is set when the connection is
-made and cannot be changed; make a new connection to change it. Settings marks such a row "Chỉ xem".
+made and cannot be changed; make a new connection to change it. Settings marks such a row "Chỉ xem". Two reads that write for a browser skip
+that write for such a connection: opening a shared template gives no copies of the author's uploads, and opening a feedback item does not mark
+it read.
 
 ## What a token can never do
 

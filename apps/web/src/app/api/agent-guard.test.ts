@@ -48,6 +48,7 @@ const cancel = await import('./jobs/[id]/cancel/route');
 const job = await import('./jobs/[id]/route');
 const zip = await import('./library/zip/route');
 const lookbook = await import('./library/lookbook/route');
+const feedbackItem = await import('./feedback/[id]/route');
 const { oauthConnection, oauthKind } = await import('./agent-kind.testing');
 
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
@@ -461,6 +462,15 @@ describe('a read-only connection', () => {
       { reason: 'read_only', path: '/api/assets' },
       { reason: 'read_only', path: `/api/jobs/${queued}/cancel` },
     ]);
+
+    // Opening a feedback item reads it without marking it read.
+    const fb = `fb-ro-${++seq}`;
+    await pool.query(
+      `insert into feedback (id, user_id, team_id, kind, title, body, image_asset_ids, workspace_id) values ($1, $2, 'team-unassigned', 'bug', 't', 'b', '{}', 'ws_vet')`,
+      [fb, t.userId],
+    );
+    expect((await feedbackItem.GET(as(t.token, `/api/feedback/${fb}`), ctx(fb))).status).toBe(200);
+    expect((await pool.query('select count(*)::int as n from feedback_reads where feedback_id = $1', [fb])).rows[0].n).toBe(0);
   });
 });
 
