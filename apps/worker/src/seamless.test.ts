@@ -210,7 +210,7 @@ describe('createSeamless', () => {
     test('asks for one group of whole motifs in English, with the description after it', () => {
       expect(MOTIF).toMatch(/^[ -~]+$/);
       expect(MOTIF).not.toMatch(/\.$/);
-      for (const kept of ['one small group of the motifs', 'plain background', 'no pattern, no repetition', 'no text, no border, no frame']) expect(MOTIF).toContain(kept);
+      for (const kept of ['five to eight different motifs', 'vary in pose, size and angle', 'plain background', 'no pattern, no repetition', 'no text, no border, no frame']) expect(MOTIF).toContain(kept);
       expect(description(written)).toBe('hoa cúc vàng nhỏ trên nền xanh navy');
       expect(description('the pattern')).toBe('the pattern'); // a prompt without the instruction is taken whole
     });
