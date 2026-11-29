@@ -25,8 +25,7 @@ export interface AgentToken {
   expiresAt: string | null;
   lastUsedAt: string | null;
   lastUsedIp: string | null;
-  status: 'active' | 'paused' | 'revoked' | 'expired';
-  paused: boolean;
+  status: 'active' | 'revoked' | 'expired';
   monthSpendUsd: string;
 }
 /** The answer of GET /api/agent-access/tokens/[id]/check. */
@@ -42,7 +41,7 @@ export interface TokenCheck {
 export type Created = { id?: string; name: string; token: string; origin: string };
 export type Tool = 'claude' | 'mausbot' | 'rest';
 
-const STATUS: Record<AgentToken['status'], string> = { active: 'Đang dùng', paused: 'Tạm dừng', revoked: 'Đã thu hồi', expired: 'Hết hạn' };
+const STATUS: Record<AgentToken['status'], string> = { active: 'Đang dùng', revoked: 'Đã thu hồi', expired: 'Hết hạn' };
 const DAYS = [7, 30, 90] as const;
 const COPIED = 'Đã sao chép.';
 const COPY_FAILED = 'Không chép được, hãy bôi đen và chép tay.';
@@ -56,7 +55,6 @@ const clock = (iso: string) => new Intl.DateTimeFormat('vi-VN', { hour: '2-digit
 export const REASON: Record<string, string> = {
   revoked: 'Đã thu hồi: AI không dùng được nữa.',
   expired: 'Đã hết hạn: tạo khoá mới để dùng tiếp.',
-  not_admin: 'Tạm dừng: chủ khoá không còn là Admin.',
   banned: 'Không dùng được: tài khoản của chủ khoá đang bị khoá.',
   password_change_required: 'Không dùng được: chủ khoá phải đổi mật khẩu trước.',
   workspace: 'Không dùng được: chủ khoá không còn ở workspace của khoá.',
@@ -454,7 +452,7 @@ export function TokenList({
   return (
     <ul className="acct-rows" aria-label="Các khoá truy cập">
       {tokens.map((t) => {
-        const live = t.status === 'active' || t.status === 'paused';
+        const live = t.status === 'active';
         const app = t.kind === 'oauth';
         return (
           <li key={t.id} className="acct-row agent-row" data-status={t.status}>
@@ -476,7 +474,6 @@ export function TokenList({
             <span className="acct-status" data-on={t.status === 'active' ? 'true' : undefined} data-status={t.status}>
               {STATUS[t.status]}
             </span>
-            {t.paused && live && <p className="agent-paused">Đang tạm dừng: chủ khoá không còn là Admin.</p>}
             <Spend used={t.monthSpendUsd} />
             <RowTools
               t={t}
@@ -521,7 +518,8 @@ function Step({ n, title, done, children }: { n: number; title: string; done?: b
   );
 }
 
-export function AgentAccess() {
+/** The Settings section; `admin` adds the switch to everyone's connections (GET ?all=1 is Admin only). */
+export function AgentAccess({ admin }: { admin: boolean }) {
   const [tokens, setTokens] = useState<AgentToken[] | null | 'failed'>(null);
   const [enabled, setEnabled] = useState(true);
   const [all, setAll] = useState(false);
@@ -738,14 +736,16 @@ export function AgentAccess() {
         <p className="settings-kicker settings-sub" id={`${id}-list`}>
           Khoá và kết nối
         </p>
-        <div className="segmented agent-switch" role="group" aria-labelledby={`${id}-list`}>
-          <button type="button" aria-pressed={!all} onClick={() => setAll(false)}>
-            Của tôi
-          </button>
-          <button type="button" aria-pressed={all} onClick={() => setAll(true)}>
-            Tất cả
-          </button>
-        </div>
+        {admin && (
+          <div className="segmented agent-switch" role="group" aria-labelledby={`${id}-list`}>
+            <button type="button" aria-pressed={!all} onClick={() => setAll(false)}>
+              Của tôi
+            </button>
+            <button type="button" aria-pressed={all} onClick={() => setAll(true)}>
+              Tất cả
+            </button>
+          </div>
+        )}
       </div>
       {listError && (
         <p className="error" role="alert">

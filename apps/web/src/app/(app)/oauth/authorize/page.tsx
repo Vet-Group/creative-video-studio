@@ -25,8 +25,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 /**
  * The OAuth consent page of an MCP client (lib/oauth.ts, docs/AGENT-ACCESS.md "OAuth"). A signed-out visitor comes here through /login with the full
  * query (the app layout). An unknown client or a redirect it did not register gets an error page, never a redirect; a bad request from a known client and
- * a non-Admin go back to the client with the error. The Admin sees the client's self-declared name and the host it returns to on their own lines, the
- * workspace, then Allow or Deny (POST /api/oauth/authorize).
+ * The user sees the client's self-declared name and the host it returns to on their own lines, the workspace, then Allow or Deny (POST /api/oauth/authorize).
  */
 export default async function OAuthAuthorizePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const query = await searchParams;
@@ -53,7 +52,6 @@ export default async function OAuthAuthorizePage({ searchParams }: { searchParam
     );
   if (check.kind === 'error') redirect(backTo(check.redirectUri, { error: check.error, error_description: check.description, state: check.state }));
   const { client, request } = check;
-  if (session.user.role !== 'admin') redirect(backTo(request.redirectUri, { error: 'access_denied', state: request.state }));
   if (isImpersonated(session))
     return (
       <Card title="Không thể cho phép lúc này">
@@ -63,7 +61,7 @@ export default async function OAuthAuthorizePage({ searchParams }: { searchParam
   const fresh = Date.now() - new Date(session.session.createdAt).getTime() <= TOKEN_CREATE_FRESH_MS;
   const workspace = (await pool.query('select name from workspaces where id = $1', [session.workspace.workspaceId])).rows[0]?.name as string;
   const returnTo = new URL(request.redirectUri);
-  // A client registered from another address may be someone else's, sent here to borrow this Admin's consent.
+  // A client registered from another address may be someone else's, sent here to borrow this user's consent.
   const elsewhere = ipKey(client.registeredIp ?? '') !== ipKey(requestHeaders.get('cf-connecting-ip') ?? 'unknown');
   return (
     <Card title="Cho phép ứng dụng dùng CVS thay bạn?">
@@ -76,7 +74,7 @@ export default async function OAuthAuthorizePage({ searchParams }: { searchParam
         </dd>
       </dl>
       <p className="muted">
-        Ứng dụng sẽ hành động như bạn, kể cả quyền Admin, trong không gian {workspace}. Chỉ cho phép nếu chính bạn vừa bắt đầu kết nối này. Ngắt kết nối bất cứ lúc
+        Ứng dụng sẽ hành động như bạn{session.user.role === 'admin' ? ', kể cả quyền Admin,' : ''} trong không gian {workspace}. Chỉ cho phép nếu chính bạn vừa bắt đầu kết nối này. Ngắt kết nối bất cứ lúc
         nào trong Cài đặt, mục Kết nối AI.
       </p>
       {elsewhere && (

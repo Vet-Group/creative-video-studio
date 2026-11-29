@@ -454,9 +454,7 @@ export function Settings({ open, onClose, userName, account, start = 'profile' }
   const name = saved?.name ?? userName;
   const color = saved?.color ?? userAvatarColor(userName, account.avatarColor);
   const hasPassword = account.methods.some((m) => m.provider === 'credential');
-  // Agent access tokens are for Admins only (lib/agent-access.ts): a member sees no entry.
-  const sections = account.isAdmin ? SECTIONS : SECTIONS.filter(([id]) => id !== 'agents');
-  const [, title, , lede] = sections.find(([id]) => id === section) ?? SECTIONS[0]!;
+  const [, title, , lede] = SECTIONS.find(([id]) => id === section) ?? SECTIONS[0]!;
   return (
     <Modal open={open} onClose={onClose} label="Cài đặt" className="settings">
       <h2 className="settings-title">Cài đặt</h2>
@@ -464,7 +462,7 @@ export function Settings({ open, onClose, userName, account, start = 'profile' }
         <nav ref={nav} className="settings-nav" aria-label="Tài khoản">
           <p className="settings-kicker">Tài khoản</p>
           <div className="settings-nav-list">
-            {sections.map(([id, text, icon, desc]) => (
+            {SECTIONS.map(([id, text, icon, desc]) => (
               <button
                 key={id}
                 type="button"
@@ -645,9 +643,9 @@ export function Settings({ open, onClose, userName, account, start = 'profile' }
             </section>
           )}
           {section === 'methods' && <SignInMethods methods={account.methods} googleEnabled={account.googleEnabled} larkEnabled={account.larkEnabled} embedded />}
-          {section === 'agents' && account.isAdmin && (
+          {section === 'agents' && (
             <section className="agent-access" aria-labelledby="settings-heading">
-              <AgentAccess />
+              <AgentAccess admin={account.isAdmin} />
             </section>
           )}
           {section === 'support' && (

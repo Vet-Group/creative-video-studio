@@ -1,6 +1,6 @@
 # Agent access
 
-An AI agent (Claude Code, OpenMausBot, a script, an automation) can call the CVS API as the Admin who created its token, or who approved its
+An AI agent (Claude Code, OpenMausBot, a script, an automation) can call the CVS API as the user who created its token, or who approved its
 sign-in ("OAuth" below), over REST or over MCP. Code: `apps/web/src/lib/agent-access.ts`, called only from `guard()` in
 `apps/web/src/lib/session.ts`; the MCP endpoint is `apps/web/src/app/api/mcp/route.ts` with `apps/web/src/lib/mcp/`; the OAuth server is
 `apps/web/src/lib/oauth.ts`. A token and an approved sign-in are both a connection (`api_tokens`), so what follows applies to both unless it
@@ -10,32 +10,34 @@ says otherwise.
 
 - A personal access token looks like `cvs_pat_<12-character id>_<43-character secret>`. The server keeps only its SHA-256; the secret is shown
   once, right after it is made, and cannot be shown again.
-- A token acts as the Admin who created it, in the workspace that was active when it was made. The `cvs_ws` cookie is never read for it.
+- A token acts as the user who created it, with that user's rights and caps (an Admin's token has Admin rights, a member's has a member's), in
+  the workspace that was active when it was made. The `cvs_ws` cookie is never read for it.
 - It works on API routes only. A page opened with a token is a signed-out visit (login redirect, no app HTML).
 - It stops working (401 `unauthenticated`) when it is unknown, revoked or expired, or when its owner is banned, must change a temporary
-  password, is no longer an Admin, or is no longer an active member of the token's (enabled) workspace. A demotion pauses the token; a
-  re-promotion restores it. `CVS_AGENT_API_MEMBERS=1` lets a member's tokens work too (off by default).
+  password, or is no longer an active member of the token's (enabled) workspace. A change of role changes what the token may do, not
+  whether it works.
 - A request that carries both a token and a session cookie is refused (400 `ambiguous_credentials`). No CORS headers are sent, so a page on
   another site cannot add an `Authorization` header.
 
-## Creating and managing tokens (Admins only)
+## Creating and managing tokens
 
-Settings > "Connect AI". The routes behind it (`/api/agent-access/tokens`) take only an Admin's own cookie session: not a token, not a session
-opened with "sign in as", and for a write only a request this app's page sent.
+Settings > "Connect AI", open to every user since 2026-11-29 (before that, Admins only). The routes behind it (`/api/agent-access/tokens`)
+take only the user's own cookie session: not a token, not a session opened with "sign in as", and for a write only a request this app's page sent.
 
 - Creating a token needs a sign-in in the last 10 minutes (403 `reauth_required`; sign out and in again).
 - Expiry: 7, 30 or 90 days (default 30), or never (`days: null`). A token that never expires works until it is revoked by
-  hand or by one of the credential resets below; it is paused while its owner is not an Admin.
+  hand or by one of the credential resets below.
 - A user holds at most 10 active tokens (409 `too_many_tokens`).
-- Any Admin can list every token (`?all=1`), rename one and revoke it. A revoked token fails on its next request. Each change is
-  audited.
+- A member lists, renames, checks and revokes only their own connections: another user's id answers 404, and `?all=1` answers 403. Any
+  Admin can list every token (`?all=1`), rename one and revoke it. A revoked token fails on its next request. Each change is audited.
 - A user's active tokens are revoked (reason `credentials_reset`, audited) when the user changes the password, signs out every other session,
   deletes a passkey or unlinks a sign-in method, and when an Admin sets a temporary password, turns 2FA off or removes a sign-in method.
 - The section opens on three steps: pick the tool (Claude Code, OpenMausBot or a REST script; the choice is kept in the browser), connect it
   (sign-in first for the two MCP tools, a token for a script or a tool that cannot open a browser), and check. The check polls every 3 seconds for
   up to 2 minutes until the new token, or for a sign-in any of the caller's signed-in apps, shows a use; it never needs the secret.
-- `GET /api/agent-access/tokens/<id>/check` (any Admin's connection) says whether the connection would be let in now, without the secret:
-  `ok`, `status` (active, paused, revoked, expired), `reason` (null, revoked, expired, banned, password_change_required, not_admin, workspace or
+- `GET /api/agent-access/tokens/<id>/check` (the caller's own connection, or any for an Admin) says whether the connection would be let in
+  now, without the secret:
+  `ok`, `status` (active, revoked, expired), `reason` (null, revoked, expired, banned, password_change_required, workspace or
   agent_api_off for the kill switch), `lastUsedAt`, `lastUsedIp` and `monthSpendUsd`.
 - `GET /api/agent-access/tokens/<id>/activity?limit=20&before=<cursor>` pages that connection's own `agent.*` audit rows (target
   `api_token:<id>`), newest first, `limit` 1 to 50. Each item has its time, a short label, the method and path where the row has one, and whether
@@ -126,8 +128,8 @@ Never a token, secret or hash; the target is `api_token:<id>`.
 | `agent.tool` | every MCP tool call, one row (tool, a 16-hex digest of its arguments, outcome); never the arguments |
 | `agent.read` | every agent GET under `/api/admin/` |
 | `agent.refused` | a request refused before its handler: 400 `bad_path`, 403 `not_allowed_for_agent`, 409 `confirm_invalid` / `confirm_expired` / `confirm_used` (method, path, reason); a 401 `bad_secret` when a PAT names a known id with a wrong secret (a mistyped or truncated copy) |
-| `agent.token_create`, `agent.token_update`, `agent.token_revoke` | token lifecycle, by the Admin who did it (an OAuth code reuse revokes with reason `code_reuse`, a client's own RFC 7009 revoke with `oauth_revoke`) |
-| `agent.oauth_consent` | an Admin approved an OAuth client: client id, its self-declared name, the redirect host, workspace |
+| `agent.token_create`, `agent.token_update`, `agent.token_revoke` | token lifecycle, by the user who did it (an OAuth code reuse revokes with reason `code_reuse`, a client's own RFC 7009 revoke with `oauth_revoke`) |
+| `agent.oauth_consent` | a user approved an OAuth client: client id, its self-declared name, the redirect host, workspace |
 | `agent.oauth_refresh_reuse` | a spent refresh token came back after the grace: the connection was revoked |
 
 Log lines (no audit row): `agent.dry_run` for each 428 of a non-paid write (a dry run is the first step of every write, and the confirmed write
@@ -282,7 +284,7 @@ refused or declined), 4 server or network. `job --wait` exits 0 for a failed job
 ## OAuth
 
 A client that supports MCP sign-in (Claude Code, OpenMausBot) connects without a pasted token: it registers itself, opens the CVS consent page in
-the browser, and an Admin approves it there. The approved client is a connection like a token (same deny list, caps, confirms, audit and revoke), of
+the browser, and the user approves it there. The approved client is a connection like a token (same deny list, caps, confirms, audit and revoke), of
 kind `oauth`, and it does not expire while it is used. Settings > "Connect AI" shows the setup text as the first way, sign-in (recommended).
 
 **Claude Code**
@@ -306,7 +308,7 @@ then use the sign-in card OpenMausBot shows for `cvs`. It registers as `OpenMaus
 `http://127.0.0.1:<port>/mcp-oauth/callback`, so sign in from a browser on the same computer as OpenMausBot (a remote browser's https callback is
 refused, see below).
 
-**The consent page** (`/oauth/authorize`, Admins only). A signed-out visitor goes through the login and comes back with the full query. The page
+**The consent page** (`/oauth/authorize`, any user). A signed-out visitor goes through the login and comes back with the full query. The page
 shows the client's self-declared name and the host it returns to (for example `127.0.0.1:PORT`, "on this computer") on their own lines and the workspace, then
 Allow or Deny. Approving needs a sign-in in the last 10 minutes (else a "sign in again" button). An unknown
 client or a redirect it did not register gets an error page and is never redirected to; a member is sent back with `error=access_denied`, as is
@@ -320,7 +322,7 @@ is revoked (`code_unused`) at the next approval after 10 minutes.
 | `/.well-known/oauth-protected-resource/api/mcp`, `/.well-known/oauth-protected-resource` | RFC 9728: `resource` `<APP_URL>/api/mcp`, `authorization_servers` `[APP_URL]` |
 | `/.well-known/oauth-authorization-server` | RFC 8414: PKCE `S256` only, grants `authorization_code` and `refresh_token`, auth method `none`, `iss` on responses (RFC 9207) |
 | `POST /api/oauth/register` | RFC 7591, a JSON body (`content-type: application/json`, else 400 `invalid_client_metadata`): 1 to 3 redirect URIs, each `http://` on `127.0.0.1`, `localhost` or `[::1]` (any port, RFC 8252), no query or fragment; https and other hosts are refused in this version. Name at most 80 characters. 10 registrations an hour per address (429). A client nobody approved is deleted after a day; at 200 waiting the oldest is evicted |
-| `POST /api/oauth/authorize` | the consent form (cookie, same origin, Admin, not "sign in as"); not for clients |
+| `POST /api/oauth/authorize` | the consent form (cookie, same origin, any user, not "sign in as"); not for clients |
 | `POST /api/oauth/token` | `authorization_code` (client, exact redirect and PKCE verifier must match; the code lives 5 minutes and is spent by the first attempt, right or wrong; a second use revokes the connection) and `refresh_token` |
 | `POST /api/oauth/revoke` | RFC 7009: ends the client's own connection; always 200 |
 
@@ -336,9 +338,9 @@ token, which the server does not keep. A refresh with another client's `client_i
 re-checks the owner as a request does: a banned, demoted or removed owner gets `invalid_grant` without spending the token, so the same token works
 again after a re-promotion.
 
-**Ending a connection.** Disconnect (the button on an app row) in Settings > "Connect AI" (any Admin, for any connection) revokes it: its access token is 401 and its
+**Ending a connection.** Disconnect (the button on an app row) in Settings > "Connect AI" (the owner, or any Admin) revokes it: its access token is 401 and its
 refresh token `invalid_grant` on the next request. The client's own revoke, a password change, "sign out everywhere" and the kill switch work as for
 tokens; with `CVS_AGENT_API=0` every `/api/oauth/*` endpoint answers 503.
 
-**Not yet**: https (web) redirect URIs, scopes (a connection has the Admin's full agent rights) and client secrets. Before production, check that
+**Not yet**: https (web) redirect URIs, scopes (a connection has its user's full agent rights) and client secrets. Before production, check that
 `APP_URL` equals the public URL byte for byte and that Cloudflare does not challenge `/api/mcp`, `/api/oauth/*` or `/.well-known/*`.

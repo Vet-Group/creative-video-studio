@@ -1,5 +1,5 @@
-// Settings > "Connect AI": the per-connection check (tokens/[id]/check) and activity log (tokens/[id]/activity). Who may call them (an Admin's own cookie,
-// never a member, a visitor, a "sign in as" session or a Bearer), what the check reports for each state without the secret, and that the log holds only
+// Settings > "Connect AI": the per-connection check (tokens/[id]/check) and activity log (tokens/[id]/activity). Who may call them (the owner's or an
+// Admin's own cookie; never a visitor, a "sign in as" session or a Bearer; a member gets 404 for another user's connection), what the check reports for each state without the secret, and that the log holds only
 // that connection's rows, paged, labelled, and without bodies, digests, nonces or IPs. Real better-auth sign-in on a disposable database (`pnpm services:up`).
 import { randomBytes } from 'node:crypto';
 import { createTestDatabase } from '@cvs/db/testing';
@@ -73,10 +73,13 @@ beforeAll(async () => {
 });
 
 describe('who may call the check and the activity log', () => {
-  test('a member, a visitor and a Bearer are refused; the Bearer refusal is logged against that connection only', async () => {
+  test("a member sees only their own connection; a visitor and a Bearer are refused; the Bearer refusal is logged against that connection only", async () => {
     const cookie = { cookie: adminCookie };
-    expect((await checkOf(mine.id, { cookie: memberCookie })).status).toBe(403);
-    expect((await activityOf(mine.id, { cookie: memberCookie })).status).toBe(403);
+    expect((await checkOf(mine.id, { cookie: memberCookie })).status).toBe(404);
+    expect((await activityOf(mine.id, { cookie: memberCookie })).status).toBe(404);
+    const own = await make(memberCookie, 'Member key');
+    expect(((await (await checkOf(own.id, { cookie: memberCookie })).json()) as Check).status).toBe('active');
+    expect(((await (await activityOf(own.id, { cookie: memberCookie })).json()) as Page).items.map((i) => i.action)).toEqual(['agent.token_create']);
     expect((await checkOf(mine.id, {})).status).toBe(401);
     expect((await activityOf(mine.id, {})).status).toBe(401);
     for (const res of [await checkOf(mine.id, bearer(mine.token)), await activityOf(mine.id, bearer(mine.token)), await checkOf(theirs.id, bearer(mine.token))]) {
@@ -125,13 +128,13 @@ describe('the check', () => {
     expect((await activityOf('nosuchtoken0', { cookie: adminCookie })).status).toBe(404);
   });
 
-  test('it names why a connection is refused: paused owner, kill switch, revoked, expired', async () => {
+  test("it names why a connection is refused: kill switch, revoked, expired; a demoted owner's connection stays usable", async () => {
     const cookie = { cookie: adminCookie };
-    const t = await make(adminCookie, 'Paused');
+    const t = await make(adminCookie, 'Refused');
     const other = (await pool.query('select user_id from api_tokens where id = $1', [theirs.id])).rows[0].user_id as string;
     await pool.query(`update users set role = 'member' where id = $1`, [other]);
     try {
-      expect((await (await checkOf(theirs.id, cookie)).json()) as Check).toMatchObject({ ok: false, status: 'paused', reason: 'not_admin' });
+      expect((await (await checkOf(theirs.id, cookie)).json()) as Check).toMatchObject({ ok: true, status: 'active', reason: null });
     } finally {
       await pool.query(`update users set role = 'admin' where id = $1`, [other]);
     }

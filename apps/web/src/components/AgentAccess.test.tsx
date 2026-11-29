@@ -1,5 +1,5 @@
-// Settings > "Connect AI": the token list in each state (loading, error, empty, rows, a paused row), the token shown once with its setup text and copy
-// note, the entry that only an Admin sees, the three setup steps, and each row's check line and activity panel.
+// Settings > "Connect AI": the token list in each state (loading, error, empty, rows), the token shown once with its setup text and copy note, the
+// entry every user sees with the everyone switch for Admins only, the three setup steps, and each row's check line and activity panel.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 import type { ActivityItem } from '@/lib/agent-activity';
@@ -21,7 +21,6 @@ const token = (o: Partial<AgentToken> = {}): AgentToken => ({
   lastUsedAt: null,
   lastUsedIp: null,
   status: 'active',
-  paused: false,
   monthSpendUsd: '4.5000',
   ...o,
 });
@@ -58,11 +57,7 @@ test('a token with no expiry says it never expires and stays active', () => {
   expect(html).toContain('data-status="active">Đang dùng</span>');
 });
 
-test("a paused row says why; a revoked or expired one has no actions", () => {
-  const paused = list([token({ status: 'paused', paused: true })]);
-  expect(paused).toContain('Tạm dừng</span>');
-  expect(paused).toContain('Đang tạm dừng: chủ khoá không còn là Admin.');
-  expect(paused).toContain('Thu hồi');
+test('a revoked or expired row has no actions', () => {
   for (const status of ['revoked', 'expired'] as const) {
     const html = list([token({ status })]);
     expect(html).not.toContain('Thu hồi khoá');
@@ -91,7 +86,7 @@ test('each setup text carries the token and the host', () => {
   expect(snippet('rest', origin, SECRET)).toBe(`curl -H "Authorization: Bearer ${SECRET}" ${origin}/api/me/limits`);
 });
 
-test('only an Admin sees the Kết nối AI entry in Settings', () => {
+test("every user sees the Kết nối AI entry in Settings; only an Admin gets the switch to everyone's connections", () => {
   const account: Account = {
     email: 'an@vetgroup.net',
     isAdmin: false,
@@ -107,8 +102,9 @@ test('only an Admin sees the Kết nối AI entry in Settings', () => {
     company: true,
   };
   const render = (isAdmin: boolean) => renderToStaticMarkup(<Settings open onClose={noop} userName="An" account={{ ...account, isAdmin }} />);
-  expect(render(false)).not.toContain('Kết nối AI');
-  expect(render(true)).toContain('<span id="settings-nav-agents">Kết nối AI</span>');
+  for (const isAdmin of [false, true]) expect(render(isAdmin)).toContain('<span id="settings-nav-agents">Kết nối AI</span>');
+  expect(renderToStaticMarkup(<AgentAccess admin={false} />)).not.toContain('>Tất cả</button>');
+  expect(renderToStaticMarkup(<AgentAccess admin />)).toContain('aria-pressed="false">Tất cả</button>');
 });
 
 test('an app that signed in (OAuth) shows its client, no expiry while used, and "Ngắt kết nối" in place of "Thu hồi"', () => {
@@ -125,7 +121,7 @@ test('the sign-in setup text carries no token: Claude Code adds the server, Open
 });
 
 test('the setup reads as three steps: pick the tool, connect by signing in first, then check', () => {
-  const html = renderToStaticMarkup(<AgentAccess />);
+  const html = renderToStaticMarkup(<AgentAccess admin />);
   expect(html.match(/class="agent-step"/g)).toHaveLength(3);
   for (const [n, title] of [[1, 'Chọn công cụ'], [2, 'Kết nối'], [3, 'Kiểm tra']] as const) expect(html).toContain(`<span class="sr-only">Bước ${n}: </span>${title}</h4>`);
   expect(html).toContain('role="group" aria-label="Công cụ AI"');
@@ -186,7 +182,6 @@ test('the check line says OK with the last use, ready when unused, or why it can
   expect(used).toContain('data-ok="true" role="status"');
   expect(used).toContain('Kết nối tốt. Dùng lần cuối 11:05 28/11/2026 từ 203.0.113.9.');
   expect(line(check({}))).toContain('Sẵn sàng, nhưng AI chưa gọi lần nào.');
-  expect(line(check({ ok: false, status: 'paused', reason: 'not_admin' }))).toContain('Tạm dừng: chủ khoá không còn là Admin.');
   expect(line(check({ ok: false, reason: 'agent_api_off' }))).toContain('Kết nối AI đang tạm tắt cho cả hệ thống.');
   expect(line(check({ ok: false, status: 'revoked', reason: 'revoked' }))).toContain('data-ok="false"');
   expect(line('busy')).toContain('Đang kiểm tra…');
