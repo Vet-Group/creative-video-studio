@@ -99,6 +99,17 @@ to runs from the browser, with the same 429 answers. The spend of a connection i
 (Asia/Ho_Chi_Minh time): its jobs' estimates and actual costs, remakes, and the LLM cost of its analyses and suggestions, plus the estimate of
 its open remakes. Settings shows it for each connection, and a paid dry run reports it as `tokenMonth.usedUsd`.
 
+## Read-only connections
+
+A connection made with the read-only box ticked (`readOnly: true` on `POST /api/agent-access/tokens`, or the box on the OAuth
+consent page; `api_tokens.read_only`, migration 0131) may only read. Every other method is refused with 403 `read_only` before any confirm,
+estimate or charge, and audited as `agent.refused` (shown in the connection's activity as a read-only refusal), except the two POST reads in
+`CONFIRM_EXEMPT` (`/api/library/zip`, `/api/library/lookbook`). Over MCP the write tools (`asset_upload`, `job_create`, `job_cancel`,
+`analysis_create`, `remake_create`) answer the same refusal, and `whoami` reports `connection.readOnly`. The flag is set when the connection is
+made and cannot be changed; make a new connection to change it. Settings marks such a row as read-only. Two reads that write for a browser skip
+that write for such a connection: opening a shared template gives no copies of the author's uploads, and opening a feedback item does not mark
+it read.
+
 ## What a token can never do
 
 These routes answer 403 `not_allowed_for_agent` for every method: `/api/admin/users` (creates users, including Admins), `/api/auth`,
@@ -312,8 +323,8 @@ refused, see below).
 **The consent page** (`/oauth/authorize`, any user). A signed-out visitor goes through the login and comes back with the full query. The page
 shows the client's self-declared name and the host it returns to (for example `127.0.0.1:PORT`, "on this computer") on their own lines and the workspace, then
 Allow or Deny. Approving needs a sign-in in the last 10 minutes (else a "sign in again" button). An unknown
-client or a redirect it did not register gets an error page and is never redirected to; a member is sent back with `error=access_denied`, as is
-Deny. A user holds at most 10 active connections, tokens and approved clients together; an approved connection whose code was never exchanged
+client or a redirect it did not register gets an error page and is never redirected to; Deny sends the client back with
+`error=access_denied`. A read-only box (off by default) makes the connection read-only. A user holds at most 10 active connections, tokens and approved clients together; an approved connection whose code was never exchanged
 is revoked (`code_unused`) at the next approval after 10 minutes.
 
 **Endpoints** (the issuer and every URL come from `APP_URL`, never the `Host` header; no CORS headers, both clients are native):
@@ -343,5 +354,5 @@ again after a re-promotion.
 refresh token `invalid_grant` on the next request. The client's own revoke, a password change, "sign out everywhere" and the kill switch work as for
 tokens; with `CVS_AGENT_API=0` every `/api/oauth/*` endpoint answers 503.
 
-**Not yet**: https (web) redirect URIs, scopes (a connection has its user's full agent rights) and client secrets. Before production, check that
+**Not yet**: https (web) redirect URIs, finer scopes than read-only (a connection has its user's full agent rights or only reads) and client secrets. Before production, check that
 `APP_URL` equals the public URL byte for byte and that Cloudflare does not challenge `/api/mcp`, `/api/oauth/*` or `/.well-known/*`.

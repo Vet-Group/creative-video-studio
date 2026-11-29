@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   const all = new URL(request.url).searchParams.get('all') === '1';
   if (all && tokenScope(g.session)) return bad('forbidden', 403);
   const { rows } = await pool.query(
-    `select t.id, t.name, t.kind, t.user_id, u.name as owner_name, u.email as owner_email, t.created_at, t.expires_at, t.last_used_at,
+    `select t.id, t.name, t.kind, t.read_only, t.user_id, u.name as owner_name, u.email as owner_email, t.created_at, t.expires_at, t.last_used_at,
             t.last_used_ip, t.revoked_at, coalesce(t.expires_at <= now(), false) as expired, c.name as client_name
        from api_tokens t join users u on u.id = t.user_id left join oauth_clients c on c.id = t.oauth_client_id
       where $1::text is null or t.user_id = $1
@@ -30,6 +30,7 @@ export async function GET(request: Request) {
         id: r.id as string,
         name: r.name as string,
         kind: r.kind as 'pat' | 'oauth',
+        readOnly: r.read_only as boolean,
         clientName: r.client_name as string | null,
         owner: { id: r.user_id as string, name: r.owner_name as string, email: r.owner_email as string },
         mine: r.user_id === me,
@@ -46,7 +47,8 @@ export async function GET(request: Request) {
 }
 
 /**
- * A new personal access token for the caller in this workspace: `name` (1-60), `days` (7, 30 or 90; 30 when left out; null never expires); a
+ * A new personal access token for the caller in this workspace: `name` (1-60), `days` (7, 30 or 90; 30 when left out; null never expires),
+ * `readOnly` (true: it may only read; false when left out); a
  * `capUsd` from an older client is ignored, since a connection has no cap of its own (owner decision 2026-11-28). Needs a sign-in in the last 10
  * minutes (403 reauth_required), and fewer than 10 active tokens (409 too_many_tokens). The secret is in this answer only.
  */
@@ -60,7 +62,9 @@ export async function POST(request: Request) {
   if (name.length < 1 || name.length > 60) return bad('name must have 1 to 60 characters');
   const days = body.days === undefined ? 30 : body.days;
   if (days !== null && !PAT_DAYS.includes(days as (typeof PAT_DAYS)[number])) return bad('days must be 7, 30, 90 or null');
-  const made = await createPat({ userId: g.session.user.id, workspaceId: g.workspaceId, name, days: days as (typeof PAT_DAYS)[number] | null });
+  const readOnly = body.readOnly === undefined ? false : body.readOnly;
+  if (typeof readOnly !== 'boolean') return bad('readOnly must be true or false');
+  const made = await createPat({ userId: g.session.user.id, workspaceId: g.workspaceId, name, days: days as (typeof PAT_DAYS)[number] | null, readOnly });
   if (made === 'too_many') return bad('too_many_tokens', 409);
   return Response.json(made, { status: 201, headers: { 'cache-control': 'no-store' } });
 }

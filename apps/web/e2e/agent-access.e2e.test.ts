@@ -17,6 +17,7 @@ test('agent access: an Admin creates, copies, closes and revokes a token, which 
   await checkState(page, section, 'empty');
 
   await section.getByRole('button', { name: 'Dùng khoá truy cập' }).click();
+  await expect(section.getByLabel('Chỉ cho xem, không tạo hay sửa gì')).not.toBeChecked();
   await section.getByLabel('Tên khoá').fill('Claude Code e2e');
   await section.getByRole('button', { name: 'Tạo khoá' }).click();
   const secret = section.getByLabel('Khoá truy cập', { exact: true });

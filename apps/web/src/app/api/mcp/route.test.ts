@@ -107,6 +107,18 @@ describe('/api/mcp', () => {
     expect(modern.rpc.result!.structuredContent).toMatchObject({ user: { email: a.email }, connection: { id: a.id } });
   });
 
+  test('a read-only connection says so in whoami, reads, and has job_create refused before any estimate or charge', async () => {
+    const a = await agent();
+    await pool.query('update api_tokens set read_only = true where id = $1', [a.id]);
+    expect((await out(legacyCall(a.token, 'whoami'))).structuredContent).toMatchObject({ connection: { id: a.id, readOnly: true } });
+    expect((await out(legacyCall(a.token, 'models_list'))).isError).toBeFalsy();
+    const jobsBefore = await count('jobs');
+    const made = await out(legacyCall(a.token, 'job_create', runArgs(a.userId)));
+    expect(made.isError).toBe(true);
+    expect(JSON.stringify(made)).toContain('read_only');
+    expect(await count('jobs')).toBe(jobsBefore);
+  });
+
   test("a member's connection signs in and answers whoami as that member", async () => {
     const a = await agent();
     await pool.query(`update users set role = 'member' where id = $1`, [a.userId]);

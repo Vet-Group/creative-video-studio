@@ -227,6 +227,18 @@ describe('consent', () => {
     expect(owner).toEqual([{ email: 'oauth-member@example.test' }]);
   });
 
+  test('a ticked "Chỉ cho xem" box makes a read-only connection; left empty the connection is full', async () => {
+    const { challenge } = pkce();
+    const readOnlyOf = async (fields: Record<string, string>) => {
+      const client = await json<{ client_id: string }>(await registerClient({ client_name: 'Claude Code', redirect_uris: [REDIRECT] }));
+      const ask = { client_id: client.client_id, redirect_uri: REDIRECT, state: 'r', code_challenge: challenge, code_challenge_method: 'S256', response_type: 'code', decision: 'allow' };
+      expect((await consent(adminCookie, { ...ask, ...fields })).status).toBe(303);
+      return (await pool.query('select read_only from api_tokens where oauth_client_id = $1', [client.client_id])).rows[0].read_only as boolean;
+    };
+    expect(await readOnlyOf({ read_only: '1' })).toBe(true);
+    expect(await readOnlyOf({})).toBe(false);
+  });
+
   test('approving a client pruned or evicted after the form was checked is "gone", with no connection and no server error', async () => {
     const client = await json<{ client_id: string }>(await registerClient({ client_name: 'Pruned', redirect_uris: [REDIRECT] }));
     const check = await checkAuthorize({ client_id: client.client_id, redirect_uri: REDIRECT, state: 's', code_challenge: pkce().challenge, code_challenge_method: 'S256', response_type: 'code' });

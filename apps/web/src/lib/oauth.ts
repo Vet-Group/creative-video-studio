@@ -226,11 +226,12 @@ export function backTo(redirectUri: string, params: Record<string, string | null
 }
 
 /**
- * Allow: a new connection (kind 'oauth', no expiry while refreshed) for `userId` in `workspaceId`, and a single-use code for it,
+ * Allow: a new connection (kind 'oauth', no expiry while refreshed; with `readOnly` it may only read) for `userId` in `workspaceId`, and a
+ * single-use code for it,
  * audited as agent.oauth_consent. 'too_many' when the user already holds MAX_ACTIVE_TOKENS active connections, 'gone' when the client was
  * deleted (pruned or evicted) after the form was checked.
  */
-export async function approve(i: { userId: string; workspaceId: string; client: OAuthClient; request: AuthorizeRequest }): Promise<{ code: string } | 'too_many' | 'gone'> {
+export async function approve(i: { userId: string; workspaceId: string; client: OAuthClient; request: AuthorizeRequest; readOnly?: boolean }): Promise<{ code: string } | 'too_many' | 'gone'> {
   return withTransaction(pool, async (tx) => {
     await tx.query(`select pg_advisory_xact_lock(hashtext('agent-create:' || $1))`, [i.userId]);
     // Connections whose code was never exchanged hold a slot for nothing: they end here.
@@ -244,12 +245,13 @@ export async function approve(i: { userId: string; workspaceId: string; client: 
     // Locks the client row too, so a prune or an eviction cannot delete it before the connection below refers to it.
     if (!(await tx.query(`update oauth_clients set first_consent_at = coalesce(first_consent_at, now()) where id = $1`, [i.client.id])).rowCount) return 'gone';
     const id = newTokenId();
-    await tx.query(`insert into api_tokens (id, user_id, workspace_id, kind, name, oauth_client_id) values ($1, $2, $3, 'oauth', $4, $5)`, [
+    await tx.query(`insert into api_tokens (id, user_id, workspace_id, kind, name, oauth_client_id, read_only) values ($1, $2, $3, 'oauth', $4, $5, $6)`, [
       id,
       i.userId,
       i.workspaceId,
       i.client.name.slice(0, 60),
       i.client.id,
+      i.readOnly ?? false,
     ]);
     const code = secret('cvs_oac_');
     await tx.query(
@@ -260,7 +262,14 @@ export async function approve(i: { userId: string; workspaceId: string; client: 
       actorId: i.userId,
       action: 'agent.oauth_consent',
       target: `api_token:${id}`,
-      newValue: { kind: 'oauth', clientId: i.client.id, clientName: i.client.name, redirectHost: new URL(i.request.redirectUri).host, workspaceId: i.workspaceId },
+      newValue: {
+        kind: 'oauth',
+        clientId: i.client.id,
+        clientName: i.client.name,
+        redirectHost: new URL(i.request.redirectUri).host,
+        workspaceId: i.workspaceId,
+        readOnly: i.readOnly ?? false,
+      },
     });
     return { code };
   });

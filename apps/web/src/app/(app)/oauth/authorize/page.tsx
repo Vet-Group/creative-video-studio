@@ -25,7 +25,8 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 /**
  * The OAuth consent page of an MCP client (lib/oauth.ts, docs/AGENT-ACCESS.md "OAuth"). A signed-out visitor comes here through /login with the full
  * query (the app layout). An unknown client or a redirect it did not register gets an error page, never a redirect; a bad request from a known client and
- * The user sees the client's self-declared name and the host it returns to on their own lines, the workspace, then Allow or Deny (POST /api/oauth/authorize).
+ * The user sees the client's self-declared name and the host it returns to on their own lines, the workspace, a box
+ * that makes the connection read-only, then Allow or Deny (POST /api/oauth/authorize).
  */
 export default async function OAuthAuthorizePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const query = await searchParams;
@@ -91,6 +92,10 @@ export default async function OAuthAuthorizePage({ searchParams }: { searchParam
         {Object.entries(params).map(([k, v]) => (
           <input key={k} type="hidden" name={k} value={v} />
         ))}
+        <label className="readonly-toggle">
+          <input type="checkbox" name="read_only" value="1" />
+          Chỉ cho xem, không tạo hay sửa gì
+        </label>
         {!fresh && (
           <p className="error" role="alert">
             Vì an toàn, hãy đăng nhập lại rồi cho phép.
