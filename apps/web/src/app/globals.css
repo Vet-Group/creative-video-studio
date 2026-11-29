@@ -846,8 +846,6 @@ td code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .row label { margin: 0; }
 .row:has(small) { align-items: start; }
 .row .primary { margin-top: 0; }
-/* Left here when the Admin's rules moved to (app)/admin/admin.css: dialog.modal below (same specificity) has always won over this width, and a later copy would change that. */
-dialog.admin-modal { width: min(36rem, calc(100vw - 2rem)); }
 
 /* Create: a settings card beside the Examples/History pane; below 1024 px the same parts are tabs and the card fills the screen under them. */
 .create-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
