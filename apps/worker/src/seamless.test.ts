@@ -1,11 +1,11 @@
-// The seamless pattern's pipeline on raw RGB pictures made here, and its three calls on a fake provider: no network, database or bucket.
+// The seamless pattern's pipeline on raw RGB pictures made here, and its calls (three, or four without a motif photo) on a fake provider: no network, database or bucket.
 import { randomBytes } from 'node:crypto';
-import type { ImageModelConfig } from '@cvs/core/models';
+import { FEATURE_PROMPTS, type ImageModelConfig } from '@cvs/core/models';
 import type { ImageProvider, ImageSubmitRequest, ProviderStatus } from '@cvs/core/providers';
 import { ProviderHttpError } from '@cvs/core/providers/http';
 import sharp from 'sharp';
 import { describe, expect, test } from 'vitest';
-import { boxWeight, createSeamless, crossWeight, decode, FIX1, FIX2, type OutcomeStore, roll, SEAMLESS_JOB, seamlessTile, tileSide } from './seamless';
+import { boxWeight, createSeamless, crossWeight, decode, description, FIX1, FIX2, MOTIF, type OutcomeStore, roll, SEAMLESS_JOB, seamlessTile, tileSide } from './seamless';
 
 const N = 64;
 const noise = () => randomBytes(N * N * 3);
@@ -201,5 +201,54 @@ describe('createSeamless', () => {
     const lost = await statusOf(createSeamless(store), providerJobId);
     expect(lost).toMatchObject({ state: 'failed', error: 'the seamless pattern was lost when the worker restarted', costSource: 'estimate', exactCost: true });
     expect((lost as { costUsd: number }).costUsd).toBeCloseTo(0.102, 10); // all three calls were billed
+  });
+
+  describe('without a motif photo', () => {
+    const written = `${FEATURE_PROMPTS.seamless_pattern}. hoa cúc vàng nhỏ trên nền xanh navy`;
+    const bare: ImageSubmitRequest = { ...req, prompt: written, imageUrls: [] };
+
+    test('asks for one group of whole motifs in English, with the description after it', () => {
+      expect(MOTIF).toMatch(/^[ -~]+$/);
+      expect(MOTIF).not.toMatch(/\.$/);
+      for (const kept of ['one small group of the motifs', 'plain background', 'no pattern, no repetition', 'no text, no border, no frame']) expect(MOTIF).toContain(kept);
+      expect(description(written)).toBe('hoa cúc vàng nhỏ trên nền xanh navy');
+      expect(description('the pattern')).toBe('the pattern'); // a prompt without the instruction is taken whole
+    });
+
+    test('draws the motif first, then the pattern from it, and keeps the tile at the four calls summed', async () => {
+      const { provider, sent, released } = fake([await ok(), await ok(), await ok(), await ok()]);
+      const s = createSeamless(memory());
+      const { providerJobId } = await s.submit(provider, bare);
+      expect(sent.map((r) => [r.prompt, r.ratio, r.resolution, r.thinking])).toEqual([
+        [`${MOTIF}. hoa cúc vàng nhỏ trên nền xanh navy`, '1:1', '1K', 'minimal'],
+        [written, '1:1', '1K', 'minimal'],
+        [FIX1, '1:1', '1K', 'minimal'],
+        [FIX2, '1:1', '1K', 'minimal'],
+      ]);
+      expect(sent[0]!.imageUrls).toEqual([]);
+      for (const r of sent.slice(1)) expect(r.imageUrls).toEqual([expect.stringMatching(/^data:image\/(png|jpeg);base64,/)]);
+      expect(released).toEqual(['call-1', 'call-2', 'call-3', 'call-4']);
+      const st = (await statusOf(s, providerJobId)) as Extract<ProviderStatus, { state: 'succeeded' }>;
+      expect(st.state).toBe('succeeded');
+      expect(st.costUsd).toBeCloseTo(0.136, 10);
+    });
+
+    test('throws a refusal of the motif call unchanged, retries a 429 on the pattern call, and fails a later refusal at the exact cost of four calls', async () => {
+      for (const status of [400, 429]) {
+        const e = new ProviderHttpError(status, '{}', `vertex: HTTP ${status} {}`);
+        const { provider, sent } = fake([e]);
+        const store = memory();
+        await expect(createSeamless(store).submit(provider, bare)).rejects.toBe(e);
+        expect([sent.length, store.keys.size]).toEqual([1, 0]);
+      }
+      const retried = fake([await ok(), tooMany(), await ok(), await ok(), await ok()]);
+      const r = quick();
+      expect(await statusOf(r, (await r.submit(retried.provider, bare)).providerJobId)).toMatchObject({ state: 'succeeded' });
+      expect(retried.sent.map((x) => x.prompt)).toEqual([`${MOTIF}. hoa cúc vàng nhỏ trên nền xanh navy`, written, written, FIX1, FIX2]);
+      const s = quick();
+      const st = await statusOf(s, (await s.submit(fake([await ok(), refused]).provider, bare)).providerJobId);
+      expect(st).toMatchObject({ state: 'failed', error: expect.stringMatching(/after 2 of 4 calls: vertex: HTTP 400/), exactCost: true });
+      expect((st as { costUsd: number }).costUsd).toBeCloseTo(0.034, 10);
+    });
   });
 });

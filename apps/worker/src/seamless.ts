@@ -3,9 +3,11 @@
 // picture, faded out near the borders (C1). The fade leaves two short pieces of seam by the middle of the edges; rolled by a quarter of the side (R2) they sit inside,
 // where call 3 redraws them (C2). Every pixel near C2's borders is then a pixel of a rolled image, so the tile wraps as smoothly as any inside line: the 2026-11-28
 // Vertex probe (Nano Banana 2.1, 1K) measured a mean difference of 6.6 across the wrap against 6.67 between neighbouring inside columns.
+// A job with no motif photo first draws one (MOTIF), so it makes four calls: from a description alone, call 1 drew one arrangement 2 x 2 in all six 1K Runs on prod
+// (2026-11-29, PR #747 and #748), while from a photo it did not. The Run is still priced at three calls (owner's choice); the ledger books the calls made.
 // The calls run inside the job's submit (worker.ts), never in its delivery, which is retried and would pay for them again.
 import { randomUUID } from 'node:crypto';
-import { callsPerJob } from '@cvs/core/models';
+import { callsPerJob, FEATURE_PROMPTS } from '@cvs/core/models';
 import type { CostSource, ImageProvider, ImageProviderJob, ImageSubmitRequest, ProviderStatus } from '@cvs/core/providers';
 import { imageEstimate, ProviderHttpError } from '@cvs/core/providers/http';
 import sharp from 'sharp';
@@ -19,10 +21,21 @@ export const FIX2 =
   'This square image is a repeating pattern tile with two short seams where motifs are cut off and do not line up: a short horizontal cut in the lower-left quarter and a short vertical cut in the upper-right quarter. ' +
   'Redraw only those two small areas so the motifs are whole and the pattern flows, matching the style, colours, motif size and spacing of the rest. Keep everything else exactly as it is. Same framing, no border, no text.';
 
+/** The motif call of a job with no motif photo; the member's description follows it after ". ". */
+export const MOTIF =
+  'A single illustration of the subject described after this instruction, to be used as the motif of a print: one small group of the motifs, each whole, centred on a plain background with empty space around it. ' +
+  'Flat vector-like illustration, crisp edges, no pattern, no repetition, no text, no border, no frame';
+
+/** The member's description in a job's prompt: what follows the fixed instruction (basePrompt, apps/web/src/lib/prompt-limit.ts), or the whole prompt when it does not start with it. */
+export function description(prompt: string): string {
+  const head = `${FEATURE_PROMPTS.seamless_pattern}. `;
+  return prompt.startsWith(head) ? prompt.slice(head.length) : prompt;
+}
+
 /** A seamless pattern's provider job id starts with this; the worker, not the provider, keeps its outcome. */
 export const SEAMLESS_JOB = 'seamless:';
 
-// Call 1 is paid once call 2 or 3 is refused with 429 (Google bills no refused call), so a refusal is waited out this many times before the job fails. A retry starts only
+// The calls before are paid once a later call is refused with 429 (Google bills no refused call), so a refusal is waited out this many times before the job fails. A retry starts only
 // within RETRY_DEADLINE_MS of the submit's start, which leaves room in the worker's 1,400 s drain for the adapter's own 429 round (up to about 3 min) and an image call (6 to 8 s).
 const RETRY_MS = [2_000, 5_000, 10_000];
 const RETRY_DEADLINE_MS = 300_000;
@@ -117,13 +130,14 @@ export function createSeamless(store: OutcomeStore, retryMs = RETRY_MS, deadline
   const keyOf = (providerJobId: string) => `seamless-outcomes/${providerJobId.slice(SEAMLESS_JOB.length)}.json`;
   return {
     /**
-     * Makes the three calls on `provider` (the job's model, ratio 1:1, its resolution), composes the tile and keeps a PNG outcome for status. What the first call's submit
-     * throws (an input it cannot read, a 4xx, a 429) is thrown unchanged: nothing was billed, so the worker releases the estimate or queues the job again. A 429 on call 2
-     * or 3 is sent again after each of `retryMs` (within `deadlineMs`). Any other failure after call 1 ends in a failed outcome, never a throw, whose cost is the exact sum
-     * of the calls the provider billed (`exactCost`), which settle books as it is rather than the three calls of the estimate.
+     * Makes the three calls (four without a motif photo) on `provider` (the job's model, ratio 1:1, its resolution), composes the tile and keeps a PNG outcome for status.
+     * What the first call's submit throws (an input it cannot read, a 4xx, a 429) is thrown unchanged: nothing was billed, so the worker releases the estimate or queues
+     * the job again. A 429 on a later call is sent again after each of `retryMs` (within `deadlineMs`). Any other failure after the first call ends in a failed outcome,
+     * never a throw, whose cost is the exact sum of the calls the provider billed (`exactCost`), which settle books as it is rather than the three calls of the estimate.
      */
     async submit(provider: ImageProvider, req: ImageSubmitRequest): Promise<{ providerJobId: string }> {
       const started = Date.now();
+      const calls = req.imageUrls.length > 0 ? 3 : 4;
       let made = 0; // calls the provider took
       let costUsd = 0;
       let costSource: CostSource = 'reported';
@@ -161,14 +175,21 @@ export function createSeamless(store: OutcomeStore, retryMs = RETRY_MS, deadline
         return `data:${contentType};base64,${Buffer.from(bytes).toString('base64')}`;
       };
       let outcome: ProviderStatus;
+      const side = async (bytes: Buffer) => tileSide((await sharp(bytes).metadata()).width ?? 0);
       try {
-        const first = await call(req.prompt, req.imageUrls);
-        const n = tileSide((await sharp(first).metadata()).width ?? 0);
+        let motif = req.imageUrls;
+        if (motif.length === 0) {
+          const drawn = await call(`${MOTIF}. ${description(req.prompt)}`, []);
+          const m = await side(drawn);
+          motif = [await inline(await decode(drawn, m), m)];
+        }
+        const first = await call(req.prompt, motif);
+        const n = await side(first);
         const tile = await seamlessTile(await decode(first, n), n, async (prompt, raw) => decode(await call(prompt, [await inline(raw, n)]), n));
         outcome = { state: 'succeeded', outputUrl: `data:image/png;base64,${(await png(tile, n)).toString('base64')}`, costUsd, costSource };
       } catch (e) {
         if (made === 0) throw e;
-        outcome = { state: 'failed', error: `the seamless pattern stopped after ${made} of 3 calls: ${e instanceof Error ? e.message : e}`.slice(0, 1000), costUsd, costSource, exactCost: true };
+        outcome = { state: 'failed', error: `the seamless pattern stopped after ${made} of ${calls} calls: ${e instanceof Error ? e.message : e}`.slice(0, 1000), costUsd, costSource, exactCost: true };
       }
       const providerJobId = `${SEAMLESS_JOB}${randomUUID()}`;
       outcomes.set(providerJobId, outcome);
@@ -179,6 +200,7 @@ export function createSeamless(store: OutcomeStore, retryMs = RETRY_MS, deadline
     async status(job: ImageProviderJob): Promise<ProviderStatus> {
       const kept = outcomes.get(job.providerJobId) ?? (await store.get(keyOf(job.providerJobId)).then((b) => JSON.parse(new TextDecoder().decode(b)) as ProviderStatus, () => undefined));
       // The calls were made and billed: all three of them are booked.
+      // shortcut: a job without a motif photo made four, but the job here does not say which it was; book them too if such restarts show up in the ledger.
       return kept ?? { state: 'failed', error: 'the seamless pattern was lost when the worker restarted', costUsd: imageEstimate(job).costUsd * callsPerJob('seamless_pattern'), costSource: 'estimate', exactCost: true };
     },
     async cancel(): Promise<{ supported: boolean }> {
