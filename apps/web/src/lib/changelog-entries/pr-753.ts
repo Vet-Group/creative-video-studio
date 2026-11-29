@@ -1,7 +1,7 @@
 import type { ChangeEntry } from '../changelog';
 
 export default {
-  at: '2026-11-29T22:15:00+07:00',
+  at: '2026-11-29T22:30:00+07:00',
   kind: 'new',
   title: 'Kết nối AI chỉ cho xem',
   details: [
