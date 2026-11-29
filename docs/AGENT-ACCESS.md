@@ -101,12 +101,12 @@ its open remakes. Settings shows it for each connection, and a paid dry run repo
 
 ## Read-only connections
 
-A connection made with "Chỉ cho xem, không tạo hay sửa gì" (`readOnly: true` on `POST /api/agent-access/tokens`, or the box on the OAuth
+A connection made with the read-only box ticked (`readOnly: true` on `POST /api/agent-access/tokens`, or the box on the OAuth
 consent page; `api_tokens.read_only`, migration 0131) may only read. Every other method is refused with 403 `read_only` before any confirm,
-estimate or charge, and audited as `agent.refused` (shown in the connection's activity as "khoá chỉ được xem"), except the two POST reads in
+estimate or charge, and audited as `agent.refused` (shown in the connection's activity as a read-only refusal), except the two POST reads in
 `CONFIRM_EXEMPT` (`/api/library/zip`, `/api/library/lookbook`). Over MCP the write tools (`asset_upload`, `job_create`, `job_cancel`,
 `analysis_create`, `remake_create`) answer the same refusal, and `whoami` reports `connection.readOnly`. The flag is set when the connection is
-made and cannot be changed; make a new connection to change it. Settings marks such a row "Chỉ xem". Two reads that write for a browser skip
+made and cannot be changed; make a new connection to change it. Settings marks such a row as read-only. Two reads that write for a browser skip
 that write for such a connection: opening a shared template gives no copies of the author's uploads, and opening a feedback item does not mark
 it read.
 
@@ -324,7 +324,7 @@ refused, see below).
 shows the client's self-declared name and the host it returns to (for example `127.0.0.1:PORT`, "on this computer") on their own lines and the workspace, then
 Allow or Deny. Approving needs a sign-in in the last 10 minutes (else a "sign in again" button). An unknown
 client or a redirect it did not register gets an error page and is never redirected to; Deny sends the client back with
-`error=access_denied`. A box "Chỉ cho xem, không tạo hay sửa gì" (off by default) makes the connection read-only. A user holds at most 10 active connections, tokens and approved clients together; an approved connection whose code was never exchanged
+`error=access_denied`. A read-only box (off by default) makes the connection read-only. A user holds at most 10 active connections, tokens and approved clients together; an approved connection whose code was never exchanged
 is revoked (`code_unused`) at the next approval after 10 minutes.
 
 **Endpoints** (the issuer and every URL come from `APP_URL`, never the `Host` header; no CORS headers, both clients are native):

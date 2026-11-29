@@ -92,7 +92,7 @@ export default async function OAuthAuthorizePage({ searchParams }: { searchParam
         {Object.entries(params).map(([k, v]) => (
           <input key={k} type="hidden" name={k} value={v} />
         ))}
-        <label className="pw-show">
+        <label className="readonly-toggle">
           <input type="checkbox" name="read_only" value="1" />
           Chỉ cho xem, không tạo hay sửa gì
         </label>

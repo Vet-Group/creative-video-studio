@@ -657,7 +657,7 @@ export function AgentAccess({ admin }: { admin: boolean }) {
           Khoá chỉ mất quyền khi bạn thu hồi nó.
         </p>
       )}
-      <label className="pw-show">
+      <label className="readonly-toggle">
         <input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} />
         Chỉ cho xem, không tạo hay sửa gì
       </label>
