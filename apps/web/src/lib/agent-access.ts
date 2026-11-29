@@ -68,16 +68,19 @@ export async function createPat(i: { userId: string; workspaceId: string; name: 
 export const TOKEN_CREATE_FRESH_MS = 10 * 60 * 1000;
 
 /**
- * The gate of the Settings "Connect AI" routes: an Admin's own cookie session (an agent is refused by the deny set below), not one opened with
- * "sign in as", and for a write a request this app's page sent (sameOrigin).
+ * The gate of the Settings "Connect AI" routes: a signed-in user's own cookie session (an agent is refused by the deny set below), not one opened with
+ * "sign in as", and for a write a request this app's page sent (sameOrigin). A member manages only their own connections (tokenScope).
  */
-export async function tokenAdmin(request: Request) {
-  const g = await guard(request, 'admin');
+export async function tokenUser(request: Request) {
+  const g = await guard(request, 'member');
   if (g.error) return g;
   if (isImpersonated(g.session)) return { error: impersonationRefusal() };
   if (request.method !== 'GET' && !sameOrigin(request)) return { error: fail('forbidden origin', 403) };
   return g;
 }
+
+/** Whose connections the caller of a tokenUser route may see and manage: null for an Admin (everyone's), else their own user id. */
+export const tokenScope = (session: RequestSession) => (session.user.role === 'admin' ? null : session.user.id);
 
 // The identity set an agent never touches (users, credentials, sessions, impersonation, tokens), every method; and the writes that change a name or email or create accounts.
 const DENY_ALL = ['/api/admin/users', '/api/auth', '/api/me/stop-impersonating', '/api/me/sessions', '/api/agent-access', '/api/oauth'];
@@ -239,8 +242,7 @@ type Resolved = { session: RequestSession; error?: never } | { error: Response; 
 /**
  * The agent session of a request, an error, or null (not an agent request: the cookie session applies). An MCP tool call's session comes from agentContext
  * and only for a request in inProcessRequests that carries no cookie and no Authorization header; any other request ignores it. A `Bearer cvs_pat_` or `cvs_oat_` token is refused (401) when unknown, revoked, expired, its
- * owner banned, holding a temporary password, not an Admin (unless CVS_AGENT_API_MEMBERS=1: a demotion pauses the token, a re-promotion restores it), or no
- * longer an active member of the token's (enabled) workspace. The token's workspace is used, never the cvs_ws cookie.
+ * owner banned, holding a temporary password, or no longer an active member of the token's (enabled) workspace. The token's workspace is used, never the cvs_ws cookie.
  */
 export async function agentSession(request: Request): Promise<Resolved> {
   const authorization = request.headers.get('authorization');
@@ -312,7 +314,6 @@ async function connection(where: string, params: unknown[], q: Queryable = pool)
   if (r.expired) return 'expired';
   if (r.banned) return 'banned';
   if (r.must_change_password) return 'password_change_required';
-  if (r.role !== 'admin' && process.env.CVS_AGENT_API_MEMBERS !== '1') return 'not_admin';
   const workspace = await resolveWorkspace(r.id, r.workspace_id, null, q);
   if (workspace?.workspaceId !== r.workspace_id) return 'workspace';
   return {

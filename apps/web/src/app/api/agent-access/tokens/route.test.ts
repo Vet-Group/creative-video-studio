@@ -54,7 +54,7 @@ const patch = (cookie: string, id: string, body: unknown) => one.PATCH(req(`/api
 const errorOf = async (res: Response) => ((await res.clone().json()) as { error: string }).error;
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 const audits = async (action: string) => (await pool.query('select actor_id, target, new_value from audit_entries where action = $1 order by id', [action])).rows;
-type Row = { id: string; name: string; owner: { id: string }; mine: boolean; status: string; paused: boolean; monthSpendUsd: string; expiresAt: string };
+type Row = { id: string; name: string; owner: { id: string }; mine: boolean; status: string; monthSpendUsd: string; expiresAt: string };
 
 let admin: string, other: string;
 let adminCookie = '', otherCookie = '', memberCookie = '';
@@ -67,10 +67,9 @@ beforeAll(async () => {
 });
 
 describe('who may use the routes', () => {
-  test('a member, a visitor and a cross-origin write are refused', async () => {
-    expect((await list(memberCookie)).status).toBe(403);
-    expect((await create(memberCookie)).status).toBe(403);
+  test('a visitor and a cross-origin write are refused', async () => {
     expect((await list('')).status).toBe(401);
+    expect((await create('')).status).toBe(401);
     expect(await errorOf(await create(adminCookie, { name: 'x' }, { origin: 'https://evil.example' }))).toBe('forbidden origin');
     expect((await pool.query('select count(*)::int as n from api_tokens')).rows[0].n).toBe(0);
   });
@@ -108,7 +107,7 @@ describe('creating, listing, changing and revoking', () => {
     expect(text).not.toContain(made.token);
     expect(text).not.toContain(made.token.slice(-43));
     const row = (JSON.parse(text) as { enabled: boolean; tokens: Row[] }).tokens.find((t) => t.id === made.id)!;
-    expect(row).toMatchObject({ name: 'Claude Code', mine: true, status: 'active', paused: false, monthSpendUsd: '0.0000' });
+    expect(row).toMatchObject({ name: 'Claude Code', mine: true, status: 'active', monthSpendUsd: '0.0000' });
     expect(row).not.toHaveProperty('capUsd');
 
     expect((await limits(new Request(`${ORIGIN}/api/me/limits`, { headers: bearer(made.token) }))).status).toBe(200);
@@ -202,12 +201,44 @@ describe('creating, listing, changing and revoking', () => {
     });
   });
 
-  test("a demoted owner's tokens show as paused in the list", async () => {
+  test("a demoted owner's tokens keep working, now with a member's rights", async () => {
     const owner = await user('demoted@example.test', 'admin');
     const cookie = await signIn('demoted@example.test');
-    const made = (await (await create(cookie, { name: 'paused' })).json()) as { id: string };
+    const made = (await (await create(cookie, { name: 'demoted' })).json()) as { id: string; token: string };
     await pool.query(`update users set role = 'member' where id = $1`, [owner]);
     const everyone = (await (await list(adminCookie, true)).json()) as { tokens: Row[] };
-    expect(everyone.tokens.find((t) => t.id === made.id)).toMatchObject({ status: 'paused', paused: true });
+    expect(everyone.tokens.find((t) => t.id === made.id)).toMatchObject({ status: 'active' });
+    expect((await limits(new Request(`${ORIGIN}/api/me/limits`, { headers: bearer(made.token) }))).status).toBe(200);
+  });
+});
+
+describe('a member', () => {
+  test('creates, lists, renames and revokes only their own connections; the token works with their rights', async () => {
+    const res = await create(memberCookie, { name: 'member key', days: 7 });
+    expect(res.status).toBe(201);
+    const made = (await res.json()) as { id: string; token: string };
+    const listed = (await (await list(memberCookie)).json()) as { tokens: Row[] };
+    expect(listed.tokens.map((t) => t.id)).toEqual([made.id]);
+    expect((await limits(new Request(`${ORIGIN}/api/me/limits`, { headers: bearer(made.token) }))).status).toBe(200);
+    expect((await patch(memberCookie, made.id, { name: 'renamed' })).status).toBe(200);
+    expect((await revoke(memberCookie, made.id)).status).toBe(200);
+    expect((await audits('agent.token_revoke')).at(-1)).toMatchObject({ target: `api_token:${made.id}`, new_value: { reason: 'owner' } });
+    expect((await limits(new Request(`${ORIGIN}/api/me/limits`, { headers: bearer(made.token) }))).status).toBe(401);
+  });
+
+  test("is refused everyone's list and gets 404 for another user's connection, which stays untouched", async () => {
+    const res = await list(memberCookie, true);
+    expect([res.status, await errorOf(res)]).toEqual([403, 'forbidden']);
+    const theirs = (await (await create(adminCookie, { name: 'admin only' })).json()) as { id: string; token: string };
+    expect((await patch(memberCookie, theirs.id, { name: 'taken' })).status).toBe(404);
+    expect((await revoke(memberCookie, theirs.id)).status).toBe(404);
+    expect((await pool.query('select name, revoked_at from api_tokens where id = $1', [theirs.id])).rows[0]).toEqual({ name: 'admin only', revoked_at: null });
+  });
+
+  test("an Admin sees and revokes a member's connection", async () => {
+    const made = (await (await create(memberCookie, { name: 'watched' })).json()) as { id: string };
+    const everyone = (await (await list(adminCookie, true)).json()) as { tokens: Row[] };
+    expect(everyone.tokens.find((t) => t.id === made.id)).toMatchObject({ mine: false, status: 'active' });
+    expect((await revoke(adminCookie, made.id)).status).toBe(200);
   });
 });

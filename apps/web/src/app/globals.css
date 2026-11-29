@@ -1541,8 +1541,7 @@ dialog.modal.example-detail { width: min(1100px, calc(100vw - 32px)); max-width:
 .agent-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 24px 0 0; }
 .agent-list-head .settings-kicker.settings-sub { margin: 0; }
 .agent-access .acct-rows { margin-top: 12px; }
-.agent-row > :is(.agent-paused, .agent-spend, .agent-actions, .agent-check, .agent-log) { flex: 1 0 100%; margin: 0; padding-left: 48px; }
-.agent-paused { color: var(--text-2); font-size: 13px; line-height: 20px; }
+.agent-row > :is(.agent-spend, .agent-actions, .agent-check, .agent-log) { flex: 1 0 100%; margin: 0; padding-left: 48px; }
 .agent-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .agent-access .agent-actions .agent-revoke { color: var(--danger-text); }
 .agent-access .agent-actions .agent-revoke:hover { background: var(--danger-soft); }
@@ -1597,7 +1596,7 @@ dialog.modal.example-detail { width: min(1100px, calc(100vw - 32px)); max-width:
 @keyframes agent-spin { to { rotate: 360deg; } }
 @keyframes agent-tick { from { opacity: 0; scale: .8; } }
 @media (max-width: 767.98px) {
-  .agent-row > :is(.agent-paused, .agent-spend, .agent-actions, .agent-check, .agent-log) { justify-self: stretch; padding-left: 0; }
+  .agent-row > :is(.agent-spend, .agent-actions, .agent-check, .agent-log) { justify-self: stretch; padding-left: 0; }
   .agent-steps { padding: 16px 12px; }
   .agent-step { gap: 0 10px; }
   .agent-steps .agent-once { padding: 12px; }

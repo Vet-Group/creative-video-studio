@@ -1,11 +1,11 @@
 // Settings > "Connect AI" (components/AgentAccess.tsx): an Admin makes a token, copies it, closes the panel (the secret is gone from the page), the
-// token opens the API, and a revoke with its confirm shuts it at once; a member sees no entry. Each state is checked at 390, 820 and 1280 px in both
+// token opens the API, and a revoke with its confirm shuts it at once; a member sees the entry but not the everyone switch. Each state is checked at 390, 820 and 1280 px in both
 // themes for page-wide horizontal scroll, 44 px taps and serious axe problems. CVS_E2E_SHOTS=<folder> keeps the screenshots there.
 import { expect, test } from '@playwright/test';
 import { checkState } from './agent-states.test';
 import { openSettings, signIn } from './support.test';
 
-test('agent access: an Admin creates, copies, closes and revokes a token, which opens the API until the revoke; a member sees no entry', async ({ page, browser, request, context }) => {
+test('agent access: an Admin creates, copies, closes and revokes a token, which opens the API until the revoke; a member sees the entry without the everyone switch', async ({ page, browser, request, context }) => {
   test.setTimeout(240_000);
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -52,7 +52,9 @@ test('agent access: an Admin creates, copies, closes and revokes a token, which 
   const member = await memberContext.newPage();
   await signIn(member, 'agentmem');
   const memberSettings = await openSettings(member);
-  await expect(memberSettings.getByRole('button', { name: 'Bảo mật' })).toBeVisible();
-  await expect(memberSettings.getByRole('button', { name: 'Kết nối AI' })).toHaveCount(0);
+  await memberSettings.getByRole('button', { name: 'Kết nối AI' }).click();
+  const memberSection = memberSettings.locator('.agent-access');
+  await expect(memberSection.getByText('Khoá và kết nối')).toBeVisible();
+  await expect(memberSection.getByRole('button', { name: 'Tất cả', exact: true })).toHaveCount(0);
   await memberContext.close();
 });

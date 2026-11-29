@@ -1,4 +1,4 @@
-// The OAuth server end to end at the route level (lib/oauth.ts, app/api/oauth, app/.well-known): registration rules and limits, the Admin's consent,
+// The OAuth server end to end at the route level (lib/oauth.ts, app/api/oauth, app/.well-known): registration rules and limits, the user's consent,
 // the code exchange (PKCE, redirect, client, single use), refresh rotation with its 30 s grace and reuse detection, the owner re-checked on each refresh,
 // and the access token at guard() and /api/mcp, against the real better-auth sign-in and a disposable database on the compose Postgres.
 import { createHash, randomBytes } from 'node:crypto';
@@ -187,12 +187,11 @@ describe('registration', () => {
 });
 
 describe('consent', () => {
-  test('a member, a stale sign-in, an unknown redirect and "Từ chối" never get a code; "Cho phép" makes a connection that never expires', async () => {
+  test('a stale sign-in, an unknown redirect and "Từ chối" never get a code; "Cho phép" makes a connection that never expires', async () => {
     const client = await json<{ client_id: string }>(await registerClient({ client_name: 'Claude Code', redirect_uris: [REDIRECT] }));
     const { challenge } = pkce();
     const fields = { client_id: client.client_id, redirect_uri: REDIRECT, state: 'abc', code_challenge: challenge, code_challenge_method: 'S256', response_type: 'code' };
 
-    expect((await consent(memberCookie, { ...fields, decision: 'allow' })).status).toBe(403);
     expect((await consent(adminCookie, { ...fields, redirect_uri: 'http://127.0.0.1:43123/elsewhere', decision: 'allow' })).status).toBe(400);
     const denied = await consent(adminCookie, { ...fields, decision: 'deny' });
     expect(denied.status).toBe(303);
@@ -216,6 +215,16 @@ describe('consent', () => {
     const consented = (await pool.query(`select new_value from audit_entries where action = 'agent.oauth_consent' and new_value->>'clientId' = $1`, [client.client_id])).rows[0].new_value;
     expect(consented).toMatchObject({ clientName: 'Claude Code', redirectHost: '127.0.0.1:43123' });
     expect(consented).not.toHaveProperty('capUsd');
+  });
+
+  test(`a member's "Cho phép" makes a connection of their own`, async () => {
+    const client = await json<{ client_id: string }>(await registerClient({ client_name: 'OpenMausBot', redirect_uris: [REDIRECT] }));
+    const { challenge } = pkce();
+    const fields = { client_id: client.client_id, redirect_uri: REDIRECT, state: 'm', code_challenge: challenge, code_challenge_method: 'S256', response_type: 'code' };
+    const ok = await consent(memberCookie, { ...fields, decision: 'allow' });
+    expect(new URL(ok.headers.get('location')!).searchParams.get('code')).toMatch(/^cvs_oac_/);
+    const owner = (await pool.query(`select u.email from api_tokens t join users u on u.id = t.user_id where t.oauth_client_id = $1`, [client.client_id])).rows;
+    expect(owner).toEqual([{ email: 'oauth-member@example.test' }]);
   });
 
   test('approving a client pruned or evicted after the form was checked is "gone", with no connection and no server error', async () => {
@@ -321,15 +330,15 @@ describe('refresh', () => {
     expect((await refreshWith(pair.refresh_token, a.clientId)).status).toBe(400);
   });
 
-  test('a demoted owner gets invalid_grant without spending the token, and the same token works after re-promotion', async () => {
+  test('a banned owner gets invalid_grant without spending the token, and the same token works after the ban is lifted', async () => {
     const a = await connected();
-    await pool.query(`update users set role = 'member' where id = $1`, [adminId]);
+    await pool.query(`update users set banned = true where id = $1`, [adminId]);
     try {
-      const paused = await refreshWith(a.pair.refresh_token, a.clientId);
-      expect([paused.status, (await json(paused)).error]).toEqual([400, 'invalid_grant']);
+      const refused = await refreshWith(a.pair.refresh_token, a.clientId);
+      expect([refused.status, (await json(refused)).error]).toEqual([400, 'invalid_grant']);
       expect((await bearer(a.pair.access_token)).status).toBe(401);
     } finally {
-      await pool.query(`update users set role = 'admin' where id = $1`, [adminId]);
+      await pool.query(`update users set banned = false where id = $1`, [adminId]);
     }
     const back = await refreshWith(a.pair.refresh_token, a.clientId);
     expect(back.status).toBe(200);

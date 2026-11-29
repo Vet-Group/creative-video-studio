@@ -107,6 +107,12 @@ describe('/api/mcp', () => {
     expect(modern.rpc.result!.structuredContent).toMatchObject({ user: { email: a.email }, connection: { id: a.id } });
   });
 
+  test("a member's connection signs in and answers whoami as that member", async () => {
+    const a = await agent();
+    await pool.query(`update users set role = 'member' where id = $1`, [a.userId]);
+    expect((await out(legacyCall(a.token, 'whoami'))).structuredContent).toMatchObject({ user: { email: a.email, role: 'member' }, connection: { id: a.id } });
+  });
+
   test('no Bearer or a cookie alone is 401 with a Bearer challenge naming the resource metadata, a bad Bearer adds invalid_token', async () => {
     const list = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
     const challenge = `Bearer realm="cvs", resource_metadata="${process.env.APP_URL}/.well-known/oauth-protected-resource/api/mcp"`;

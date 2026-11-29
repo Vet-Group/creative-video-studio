@@ -1,7 +1,7 @@
 // OAuth sign-in for MCP clients (lib/oauth.ts, app/(app)/oauth/authorize) end to end, as Claude Code or OpenMausBot does it: a public client registers,
 // a signed-out Admin goes through the login and back to the consent page with the full query, sees the client's name and return host, denies once,
-// then allows; the client exchanges the code (PKCE) and calls MCP whoami; Disconnect in Settings ends it (401). A member is sent back with
-// access_denied, and an unregistered redirect gets an error page with no navigation away. The consent page and the Settings list are checked at
+// then allows; the client exchanges the code (PKCE) and calls MCP whoami; Disconnect in Settings ends it (401). A member gets the consent page
+// without the Admin-rights line, and an unregistered redirect gets an error page with no navigation away. The consent page and the Settings list are checked at
 // 390, 820 and 1280 px in both themes for sideways scroll, 44 px taps and serious axe problems. CVS_E2E_SHOTS=<folder> keeps the screenshots there.
 import { createHash, randomBytes } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
@@ -145,13 +145,15 @@ test('agent oauth: a signed-out Admin logs in, sees the client and its return ho
   expect((await whoami(request, pair.access_token)).status()).toBe(401);
   expect((await request.post('/api/oauth/token', { form: { grant_type: 'refresh_token', refresh_token: pair.refresh_token, client_id: clientId } })).status()).toBe(400);
 
-  // A member is sent back with access_denied; an unregistered redirect gets an error page and no navigation away.
+  // A member gets the consent page too, without the Admin-rights line; an unregistered redirect gets an error page and no navigation away.
   const memberContext = await browser.newContext();
   const member = await memberContext.newPage();
   await signIn(member, 'agentmem');
-  const memberBack = await callback(member);
-  await member.goto(authorizeUrl(clientId, challenge, 'state-member')).catch(() => undefined);
-  expect(Object.fromEntries((await memberBack()).searchParams)).toMatchObject({ error: 'access_denied', state: 'state-member' });
+  await member.goto(authorizeUrl(clientId, challenge, 'state-member'));
+  const memberCard = member.locator('.oauth-consent');
+  await expect(memberCard.getByRole('heading', { name: 'Cho phép ứng dụng dùng CVS thay bạn?' })).toBeVisible();
+  await expect(memberCard).toContainText('Ứng dụng sẽ hành động như bạn trong không gian');
+  await expect(memberCard).not.toContainText('kể cả quyền Admin');
   await memberContext.close();
 
   const bad = authorizeUrl(clientId, challenge, 'state-bad', `http://127.0.0.1:${PORT}/elsewhere`);

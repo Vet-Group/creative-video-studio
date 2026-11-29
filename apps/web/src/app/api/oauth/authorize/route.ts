@@ -1,16 +1,16 @@
-import { TOKEN_CREATE_FRESH_MS, tokenAdmin } from '@/lib/agent-access';
+import { TOKEN_CREATE_FRESH_MS, tokenUser } from '@/lib/agent-access';
 import { approve, backTo, checkAuthorize, publicOrigin } from '@/lib/oauth';
 
 const AUTHORIZE_PARAMS = ['client_id', 'redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'response_type', 'resource'] as const;
 
 /**
- * The consent form of /oauth/authorize (an HTML form POST): an Admin's own cookie session sent from this app (tokenAdmin), never an agent (the deny set
+ * The consent form of /oauth/authorize (an HTML form POST): a signed-in user's own cookie session sent from this app (tokenUser), never an agent (the deny set
  * covers /api/oauth). Deny goes back with error=access_denied; Allow needs a sign-in of the last 10 minutes, makes the connection and goes
  * back with the code. The authorize parameters are checked again here, as the page checked them.
  */
 export async function POST(request: Request) {
   if (process.env.CVS_AGENT_API === '0') return Response.json({ error: 'agent_api_off' }, { status: 503 });
-  const g = await tokenAdmin(request);
+  const g = await tokenUser(request);
   if (g.error) return g.error;
   const form = await request.formData().catch(() => null);
   if (!form) return Response.json({ error: 'send the consent form' }, { status: 400 });

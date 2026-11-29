@@ -136,7 +136,7 @@ afterAll(async () => {
 });
 
 describe('who a token is', () => {
-  test('a valid token acts as its Admin; revoked, expired, banned, temporary-password, demoted, removed, disabled-workspace and kill-switch requests are 401', async () => {
+  test('a valid token acts as its Admin; revoked, expired, banned, temporary-password, removed, disabled-workspace and kill-switch requests are 401', async () => {
     const ok = await fresh();
     expect((await limits.GET(as(ok.token, '/api/me/limits'))).status).toBe(200);
     expect((await pool.query('select last_used_at is not null as used from api_tokens where id = $1', [ok.id])).rows[0].used).toBe(true);
@@ -145,7 +145,6 @@ describe('who a token is', () => {
       ['revoked', (t) => pool.query('update api_tokens set revoked_at = now() where id = $1', [t.id])],
       ['banned', (t) => pool.query('update users set banned = true where id = $1', [t.userId])],
       ['temporary password', (t) => pool.query('update users set must_change_password = true where id = $1', [t.userId])],
-      ['demoted', (t) => pool.query(`update users set role = 'member' where id = $1`, [t.userId])],
       ['removed from the workspace', (t) => pool.query(`delete from workspace_members where user_id = $1`, [t.userId])],
     ];
     for (const [, change] of cases) {
@@ -201,12 +200,12 @@ describe('who a token is', () => {
     expect(await count(revoked.id)).toBe(0); // a revoked key is not reported as a bad copy
   });
 
-  test('a demotion pauses the token and a re-promotion restores it', async () => {
+  test("a member's token acts with a member's rights: their own reads work, an Admin route is 403", async () => {
     const t = await fresh();
     await pool.query(`update users set role = 'member' where id = $1`, [t.userId]);
-    expect((await limits.GET(as(t.token, '/api/me/limits', { headers: { 'cf-connecting-ip': '198.51.100.3' } }))).status).toBe(401);
-    await pool.query(`update users set role = 'admin' where id = $1`, [t.userId]);
     expect((await limits.GET(as(t.token, '/api/me/limits'))).status).toBe(200);
+    const admin = await settings.GET(as(t.token, '/api/admin/settings'));
+    expect([admin.status, await errorOf(admin)]).toEqual([403, 'forbidden']);
   });
 
   test("the token's workspace wins over a cvs_ws cookie sent without a session", async () => {
