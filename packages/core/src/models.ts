@@ -107,12 +107,12 @@ export const FEATURE_PROMPTS: Record<string, string> = {
     'Use the design exactly as it is: the same colors, text and spelling, layout and proportions, not redrawn, cropped, mirrored or added to. Spell every word exactly as in the design. Print only its artwork: a transparent or plain white background around the design is not part of the print. ' +
     "Keep everything else in the first image exactly unchanged: the person, face, hair, body and pose, the garment's color and cut, the background, the framing and the aspect ratio. Do not add any other text, logos or watermarks",
   // The first of the seamless pattern's three calls (apps/worker/src/seamless.ts makes the tile repeat). An optional motif photo and/or a description, at least one; no full stop at the end: the
-  // member's description follows it (APPEND_TO_INSTRUCTION). The style words are the 2026-11-28 Vertex probe's, which tiled well. The one-repeat sentence: a description-only 1K tile
-  // on prod (2026-11-29) came back as one 512 px arrangement drawn twice side by side (85% of its two halves within 8 levels), which prints as a repeat half the size.
+  // member's description follows it (APPEND_TO_INSTRUCTION). The style words are the 2026-11-28 Vertex probe's, which tiled well. It does not ask for a seamless or repeating pattern
+  // (the worker makes the tile repeat): with those words, and with a one-repeat sentence (#746), description-only 1K pictures on prod (2026-11-29) were one 512 px arrangement drawn
+  // 2 x 2 (92-95% of untouched pixel pairs equal at a half shift), which prints as a repeat half the size.
   seamless_pattern:
-    'A seamless repeating surface pattern for all-over print, drawn from the motif in the photo when a photo is given and from the description after this instruction when one is given. ' +
-    'The square is exactly one repeat: draw every motif once, in one arrangement across the whole square, never copying, mirroring or tiling any part of it inside the square. ' +
-    'Flat vector-like illustration, crisp edges, even density, small to medium motifs, no text, no border, no frame, the pattern fills the whole square edge to edge',
+    'An all-over print design filling the whole square, drawn from the motif in the photo when a photo is given and from the description after this instruction when one is given. ' +
+    'Flat vector-like illustration, crisp edges, even density, small to medium motifs, no text, no border, no frame, the motifs fill the whole square edge to edge',
 };
 
 /**
