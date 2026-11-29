@@ -9,7 +9,8 @@ import { tokenMonthSpend } from '@cvs/core/limits';
 import { pool } from './auth';
 import { guard, impersonationRefusal, isImpersonated, type RequestSession, resolveWorkspace, sameOrigin } from './session';
 
-export type AgentInfo = { tokenId: string; kind: 'pat' | 'oauth'; clientId: string | null; via: 'bearer' | 'mcp' };
+/** `readOnly`: the connection may only read (agentGate refuses every write but the CONFIRM_EXEMPT reads with read_only). */
+export type AgentInfo = { tokenId: string; kind: 'pat' | 'oauth'; clientId: string | null; readOnly: boolean; via: 'bearer' | 'mcp' };
 
 /** The agent session of an in-process MCP tool call (set only by /api/mcp): guard() takes it from here, never from a header. */
 export const agentContext = new AsyncLocalStorage<RequestSession>();
@@ -44,10 +45,10 @@ export function newPat(): { id: string; token: string; hash: Buffer } {
 }
 
 /**
- * Creates a PAT connection for `userId` in `workspaceId` that expires after `days`, or never (null); 'too_many' when the user already holds
- * MAX_ACTIVE_TOKENS active ones. The secret is returned once.
+ * Creates a PAT connection for `userId` in `workspaceId` that expires after `days`, or never (null), and with `readOnly` may only read; 'too_many'
+ * when the user already holds MAX_ACTIVE_TOKENS active ones. The secret is returned once.
  */
-export async function createPat(i: { userId: string; workspaceId: string; name: string; days: (typeof PAT_DAYS)[number] | null }) {
+export async function createPat(i: { userId: string; workspaceId: string; name: string; days: (typeof PAT_DAYS)[number] | null; readOnly?: boolean }) {
   return withTransaction(pool, async (tx): Promise<{ id: string; token: string; expiresAt: string | null } | 'too_many'> => {
     await tx.query(`select pg_advisory_xact_lock(hashtext('agent-create:' || $1))`, [i.userId]);
     const active = (await tx.query(`select count(*)::int as n from api_tokens where user_id = $1 and revoked_at is null and (expires_at is null or expires_at > now())`, [i.userId])).rows[0].n;
@@ -55,11 +56,12 @@ export async function createPat(i: { userId: string; workspaceId: string; name: 
     const { id, token, hash } = newPat();
     const expiresAt = (
       await tx.query(
-        `insert into api_tokens (id, user_id, workspace_id, kind, name, secret_hash, expires_at) values ($1, $2, $3, 'pat', $4, $5, now() + $6::int * interval '1 day') returning expires_at`,
-        [id, i.userId, i.workspaceId, i.name, hash, i.days],
+        `insert into api_tokens (id, user_id, workspace_id, kind, name, secret_hash, expires_at, read_only)
+         values ($1, $2, $3, 'pat', $4, $5, now() + $6::int * interval '1 day', $7) returning expires_at`,
+        [id, i.userId, i.workspaceId, i.name, hash, i.days, i.readOnly ?? false],
       )
     ).rows[0].expires_at?.toISOString() ?? null;
-    await audit(tx, { actorId: i.userId, action: 'agent.token_create', target: `api_token:${id}`, newValue: { kind: 'pat', name: i.name, workspaceId: i.workspaceId, expiresAt } });
+    await audit(tx, { actorId: i.userId, action: 'agent.token_create', target: `api_token:${id}`, newValue: { kind: 'pat', name: i.name, workspaceId: i.workspaceId, expiresAt, readOnly: i.readOnly ?? false } });
     return { id, token, expiresAt };
   });
 }
@@ -129,8 +131,9 @@ export const CONFIRM_EXEMPT = [
   { method: 'POST', route: '/api/suggestions', reason: 'paid' },
   { method: 'POST', route: '/api/custom-apps/[id]/run', reason: 'delegates' },
 ] as const;
-const EXEMPT = CONFIRM_EXEMPT.map((e) => ({ method: e.method, pattern: new RegExp(`^${e.route.replace(/\[[^\]]+\]/g, '[^/]+')}$`) }));
-export const confirmExempt = (method: string, path: string) => EXEMPT.some((e) => e.method === method && e.pattern.test(path));
+const EXEMPT = CONFIRM_EXEMPT.map((e) => ({ method: e.method, reason: e.reason, pattern: new RegExp(`^${e.route.replace(/\[[^\]]+\]/g, '[^/]+')}$`) }));
+const exempt = (method: string, path: string) => EXEMPT.find((e) => e.method === method && e.pattern.test(path));
+export const confirmExempt = (method: string, path: string) => exempt(method, path) !== undefined;
 
 /** JSON with object keys sorted at every level, so two sends of one body hash the same. */
 export function canonicalJSON(value: unknown): string {
@@ -301,7 +304,7 @@ export const connectionSession = (tokenId: string, q: Queryable) => connection('
 async function connection(where: string, params: unknown[], q: Queryable = pool): Promise<(RequestSession & { agent: AgentInfo }) | string> {
   const r = (
     await q.query(
-      `select t.id as token_id, t.kind, t.workspace_id, t.oauth_client_id, t.created_at as token_created_at, t.expires_at, t.revoked_at is not null as revoked,
+      `select t.id as token_id, t.kind, t.workspace_id, t.oauth_client_id, t.read_only, t.created_at as token_created_at, t.expires_at, t.revoked_at is not null as revoked,
               coalesce(t.expires_at <= now(), false) as expired, u.banned and (u.ban_expires is null or u.ban_expires > now()) as banned,
               u.id, u.email, u.name, u.role, u.email_verified, u.image, u.created_at, u.updated_at, u.team_id, u.must_change_password, u.can_edit_templates,
               u.system, u.outside_lark, u.can_impersonate, u.two_factor_enabled
@@ -327,7 +330,7 @@ async function connection(where: string, params: unknown[], q: Queryable = pool)
       expiresAt: r.expires_at ?? new Date(Date.now() + 3_600_000), ipAddress: null, userAgent: null, impersonatedBy: null,
     },
     workspace,
-    agent: { tokenId: r.token_id, kind: r.kind, clientId: r.oauth_client_id, via: 'bearer' },
+    agent: { tokenId: r.token_id, kind: r.kind, clientId: r.oauth_client_id, readOnly: r.read_only, via: 'bearer' },
   };
 }
 
@@ -365,8 +368,8 @@ function summaryOf(bytes: Uint8Array): Record<string, unknown> {
 }
 
 /**
- * The agent-only rules guard() applies once the session, its workspace and its role passed: an audit row for every Admin read; for a write that is not
- * CONFIRM_EXEMPT, a 428 with a confirm token bound to the method, path and body, then (resent with it) the nonce spent once; and an audit row for every
+ * The agent-only rules guard() applies once the session, its workspace and its role passed: an audit row for every Admin read; a read-only
+ * connection's write refused (403 read_only, audited) unless it is a CONFIRM_EXEMPT read; for a write that is not CONFIRM_EXEMPT, a 428 with a confirm token bound to the method, path and body, then (resent with it) the nonce spent once; and an audit row for every
  * write that goes on to its handler. Null lets the request through.
  */
 export async function agentGate(request: Request, session: RequestSession, workspaceId: string): Promise<Response | null> {
@@ -378,6 +381,7 @@ export async function agentGate(request: Request, session: RequestSession, works
     if (url.pathname.startsWith('/api/admin/')) await audit(pool, { actorId: session.user.id, action: 'agent.read', target, newValue: { method, path: url.pathname, workspaceId, via: agent.via } });
     return null;
   }
+  if (agent.readOnly && exempt(method, url.pathname)?.reason !== 'read') return agentRefused(session, request, 'read_only', 403);
   let nonce: string | null = request.headers.get(CONFIRM_HEADER)?.split('.')[0] ?? null; // a paid route checks its own confirm
   if (!confirmExempt(method, url.pathname)) {
     // The boundary changes on every send, so a multipart body could never match its confirm.

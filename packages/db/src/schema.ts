@@ -201,6 +201,8 @@ export const apiTokens = pgTable(
     revokedAt: tstz('revoked_at'),
     revokedBy: text('revoked_by').references(() => users.id, { onDelete: 'set null' }),
     revokeReason: text('revoke_reason'),
+    // A read-only connection may only read (lib/agent-access.ts agentGate): every write is refused with read_only.
+    readOnly: boolean('read_only').notNull().default(false),
   },
   (t) => [
     index('api_tokens_user_id_idx').on(t.userId).where(sql`${t.revokedAt} is null`),

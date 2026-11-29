@@ -14,6 +14,7 @@ const token = (o: Partial<AgentToken> = {}): AgentToken => ({
   id: 'abcdefghijkl',
   name: 'Claude Code văn phòng',
   kind: 'pat',
+  readOnly: false,
   owner: { id: 'u1', name: 'Lan', email: 'lan@vetgroup.net' },
   mine: true,
   createdAt: '2026-11-28T03:00:00.000Z',
@@ -55,6 +56,11 @@ test('a token with no expiry says it never expires and stays active', () => {
   const html = list([token({ expiresAt: null })]);
   expect(html).toContain('Tạo 28/11/2026 · Không hết hạn');
   expect(html).toContain('data-status="active">Đang dùng</span>');
+});
+
+test('a read-only connection says so on its row; a full one does not', () => {
+  expect(list([token({ readOnly: true })])).toContain('<span>Chỉ xem: không tạo hay sửa gì</span>');
+  expect(list([token()])).not.toContain('Chỉ xem');
 });
 
 test('a revoked or expired row has no actions', () => {

@@ -100,7 +100,8 @@ export const TOOLS: Tool[] = [
   {
     name: 'whoami',
     title: 'Who am I',
-    description: 'Call this first. The CVS user this connection acts as (name, email, role), its workspace, the connection (id, name, expiry) and its USD spend this month.',
+    description:
+      'Call this first. The CVS user this connection acts as (name, email, role), its workspace, the connection (id, name, expiry, and readOnly: when true every write tool is refused with read_only) and its USD spend this month.',
     input: obj({}),
     annotations: READ,
     run: async () => {
@@ -110,7 +111,7 @@ export const TOOLS: Tool[] = [
         data: {
           user: { name: s.user.name, email: s.user.email, role: s.user.role },
           workspace: s.workspace,
-          connection: { id: c.id, name: c.name, kind: c.kind, expiresAt: c.expiresAt },
+          connection: { id: c.id, name: c.name, kind: c.kind, expiresAt: c.expiresAt, readOnly: s.agent.readOnly },
           tokenMonth: c.month,
           agentApi: process.env.CVS_AGENT_API !== '0',
         },

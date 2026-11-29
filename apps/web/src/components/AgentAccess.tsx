@@ -18,6 +18,7 @@ export interface AgentToken {
   id: string;
   name: string;
   kind: 'pat' | 'oauth';
+  readOnly: boolean;
   clientName?: string | null;
   owner: { id: string; name: string; email: string };
   mine: boolean;
@@ -462,6 +463,7 @@ export function TokenList({
             <span className="acct-text">
               <strong>{t.name}</strong>
               {app && <span>Ứng dụng đã đăng nhập{t.clientName && t.clientName !== t.name ? ` · ${t.clientName}` : ''}</span>}
+              {t.readOnly && <span>Chỉ xem: không tạo hay sửa gì</span>}
               {all && <span>{t.mine ? 'Của bạn' : `Của ${t.owner.name}`}</span>}
               <span>
                 Tạo {passkeyDate(t.createdAt)}
@@ -528,6 +530,7 @@ export function AgentAccess({ admin }: { admin: boolean }) {
   const [origin, setOrigin] = useState('');
   const [name, setName] = useState('');
   const [days, setDays] = useState<(typeof DAYS)[number] | null>(30);
+  const [readOnly, setReadOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | 'reauth'>('');
   const [listError, setListError] = useState('');
@@ -586,12 +589,13 @@ export function AgentAccess({ admin }: { admin: boolean }) {
     setBusy(true);
     setError('');
     try {
-      const made = await api<{ id: string; token: string }>('/api/agent-access/tokens', sendJson('POST', { name: name.trim(), days }));
+      const made = await api<{ id: string; token: string }>('/api/agent-access/tokens', sendJson('POST', { name: name.trim(), days, readOnly }));
       setCreated({ id: made.id, name: name.trim(), token: made.token, origin: window.location.origin });
       setKeyId(made.id);
       setConnected(false);
       setNote('');
       setName('');
+      setReadOnly(false);
       void load();
     } catch (err) {
       setError(
@@ -653,6 +657,10 @@ export function AgentAccess({ admin }: { admin: boolean }) {
           Khoá chỉ mất quyền khi bạn thu hồi nó.
         </p>
       )}
+      <label className="pw-show">
+        <input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} />
+        Chỉ cho xem, không tạo hay sửa gì
+      </label>
       {error === 'reauth' ? (
         <div className="error agent-reauth" role="alert">
           <span>Vì an toàn, hãy đăng nhập lại rồi tạo khoá.</span>

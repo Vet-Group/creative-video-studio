@@ -433,6 +433,37 @@ describe('the write confirm', () => {
   });
 });
 
+describe('a read-only connection', () => {
+  test('reads, and the two exempt library reads, go through; every write is 403 read_only before any confirm, audited, and changes nothing', async () => {
+    const t = await fresh();
+    await pool.query('update api_tokens set read_only = true where id = $1', [t.id]);
+    expect((await limits.GET(as(t.token, '/api/me/limits'))).status).toBe(200);
+    const id = await pictureJob(t.userId);
+    expect((await zip.POST(as(t.token, '/api/library/zip', { method: 'POST', body: { ids: [id] } }))).status).toBe(200);
+    expect((await lookbook.POST(as(t.token, '/api/library/lookbook', { method: 'POST', body: { ids: [id, await pictureJob(t.userId)] } }))).status).toBe(200);
+
+    const before = (await pool.query('select monthly_cap_usd from settings where id = 1')).rows[0];
+    const put = await settings.PUT(as(t.token, '/api/admin/settings', { method: 'PUT', body: { monthlyCapUsd: '1' } }));
+    expect([put.status, await errorOf(put)]).toEqual([403, 'read_only']);
+    expect((await pool.query('select monthly_cap_usd from settings where id = 1')).rows[0]).toEqual(before);
+    const form = new FormData();
+    form.append('file', new File([new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 3, background: '#336699' } }).png().toBuffer())], 'ro.png', { type: 'image/png' }));
+    const upload = await assets.POST(as(t.token, '/api/assets', { method: 'POST', raw: form }));
+    expect([upload.status, await errorOf(upload)]).toEqual([403, 'read_only']);
+    const queued = await insertJob(t.userId);
+    const canceled = await cancel.POST(as(t.token, `/api/jobs/${queued}/cancel`, { method: 'POST' }), ctx(queued));
+    expect([canceled.status, await errorOf(canceled)]).toEqual([403, 'read_only']);
+    expect((await pool.query('select status from jobs where id = $1', [queued])).rows[0].status).toBe('queued');
+
+    const refused = (await pool.query(`select new_value->>'reason' as reason, new_value->>'path' as path from audit_entries where action = 'agent.refused' and target = $1 order by id`, [`api_token:${t.id}`])).rows;
+    expect(refused).toEqual([
+      { reason: 'read_only', path: '/api/admin/settings' },
+      { reason: 'read_only', path: '/api/assets' },
+      { reason: 'read_only', path: `/api/jobs/${queued}/cancel` },
+    ]);
+  });
+});
+
 describe('review fixes', () => {
   test('a refused agent request leaves an agent.refused row; a dry run leaves a log line', async () => {
     const t = await fresh();

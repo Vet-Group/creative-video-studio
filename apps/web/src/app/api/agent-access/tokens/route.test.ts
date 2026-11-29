@@ -212,6 +212,22 @@ describe('creating, listing, changing and revoking', () => {
   });
 });
 
+describe('a read-only key', () => {
+  test('readOnly is stored, listed and audited; anything but a boolean is refused', async () => {
+    await user('viewer@example.test', 'admin');
+    const cookie = await signIn('viewer@example.test');
+    const res = await create(cookie, { name: 'viewer', readOnly: true });
+    expect(res.status).toBe(201);
+    const made = (await res.json()) as { id: string };
+    const row = ((await (await list(cookie)).json()) as { tokens: (Row & { readOnly: boolean })[] }).tokens.find((t) => t.id === made.id);
+    expect(row).toMatchObject({ readOnly: true });
+    expect((await audits('agent.token_create')).at(-1)).toMatchObject({ target: `api_token:${made.id}`, new_value: { readOnly: true } });
+    const plain = (await (await create(cookie, { name: 'full' })).json()) as { id: string };
+    expect((await pool.query('select read_only from api_tokens where id = $1', [plain.id])).rows[0].read_only).toBe(false);
+    for (const readOnly of ['yes', 1, null]) expect(await errorOf(await create(cookie, { name: 'x', readOnly }))).toBe('readOnly must be true or false');
+  });
+});
+
 describe('a member', () => {
   test('creates, lists, renames and revokes only their own connections; the token works with their rights', async () => {
     const res = await create(memberCookie, { name: 'member key', days: 7 });
