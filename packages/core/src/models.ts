@@ -109,11 +109,11 @@ export const FEATURE_PROMPTS: Record<string, string> = {
   // The first of the seamless pattern's three calls (apps/worker/src/seamless.ts makes the tile repeat). An optional motif photo and/or a description, at least one; no full stop at the end: the
   // member's description follows it (APPEND_TO_INSTRUCTION). The style words are the 2026-11-28 Vertex probe's, which tiled well. It does not ask for a seamless or repeating pattern
   // (the worker makes the tile repeat): with those words, and with a one-repeat sentence (#746), description-only 1K pictures on prod (2026-11-29) were one 512 px arrangement drawn
-  // 2 x 2 (92-95% of untouched pixel pairs equal at a half shift), which prints as a repeat half the size. Without them (#747) they still were, so it does not ask for "even density,
-  // small to medium motifs" either, the cue for a small ditsy print.
+  // 2 x 2 (92-95% of untouched pixel pairs equal at a half shift), which prints as a repeat half the size. Dropping "even density, small to medium motifs" (#748) did not stop that
+  // and turned a photo's tile into a stiff grid of large motifs, so those words stay.
   seamless_pattern:
     'An all-over print design filling the whole square, drawn from the motif in the photo when a photo is given and from the description after this instruction when one is given. ' +
-    'Flat vector-like illustration, crisp edges, no text, no border, no frame, the motifs fill the whole square edge to edge',
+    'Flat vector-like illustration, crisp edges, even density, small to medium motifs, no text, no border, no frame, the motifs fill the whole square edge to edge',
 };
 
 /**
