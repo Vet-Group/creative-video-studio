@@ -893,10 +893,11 @@ describe('Ảnh lặp liền mạch', () => {
     expect(appInputs(app, { images: [[img('m')]], prompt: '' })).toEqual({ assetIds: ['m'] });
   });
 
-  it('sends a fixed English instruction for a flat, even, edge-to-edge all-over design, from the photo or the description that follows it, without asking for a repeat', () => {
+  it('sends a fixed English instruction for a flat, edge-to-edge all-over design, from the photo or the description that follows it, without asking for a repeat or small motifs', () => {
     const prompt = FEATURE_PROMPTS.seamless_pattern!;
     for (const kept of ['An all-over print design filling the whole square', 'from the motif in the photo', 'from the description after this instruction', 'no text, no border, no frame, the motifs fill the whole square edge to edge']) expect(prompt).toContain(kept);
     expect(prompt).not.toMatch(/seamless|repeat|tiling/i); // those words drew one arrangement 2 x 2 in the first picture; the worker makes the tile repeat
+    expect(prompt).not.toMatch(/even density|small to medium/i); // without the words above the first picture still came back 2 x 2 (#747)
     expect(prompt).toMatch(/^[ -~]+$/); // English only
     expect(prompt).not.toMatch(/\.$/); // the member's description follows after ". "
   });
