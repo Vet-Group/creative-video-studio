@@ -167,7 +167,8 @@ are refused (409 `agent_api_off`) and Settings shows agent access as off. Tokens
   chats, logs and repositories, give each agent its own token with a short expiry, and revoke one at the first doubt.
 - **A leaked token that never expires stays valid** until it is revoked by hand or by its owner's password change (or
   another credential reset revokes it). Prefer an expiry; a never-expiring token is for an agent that runs unattended, and it is listed as
-  never expiring in Settings so an Admin can find and revoke it.
+  never expiring in Settings so an Admin can find and revoke it. Since 2026-11-29 a member can make one too (the owner kept that option open to
+  everyone): when someone leaves, ban the account or remove it from the workspace, which stops every token and sign-in of theirs at once.
 - **OAuth idle refresh.** A stolen refresh token can be rotated by the thief while the real client is idle, and the thief keeps a working
   connection until the real client next refreshes; that refresh then hits reuse detection and revokes the connection
   (`agent.oauth_refresh_reuse`). Meanwhile the bounds are the member and company caps, the deny list, the rate limits, the audit rows with the

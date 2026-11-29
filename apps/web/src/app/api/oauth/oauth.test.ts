@@ -1,4 +1,4 @@
-// The OAuth server end to end at the route level (lib/oauth.ts, app/api/oauth, app/.well-known): registration rules and limits, the Admin's consent,
+// The OAuth server end to end at the route level (lib/oauth.ts, app/api/oauth, app/.well-known): registration rules and limits, the user's consent,
 // the code exchange (PKCE, redirect, client, single use), refresh rotation with its 30 s grace and reuse detection, the owner re-checked on each refresh,
 // and the access token at guard() and /api/mcp, against the real better-auth sign-in and a disposable database on the compose Postgres.
 import { createHash, randomBytes } from 'node:crypto';

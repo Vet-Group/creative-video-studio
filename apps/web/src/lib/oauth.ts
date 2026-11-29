@@ -1,5 +1,5 @@
 // The OAuth 2.1 server of the MCP endpoint (docs/AGENT-ACCESS.md "OAuth"), so Claude Code and OpenMausBot connect with a sign-in instead of a pasted
-// token. Public clients register themselves (RFC 7591) with loopback redirects only, an Admin approves one on /oauth/authorize, and the code (PKCE S256)
+// token. Public clients register themselves (RFC 7591) with loopback redirects only, a signed-in user approves one on /oauth/authorize, and the code (PKCE S256)
 // becomes a one-hour access token (`cvs_oat_`) and a 30-day refresh token (`cvs_ort_`) rotated on every use. An approved client is an ordinary
 // api_tokens connection (kind 'oauth'), so guard(), the deny set, the audit trail and Disconnect in Settings apply unchanged.
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -15,7 +15,7 @@ export const ACCESS_TTL_S = 3600;
 const REFRESH_TTL_S = 30 * 24 * 3600;
 /** A retry of the refresh just made, by the same client, gets the same pair within this time; a later use is a stolen copy. */
 export const REFRESH_GRACE_MS = 30_000;
-/** Clients no Admin approved yet: past this many the oldest is deleted to make room, so a flood of registrations cannot lock real clients out. */
+/** Clients no user approved yet: past this many the oldest is deleted to make room, so a flood of registrations cannot lock real clients out. */
 export const MAX_PENDING_CLIENTS = 200;
 export const REGISTRATIONS_PER_HOUR = 10;
 const CLIENT_NAME_MAX = 80;
