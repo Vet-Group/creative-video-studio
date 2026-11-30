@@ -678,7 +678,7 @@ export const STARTERS: Record<string, Starter[]> = {
     { label: 'Quà cho Cha', packs: ['fathers-day', 'family'], text: `The product on a dark wooden workbench beside a leather wallet, a coffee mug and a few tools, warm lamp light, ${KEEP}` },
     { label: 'Hiên nhà tưởng niệm', packs: ['memorial-day'], text: `The product on a porch table beside a folded American flag and a small vase of white flowers, calm morning light, a quiet, reflective mood, ${KEEP}` },
     { label: 'Hoa poppy đỏ', packs: ['memorial-day', 'veterans-day'], text: `The product resting on a stone bench beside a small American flag and a few red poppies, soft quiet light and a calm mood, ${KEEP}` },
-    { label: 'Dã ngoại Juneteenth', packs: ['juneteenth'], text: `The product on a picnic table in a sunny park decorated with red, black and green ribbons, a family gathering softly blurred behind, warm afternoon light, ${KEEP}` },
+    { label: 'Dã ngoại Juneteenth', packs: ['juneteenth'], text: `The product on a picnic table in a sunny park decorated with red, black and green ribbons, picnic tables and string lights softly blurred behind, warm afternoon light, ${KEEP}` },
     { label: 'Sắc màu Juneteenth', packs: ['juneteenth'], text: `The product on a warm studio backdrop in red, gold and green tones with soft light and a few sunflowers, ${KEEP}` },
     { label: 'Tiệc sân vườn 4/7', packs: ['july-4th'], text: `The product on a backyard picnic table with red, white and blue bunting, a small American flag and summer food, bright sunlight, ${KEEP}` },
     { label: 'Pháo hoa 4/7', packs: ['july-4th'], text: `The product in the foreground at dusk, red, white and blue fireworks bursting over a lake softly blurred behind, ${KEEP}` },
