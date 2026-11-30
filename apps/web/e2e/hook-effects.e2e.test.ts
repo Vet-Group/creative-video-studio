@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { HOOK_EFFECTS, hookEffectPrompt } from '../src/lib/apps';
-import { inSeason } from '../src/lib/prompt-starters';
+import { byPacks } from '../src/lib/seasons';
+import { packsNow } from './seasons-now.test';
 import { modelButton, png, signIn } from './support.test';
 
 // The hook effects app on the two mock models of e2e/serve.ts (mock provider, the real endpoints): one photo, the effects of the season, a 5 s vertical clip that ends on the photo.
@@ -18,11 +19,11 @@ test('hook effects: the form, a Run of the box burst, its job, Reuse and the Lib
   await page.getByRole('list', { name: 'Danh sách ứng dụng' }).getByRole('link').filter({ hasText: 'Hiệu ứng mở đầu' }).click();
   await expect(page).toHaveURL(/\/apps\/hook-effects$/);
 
-  // The form: one product slot, the effects of the season (the two Christmas ones lead from 15 November to 31 December) with the first picked, and no prompt, ratio,
-  // length, audio or model control.
+  // The form: one product slot, every effect (those in season first) with the first picked, and no prompt, ratio, length, audio or model control.
   await expect(page.getByRole('tab')).toHaveText(['Lịch sử', 'Giới thiệu']);
-  await expect(effects(page).getByRole('radio')).toHaveCount(inSeason(HOOK_EFFECTS).length);
+  await expect(effects(page).getByRole('radio')).toHaveCount(HOOK_EFFECTS.length);
   await expect(effects(page).getByRole('radio').first()).toBeChecked();
+  await expect(effects(page).getByRole('radio').first()).toHaveAttribute('value', byPacks(HOOK_EFFECTS, packsNow().active, null)[0]!.id);
   for (const label of ['Phồng rồi bóp', 'Tan chảy thành sản phẩm', 'Rơi vào khung', 'Hộp bung mở']) await expect(effects(page).getByRole('radio', { name: label })).toHaveCount(1);
   await expect(page.getByRole('textbox')).toHaveCount(0);
   await expect(page.getByRole('combobox')).toHaveCount(0);

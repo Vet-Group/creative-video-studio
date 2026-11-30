@@ -11,6 +11,7 @@ import { briefRoom, sectionBody, sectionPrompt } from '@/lib/marketing';
 import { PRODUCT_TYPES } from '@/lib/product-types';
 import { usesLine } from '@/lib/popular';
 import { PROMPT_TEMPLATES } from '@/lib/prompt-starters';
+import type { PackState } from '@/lib/seasons';
 import { promptTooLong } from '@/lib/prompt-limit';
 import { confirmRun, sendRun, usd } from '@/lib/run-guard';
 import { NARROW, useMediaQuery, WIDE } from '@/lib/use-media-query';
@@ -184,7 +185,7 @@ export function runReason(f: {
   return null;
 }
 
-export function CreateForm({ reuse, preset, model, image, end, seedPrompt }: { reuse?: string; preset?: string; model?: string; image?: string; end?: string; seedPrompt?: string }) {
+export function CreateForm({ reuse, preset, model, image, end, seedPrompt, packs }: { reuse?: string; preset?: string; model?: string; image?: string; end?: string; seedPrompt?: string; packs?: PackState }) {
   const { refresh, notify, loading } = useJobs();
   const recreated = useRecreated();
   const hydrated = useHydrated();
@@ -978,6 +979,7 @@ export function CreateForm({ reuse, preset, model, image, end, seedPrompt }: { r
                   extra: endSlot,
                 }}
                 templates={PROMPT_TEMPLATES.video}
+                packs={packs}
                 productType={type || undefined}
                 onTemplate={(t) => (sec ? (setHookText(t.hook), setPrompt(t.body), setEnding(t.ending)) : setFreeText(sectionPrompt(t)))}
                 filled={typed}

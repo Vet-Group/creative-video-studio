@@ -9,6 +9,8 @@ import { imageToken, insertImageToken } from '@/lib/image-refs';
 import type { ParamFormat } from '@/lib/marketing';
 import { runKey } from '@/lib/run-guard';
 import { inSeason, type Starter, STARTERS } from '@/lib/prompt-starters';
+import { byPacks, type PackId, type PackState } from '@/lib/seasons';
+import { PackChips } from './PackChips';
 import s from './PromptComposer.module.css';
 import { type PromptPart, PromptTools } from './PromptTools';
 import type { Ask } from './Suggestions';
@@ -91,6 +93,8 @@ interface Props {
   enhance?: ReactNode;
   /** Starter chips; the feature's own by default, none with an empty list. */
   starters?: Starter[];
+  /** Image generation: the season and niche packs (lib/seasons.ts) over the feature's starters, which order them and filter them by a pick. */
+  packs?: PackState;
   /** Left of the count instead of the Ctrl+Enter hint (Advanced's word count). */
   meta?: ReactNode;
   required?: boolean;
@@ -98,7 +102,7 @@ interface Props {
   refs?: { id: string }[];
 }
 
-export function PromptComposer({ id, label, optional, feature, format, value, onChange, maxLength, onRun, placeholder, disabled, ask, aiLabel, parts, enhance, starters, meta, required, refs }: Props) {
+export function PromptComposer({ id, label, optional, feature, format, value, onChange, maxLength, onRun, placeholder, disabled, ask, aiLabel, parts, enhance, starters, packs, meta, required, refs }: Props) {
   const near = maxLength !== undefined && value.length >= maxLength * NEAR;
   // One list per feature, so the chip row's layout effect does not run again on every render.
   const input = useRef<HTMLTextAreaElement>(null);
@@ -115,7 +119,8 @@ export function PromptComposer({ id, label, optional, feature, format, value, on
     onChange(put.text);
     requestAnimationFrame(() => (el.focus(), el.setSelectionRange(put.caret, put.caret))); // after the render, which would move the caret to the end
   }
-  const chips = useMemo(() => starters ?? inSeason(STARTERS[feature] ?? []), [starters, feature]);
+  const [pack, setPack] = useState<PackId | null>(packs?.pick ?? null);
+  const chips = useMemo(() => starters ?? (packs ? byPacks(STARTERS[feature] ?? [], packs.active, pack) : inSeason(STARTERS[feature] ?? [])), [starters, feature, packs, pack]);
   return (
     <div className={`field ${s.composer}`}>
       <div className={s.head}>
@@ -132,6 +137,11 @@ export function PromptComposer({ id, label, optional, feature, format, value, on
       </div>
       <div className={`prompt-box ${s.box}`} data-disabled={disabled || undefined}>
         <textarea ref={input} id={id} className={s.input} value={disabled ? '' : value} maxLength={maxLength} disabled={disabled} aria-required={required || undefined} placeholder={placeholder} onFocus={() => (touched.current = true)} onChange={(e) => onChange(e.target.value)} onKeyDown={runKey(() => void onRun())} />
+        {!disabled && !value && packs && (
+          <div className={s.packs}>
+            <PackChips chips={packs.chips} more={packs.more} value={pack} onChange={setPack} />
+          </div>
+        )}
         {!disabled && !value && chips.length > 0 && <Starters starters={chips} onPick={onChange} />}
         {!disabled && refs && refs.length >= 2 && (
           <div className={s.refs} role="group" aria-labelledby={refsId}>

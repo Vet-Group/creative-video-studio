@@ -1,5 +1,6 @@
 import { CreateForm } from '@/components/CreateForm';
 import { exampleFrom, refillFrom } from '@/lib/reuse';
+import { packState } from '@/lib/seasons';
 
 const one = (v: string | string[] | undefined) => (typeof v === 'string' ? v : undefined);
 
@@ -13,5 +14,6 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
   // A free prompt to start from (the analysis page's push-prompt link): capped so a link cannot push an oversized body; a refill wins over it.
   const seedPrompt = reuse ? undefined : one(q.prompt)?.slice(0, 2000);
   // Keyed by the refill source and the Explore choice, so following another link starts the form afresh.
-  return <CreateForm key={[reuse, one(q.preset), one(q.model), image, end, seedPrompt].join('|')} reuse={reuse} preset={one(q.preset)} model={one(q.model)} image={image} end={end} seedPrompt={seedPrompt} />;
+  // The templates dialog's season and niche packs, as of today in Vietnam.
+  return <CreateForm key={[reuse, one(q.preset), one(q.model), image, end, seedPrompt].join('|')} reuse={reuse} preset={one(q.preset)} model={one(q.model)} image={image} end={end} seedPrompt={seedPrompt} packs={packState(new Date())} />;
 }

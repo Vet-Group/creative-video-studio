@@ -1,15 +1,18 @@
 // Starter chips under an empty prompt box: a short Vietnamese label, and the text a click puts in the box to edit from. Video, image and try-on
 // tools read English best, so their text is English. Create and Marketing Studio start from a prompt template instead (PROMPT_TEMPLATES).
 import { vnDay } from './lark-prompt';
+import type { PackId } from './seasons';
 
 export interface Starter {
   label: string;
   text: string;
-  /** A Christmas, winter or Black Friday chip: it leads the row from 15 November to 31 December (ICT) and is left out the rest of the year. */
+  /** Try On and Background Changer: a Christmas, winter or Black Friday chip that leads the row from 15 November to 31 December (ICT) and is left out the rest of the year. */
   holiday?: true;
+  /** Image generation: the season and niche packs (lib/seasons.ts) the chip belongs to, which order and filter the row. */
+  packs?: PackId[];
 }
 
-/** The chips (or hook effects) to show on `now`: the holiday ones first from 15 November to 31 December (ICT), and none of them the rest of the year. */
+/** Try On's and Background Changer's chips to show on `now`: the holiday ones first from 15 November to 31 December (ICT), and none of them the rest of the year. */
 export function inSeason<T extends { holiday?: true }>(list: T[], now = new Date()): T[] {
   const monthDay = vnDay(now).slice(5);
   return monthDay >= '11-15' ? [...list.filter((s) => s.holiday), ...list.filter((s) => !s.holiday)] : list.filter((s) => !s.holiday);
@@ -25,6 +28,8 @@ export interface PromptTemplate {
   needs?: string;
   /** Create's templates only: the product types (PRODUCT_TYPES keys) the motion suits, which the dialog's type chips filter by. Unset: any product. */
   types?: string[];
+  /** Create's templates only: the season and niche packs (lib/seasons.ts) the template belongs to, which order and filter the dialog. */
+  packs?: PackId[];
   hook: string;
   body: string;
   ending: string;
@@ -51,6 +56,10 @@ export const MOTION_KINDS: { label: string; types: string[] }[] = [
 
 /** Whether a template suits a chip's product types (an untyped template suits any). */
 export const suits = (t: PromptTemplate, types: string[]): boolean => !t.types || t.types.some((x) => types.includes(x));
+
+/** Create's pack templates from rows of [pack, id, name, desc, hook, body, ending], each body ending on the fidelity sentence. */
+const seasonal = (rows: [PackId, string, string, string, string, string, string][]): PromptTemplate[] =>
+  rows.map(([pack, id, name, desc, hook, body, ending]) => ({ id, name, desc, packs: [pack], hook, body: `${body} The product, its print and any text stay exactly as in the photo.`, ending }));
 
 /** By page: Create's (`video`) and Marketing Studio's formats (`marketing` for UGC, `advanced`, `unboxing`, `review`), each hook and ending a sentence of its own. */
 export const PROMPT_TEMPLATES: Record<'video' | 'marketing' | 'advanced' | 'unboxing' | 'review', PromptTemplate[]> = {
@@ -193,6 +202,7 @@ export const PROMPT_TEMPLATES: Record<'video' | 'marketing' | 'advanced' | 'unbo
       name: 'Ornament trên cây thông',
       desc: 'Ornament đung đưa trên cành thông, đèn lấp lánh phía sau',
       types: ['ornament'],
+      packs: ['christmas'],
       hook: 'The clip opens on the ornament from the photo hanging from a pine branch as fairy lights begin to twinkle behind it.',
       body: 'The ornament sways gently on its ribbon while the camera pushes in slowly, warm fairy lights twinkling in a soft blur behind. The design on the ornament stays exactly as in the photo.',
       ending: 'The clip ends on a still close-up of the ornament glowing in the warm light.',
@@ -278,6 +288,133 @@ export const PROMPT_TEMPLATES: Record<'video' | 'marketing' | 'advanced' | 'unbo
       body: 'The jewelry turns slowly on a velvet stand while small sparkles of light play across its surface, its design exactly as in the photo, a shallow depth of field and a dark, soft background.',
       ending: 'The clip ends on a still close-up of the jewelry catching the light.',
     },
+    // The season and niche packs (2026-11-30, lib/seasons.ts): one template per pack for any product, listed all year, the ones in season first.
+    ...seasonal([
+      ['new-year', 'nam-moi-phao-hoa', 'Pháo hoa năm mới', 'Pháo hoa nở sau sản phẩm trong đêm giao thừa',
+        'The clip opens on the product from the photo at night as the first firework bursts in the sky behind it.',
+        'Colourful fireworks bloom and fade in a soft blur behind the product while the camera pushes in slowly, the product lit by the warm flashes.',
+        'The clip ends on a still close-up of the product glowing under the last sparks.'],
+      ['valentines', 'valentine-canh-hoa', 'Cánh hoa Valentine', 'Cánh hồng rơi chậm quanh sản phẩm trên nền hồng',
+        'The clip opens as red rose petals begin to drift down around the product from the photo.',
+        'Rose petals fall slowly around the product on a soft pink surface while the camera arcs gently to one side, warm romantic light.',
+        'The clip ends on a still front view of the product among the fallen petals.'],
+      ['st-patricks', 'co-ba-la-bay', 'Cỏ ba lá bay', 'Lá cỏ ba lá xanh bay nhẹ qua sản phẩm',
+        'The clip opens as a few green shamrock leaves tumble past the product from the photo.',
+        'Shamrock leaves drift slowly across a soft green backdrop while the camera pushes in on the product, bright even light.',
+        'The clip ends on the product held still as the last leaf settles beside it.'],
+      ['easter', 'gio-phuc-sinh', 'Giỏ Phục sinh', 'Máy quay lướt qua giỏ trứng màu tới sản phẩm',
+        'The clip opens on a woven basket of pastel eggs in morning light beside the product from the photo.',
+        'The camera glides slowly past the basket and spring flowers to the product, soft sunrise light across the table.',
+        'The clip ends on a still front view of the product in the morning light.'],
+      ['mothers-day', 'hoa-tang-me', 'Hoa tặng Mẹ', 'Bàn tay đặt bó hoa cạnh sản phẩm, ánh nắng sớm',
+        'The clip opens as a hand sets a small bouquet of pink peonies beside the product from the photo.',
+        'Soft morning light falls across a breakfast tray while the camera pushes in gently on the product and the flowers.',
+        'The clip ends on a still close-up of the product beside the peonies.'],
+      ['memorial-day', 'hien-nha-tuong-niem', 'Hiên nhà tưởng niệm', 'Lá cờ khẽ bay trên hiên, máy quay dừng ở sản phẩm',
+        'The clip opens on a quiet porch as a small American flag stirs in a light breeze beside the product from the photo.',
+        'The camera moves slowly along the porch railing to the product, calm morning light and soft shadows, a reflective mood.',
+        'The clip ends on a still view of the product beside the flag.'],
+      ['fathers-day', 'ban-go-cua-cha', 'Bàn gỗ của Cha', 'Máy quay lướt bàn gỗ ấm tới sản phẩm',
+        'The clip opens on a warm wooden workbench as a hand sets down a mug of coffee beside the product from the photo.',
+        'The camera slides slowly along the bench past a few tools to the product, warm lamp light.',
+        'The clip ends on a still front view of the product on the workbench.'],
+      ['juneteenth', 'nang-he-juneteenth', 'Nắng hè Juneteenth', 'Ruy băng đỏ, đen, xanh bay nhẹ quanh sản phẩm',
+        'The clip opens as red, black and green ribbons flutter in a summer breeze around the product from the photo.',
+        'The ribbons sway softly on a picnic table in a sunny park while the camera pushes in on the product, warm afternoon light.',
+        'The clip ends on a still close-up of the product in the warm sunlight.'],
+      ['july-4th', 'dem-4-7', 'Đêm 4/7', 'Pháo hoa đỏ, trắng, xanh nở sau sản phẩm lúc chạng vạng',
+        'The clip opens at dusk as a red firework bursts over a lake behind the product from the photo.',
+        'Red, white and blue fireworks bloom softly out of focus behind the product while the camera holds steady, warm summer dusk.',
+        'The clip ends on the product held still under the last white sparks.'],
+      ['labor-day', 'cuoi-he-labor-day', 'Cuối hè Labor Day', 'Tiệc nướng cuối hè, máy quay đẩy vào sản phẩm',
+        'The clip opens on a patio table at golden hour as string lights flicker on behind the product from the photo.',
+        'The camera pushes in slowly past a relaxed end-of-summer barbecue to the product, warm golden light.',
+        'The clip ends on a still front view of the product in the evening glow.'],
+      ['grandparents-day', 'ghe-du-ong-ba', 'Ghế đu Ông Bà', 'Xích đu hiên nhà đung đưa, sản phẩm trên tấm chăn',
+        'The clip opens as a wooden porch swing rocks gently with the product from the photo resting on a quilt.',
+        'The swing sways softly in the afternoon light while the camera pushes in on the product, a calm, warm mood.',
+        'The clip ends as the swing comes to rest, the product facing the camera.'],
+      ['orange-shirt-day', 'ao-cam-ben-ho', 'Áo cam bên hồ', 'Sản phẩm bên hồ lặng lúc bình minh, máy quay chậm',
+        'The clip opens on a calm lake at sunrise, the product from the photo folded neatly on a smooth stone.',
+        'Mist drifts slowly over the still water while the camera pushes in on the product, soft quiet light, a calm, reflective mood.',
+        'The clip ends on a still view of the product in the soft dawn light.'],
+      ['indigenous-peoples-day', 'hem-nui-hoang-hon', 'Hẻm núi hoàng hôn', 'Máy quay hạ dần từ vách núi đỏ xuống sản phẩm',
+        'The clip opens on red canyon walls at sunset as the camera begins to tilt down toward the product from the photo.',
+        'The camera tilts slowly down from the glowing sandstone cliffs to the product resting on a flat rock, warm evening light.',
+        'The clip ends on a still front view of the product against the canyon.'],
+      ['halloween', 'bi-ngo-ma-quai', 'Bí ngô ma quái', 'Đèn bí ngô lập loè, sương mỏng lướt qua sản phẩm',
+        'The clip opens as a row of carved pumpkins flickers to life around the product from the photo.',
+        'Candlelight flickers inside the pumpkins and a thin mist drifts across the porch while the camera pushes in slowly, a soft purple dusk.',
+        'The clip ends on a still close-up of the product glowing in the pumpkin light.'],
+      ['veterans-day', 'tri-an-cuu-binh', 'Tri ân cựu binh', 'Lá cờ gấp gọn và thẻ trơn bên sản phẩm, máy quay chậm',
+        'The clip opens on a neatly folded American flag on a wooden table beside the product from the photo.',
+        'The camera moves slowly past a pair of blank dog tags to the product, soft window light, a calm and respectful mood.',
+        'The clip ends on a still front view of the product beside the folded flag.'],
+      ['thanksgiving', 'ban-tiec-ta-on', 'Bàn tiệc Tạ ơn', 'Lá thu rơi trên bàn tiệc, máy quay dừng ở sản phẩm',
+        'The clip opens as autumn leaves drift onto a Thanksgiving table set around the product from the photo.',
+        'Candles flicker beside small pumpkins and a golden roast while the camera pushes in on the product, warm evening light.',
+        'The clip ends on a still close-up of the product on the Thanksgiving table.'],
+      ['black-friday', 'spotlight-black-friday', 'Spotlight Black Friday', 'Đèn spotlight bật sáng sản phẩm trên nền đen',
+        'The clip opens in darkness as a single spotlight snaps on over the product from the photo.',
+        'A soft red rim light sweeps across a matte black backdrop while the camera pushes in on the product, bold premium lighting.',
+        'The clip ends on a still front view of the product under the spotlight.'],
+      ['christmas', 'phong-khach-giang-sinh', 'Phòng khách Giáng sinh', 'Đèn cây thông lấp lánh, máy quay đẩy vào sản phẩm',
+        'The clip opens on a cosy living room as the lights of a Christmas tree twinkle on behind the product from the photo.',
+        'Warm fairy lights glow softly out of focus while the camera pushes in slowly on the product beside wrapped presents.',
+        'The clip ends on a still close-up of the product in the warm Christmas light.'],
+      ['winter', 'tuyet-roi-cua-so', 'Tuyết rơi ngoài cửa sổ', 'Tuyết rơi ngoài cửa sổ cabin, sản phẩm trên bàn gỗ',
+        'The clip opens on a log cabin window as snow begins to fall outside behind the product from the photo.',
+        'Snowflakes drift past the window while the camera pushes in on the product on a wooden table beside a mug of cocoa, warm firelight.',
+        'The clip ends on a still front view of the product in the warm cabin light.'],
+      ['lent', 'nen-mua-chay', 'Nến Mùa Chay', 'Ngọn nến lặng bên Kinh Thánh mở, máy quay chậm',
+        'The clip opens on a single candle flickering beside an open Bible and the product from the photo.',
+        'The candle flame sways gently while the camera pushes in slowly on the product, the pages softly out of focus, quiet morning light.',
+        'The clip ends on a still view of the product in the soft candlelight.'],
+      ['teacher-week', 'ban-giao-vien', 'Bàn giáo viên', 'Bàn tay đặt quả táo đỏ cạnh sản phẩm trên bàn giáo viên',
+        "The clip opens as a hand sets a red apple on a teacher's desk beside the product from the photo.",
+        'The camera pushes in slowly past stacked books and colored pencils to the product, a blank green chalkboard softly blurred behind, bright morning light.',
+        'The clip ends on a still close-up of the product beside the apple.'],
+      ['nurses-week', 'tri-an-dieu-duong', 'Tri ân điều dưỡng', 'Ống nghe và bó hoa nhỏ bên sản phẩm, ánh sáng dịu',
+        'The clip opens on a clean light-blue surface as a hand sets a stethoscope beside the product from the photo.',
+        'The camera arcs slowly around the product past a small bouquet and a coffee cup, soft daylight.',
+        'The clip ends on a still close-up of the product beside the flowers.'],
+      ['graduation', 'tung-mu-tot-nghiep', 'Tung mũ tốt nghiệp', 'Mũ tốt nghiệp tung lên rồi rơi cạnh sản phẩm',
+        'The clip opens as a graduation cap is tossed into a bright blue sky above the product from the photo.',
+        'The cap tumbles down and lands softly beside the product on a sunny campus lawn while the camera holds steady.',
+        'The clip ends on the product held still with the cap resting beside it.'],
+      ['powwow', 'dong-co-mua-he', 'Đồng cỏ mùa hè', 'Gió nhẹ qua đồng cỏ hoa dại, sản phẩm trên tấm chăn',
+        'The clip opens on a wide summer meadow as a breeze ripples through the wildflowers around the product from the photo.',
+        'Tall grass sways softly while the camera pushes in on the product resting on a picnic blanket, bright summer sunlight and rolling hills behind.',
+        'The clip ends on a still front view of the product in the meadow.'],
+      ['back-to-school', 'ba-lo-tuu-truong', 'Ba lô tựu trường', 'Sách vở và ba lô quanh sản phẩm, máy quay lướt bàn học',
+        'The clip opens as a backpack drops onto a school desk beside the product from the photo.',
+        'The camera slides slowly past notebooks and colored pencils to the product, bright morning light through a classroom window.',
+        'The clip ends on a still front view of the product on the school desk.'],
+      ['native-heritage-month', 'mesa-hoang-hon', 'Mesa lúc hoàng hôn', 'Máy quay lướt thảo nguyên tới sản phẩm, núi mesa phía sau',
+        'The clip opens on wide open plains at golden hour, red mesas glowing behind the product from the photo.',
+        'The camera glides slowly over the prairie grass toward the product resting on a weathered fence rail, warm evening light.',
+        'The clip ends on a still view of the product with the mesas behind it.'],
+      ['advent', 'vong-nen-mua-vong', 'Vòng nến Mùa Vọng', 'Bốn ngọn nến trên vòng lá xanh, máy quay đẩy chậm',
+        'The clip opens as a match lights the first candle of an evergreen advent wreath beside the product from the photo.',
+        'The candlelight glows softly on the wooden table while the camera pushes in slowly on the product, a quiet winter evening.',
+        'The clip ends on a still close-up of the product in the warm candlelight.'],
+      ['native', 'nha-go-thao-nguyen', 'Nhà gỗ thảo nguyên', 'Hiên nhà gỗ trên thảo nguyên, máy quay dừng ở sản phẩm',
+        'The clip opens on the porch of a wooden house on the open plains, the product from the photo on a bench.',
+        'The camera pushes in slowly as warm sunset light spreads across the porch and the prairie beyond.',
+        'The clip ends on a still front view of the product on the porch.'],
+      ['pets', 'thu-cung-ngay-nang', 'Thú cưng ngày nắng', 'Chú chó vẫy đuôi cạnh sản phẩm trong phòng khách sáng',
+        'The clip opens as a happy dog trots into a bright living room and sits beside the product from the photo.',
+        'The dog wags its tail while the camera pushes in gently on the product, soft natural window light.',
+        'The clip ends on the dog resting its head beside the product, both still.'],
+      ['family', 'qua-ten-rieng', 'Quà tên riêng', 'Mở hộp quà lộ sản phẩm có tên riêng',
+        'The clip opens as hands lift the lid off a gift box to reveal the personalised product from the photo.',
+        'The hands lift the product out and turn it gently toward the camera, warm home light.',
+        'The clip ends with the product held still, its name facing the camera.'],
+      ['faith', 'nha-tho-binh-minh', 'Nhà thờ bình minh', 'Bình minh sau nhà thờ trắng, máy quay đẩy vào sản phẩm',
+        'The clip opens at sunrise as light rises behind a white country church and the product from the photo.',
+        'Soft golden light spreads across the scene while the camera pushes in slowly on the product, the church softly out of focus behind.',
+        'The clip ends on a still front view of the product in the sunrise glow.'],
+    ]),
   ],
   marketing: [
     {
@@ -499,13 +636,12 @@ export const PROMPT_TEMPLATES: Record<'video' | 'marketing' | 'advanced' | 'unbo
   ],
 };
 
+/** The fidelity clause that ends a pack's image starter. */
+const KEEP = 'its colours, print and any text exactly as in the photo.';
+
 /** By feature, as PromptComposer's feature; a feature without starters shows none. */
 export const STARTERS: Record<string, Starter[]> = {
   image: [
-    { label: 'Phòng Giáng sinh', holiday: true, text: 'The product in a cosy living room decorated for Christmas, a lit tree with warm fairy lights and wrapped presents softly blurred behind, warm evening light, its colours, print and any text exactly as in the photo.' },
-    { label: 'Hộp quà', holiday: true, text: 'The product as a gift beside an open kraft gift box with tissue paper, a red satin ribbon and a blank tag on a white table, soft daylight, top-down, its colours, print and any text exactly as in the photo.' },
-    { label: 'Black Friday', holiday: true, text: 'A bold premium product photo for a Black Friday sale: the product centred on a matte black backdrop under a soft spotlight with a subtle red rim light, no added text, its colours, print and any text exactly as in the photo.' },
-    { label: 'Phố tuyết', holiday: true, text: 'A model wearing the outfit on a snowy street at dusk, warm shop lights and gently falling snow behind, full-body shot, the colours and print of the outfit exactly as in the photo.' },
     { label: 'Studio nền trắng', text: 'The product on a seamless white studio background, soft even light, centered, high detail.' },
     { label: 'Lifestyle', text: 'The product in a bright, cozy living room, natural window light, shallow depth of field.' },
     { label: 'Ngoài phố', text: 'A model wearing the outfit on a sunny city street, golden-hour light, full-body shot.' },
@@ -518,10 +654,67 @@ export const STARTERS: Record<string, Starter[]> = {
     // A video model keeps an all-over print better when it has seen the garment from several sides: this sheet is one photo of all of them.
     { label: 'Ảnh nhiều góc', text: 'A product reference sheet on a plain light grey background: the same garment seen from the front, the back, the left side and the right side, plus a close-up of its main print, each view evenly lit and the same size, its colours and print exactly as in the photo.' },
     // The pet pack (2026-11-19): personalised pet products, whose pet photo, name and text must stay exactly as designed.
-    { label: 'Thảm tròn Giáng sinh', text: 'The round rug from the photo lying flat on the wooden floor of a cosy living room decorated for Christmas, a lit tree, wrapped presents and a fireplace softly blurred behind, warm evening light, its printed design, the dog in it and any name exactly as in the photo.' },
-    { label: 'Ornament thú cưng', text: 'The glass ornament from the photo hanging from a branch of a decorated Christmas tree, warm fairy lights and baubles softly blurred behind, soft reflections on the glass, the pet photo and the name on it exactly as in the photo.' },
-    { label: 'Áo in ảnh thú cưng', text: 'A smiling person wearing the shirt from the photo sits on a sofa in a bright living room beside a dog of the breed printed on it, soft natural light, the printed pet photo, the name and any text exactly as in the photo.' },
-    { label: 'Tưởng nhớ thú cưng', text: 'The memorial ornament from the photo resting on a soft cream knit blanket beside a lit candle, a dog collar and a few dried flowers, warm gentle light and a calm mood, the pet photo, the name and any dates exactly as in the photo.' },
+    { label: 'Thảm tròn Giáng sinh', packs: ['christmas', 'pets'], text: 'The round rug from the photo lying flat on the wooden floor of a cosy living room decorated for Christmas, a lit tree, wrapped presents and a fireplace softly blurred behind, warm evening light, its printed design, the dog in it and any name exactly as in the photo.' },
+    { label: 'Ornament thú cưng', packs: ['christmas', 'pets'], text: 'The glass ornament from the photo hanging from a branch of a decorated Christmas tree, warm fairy lights and baubles softly blurred behind, soft reflections on the glass, the pet photo and the name on it exactly as in the photo.' },
+    { label: 'Áo in ảnh thú cưng', packs: ['pets'], text: 'A smiling person wearing the shirt from the photo sits on a sofa in a bright living room beside a dog of the breed printed on it, soft natural light, the printed pet photo, the name and any text exactly as in the photo.' },
+    { label: 'Tưởng nhớ thú cưng', packs: ['pets'], text: 'The memorial ornament from the photo resting on a soft cream knit blanket beside a lit candle, a dog collar and a few dried flowers, warm gentle light and a calm mood, the pet photo, the name and any dates exactly as in the photo.' },
+    // The season and niche packs (2026-11-30): every chip is listed all year, the ones in season first (lib/seasons.ts). Native packs show products, landscapes and homes only;
+    // faith packs an empty cross, a church from outside, an open Bible, lilies and candles; days of remembrance never sell or celebrate.
+    { label: 'Phòng Giáng sinh', packs: ['christmas'], text: 'The product in a cosy living room decorated for Christmas, a lit tree with warm fairy lights and wrapped presents softly blurred behind, warm evening light, its colours, print and any text exactly as in the photo.' },
+    { label: 'Hộp quà', packs: ['christmas', 'valentines', 'mothers-day', 'fathers-day'], text: 'The product as a gift beside an open kraft gift box with tissue paper, a red satin ribbon and a blank tag on a white table, soft daylight, top-down, its colours, print and any text exactly as in the photo.' },
+    { label: 'Black Friday', packs: ['black-friday'], text: 'A bold premium product photo for a Black Friday sale: the product centred on a matte black backdrop under a soft spotlight with a subtle red rim light, no added text, its colours, print and any text exactly as in the photo.' },
+    { label: 'Phố tuyết', packs: ['winter'], text: 'A model wearing the outfit on a snowy street at dusk, warm shop lights and gently falling snow behind, full-body shot, the colours and print of the outfit exactly as in the photo.' },
+    { label: 'Cyber Monday', packs: ['black-friday'], text: `A sleek premium product photo for Cyber Monday: the product on a dark glossy surface under cool blue and violet neon light, no added text, ${KEEP}` },
+    { label: 'Cabin mùa đông', packs: ['winter'], text: `The product on a wooden table in a cosy log cabin, snow falling outside the window, a mug of cocoa and a wool blanket nearby, warm firelight, ${KEEP}` },
+    { label: 'Đêm giao thừa', packs: ['new-year'], text: `The product on a table at a New Year's Eve gathering, gold and silver streamers, sparkling glasses and soft bokeh lights behind, ${KEEP}` },
+    { label: 'Pháo hoa năm mới', packs: ['new-year'], text: `The product in the foreground at night, colourful fireworks bursting over a city skyline softly blurred behind, ${KEEP}` },
+    { label: 'Valentine hồng', packs: ['valentines'], text: `The product on a soft pink satin cloth with scattered red rose petals and a few small heart-shaped candles, warm romantic light, ${KEEP}` },
+    { label: 'Hẹn hò lãng mạn', packs: ['valentines'], text: `The product on a candlelit dinner table for two with red roses and soft bokeh lights behind, ${KEEP}` },
+    { label: 'Cỏ ba lá', packs: ['st-patricks'], text: `The product on a rustic wooden table with fresh green shamrocks and a few gold coins, soft daylight, ${KEEP}` },
+    { label: 'Xanh lá Patrick', packs: ['st-patricks'], text: `The product on a seamless emerald green studio background with soft even light and a few scattered shamrock leaves, ${KEEP}` },
+    { label: 'Giỏ Phục sinh', packs: ['easter'], text: `The product beside a woven Easter basket with pastel painted eggs and soft spring flowers, bright morning light, ${KEEP}` },
+    { label: 'Vườn mùa xuân', packs: ['easter'], text: `The product in a spring garden with pastel eggs in the grass and blossoming branches, soft sunrise light, ${KEEP}` },
+    { label: 'Hoa tặng Mẹ', packs: ['mothers-day', 'family'], text: `The product on a breakfast tray with a vase of pink peonies, a cup of tea and a blank card, soft morning light, ${KEEP}` },
+    { label: 'Quà cho Cha', packs: ['fathers-day', 'family'], text: `The product on a dark wooden workbench beside a leather wallet, a coffee mug and a few tools, warm lamp light, ${KEEP}` },
+    { label: 'Hiên nhà tưởng niệm', packs: ['memorial-day'], text: `The product on a porch table beside a folded American flag and a small vase of white flowers, calm morning light, a quiet, reflective mood, ${KEEP}` },
+    { label: 'Hoa poppy đỏ', packs: ['memorial-day', 'veterans-day'], text: `The product resting on a stone bench beside a small American flag and a few red poppies, soft quiet light and a calm mood, ${KEEP}` },
+    { label: 'Dã ngoại Juneteenth', packs: ['juneteenth'], text: `The product on a picnic table in a sunny park decorated with red, black and green ribbons, a family gathering softly blurred behind, warm afternoon light, ${KEEP}` },
+    { label: 'Sắc màu Juneteenth', packs: ['juneteenth'], text: `The product on a warm studio backdrop in red, gold and green tones with soft light and a few sunflowers, ${KEEP}` },
+    { label: 'Tiệc sân vườn 4/7', packs: ['july-4th'], text: `The product on a backyard picnic table with red, white and blue bunting, a small American flag and summer food, bright sunlight, ${KEEP}` },
+    { label: 'Pháo hoa 4/7', packs: ['july-4th'], text: `The product in the foreground at dusk, red, white and blue fireworks bursting over a lake softly blurred behind, ${KEEP}` },
+    { label: 'Cuối tuần Labor Day', packs: ['labor-day'], text: `The product on a patio table at a relaxed end-of-summer barbecue, string lights and a grill softly blurred behind, golden-hour light, ${KEEP}` },
+    { label: 'Xưởng làm việc', packs: ['labor-day'], text: `The product on a sturdy workbench in a sunlit workshop beside a hard hat, work gloves and a tape measure, ${KEEP}` },
+    { label: 'Quà Ông Bà', packs: ['grandparents-day', 'family'], text: `The product on a cosy armchair beside knitting needles, reading glasses and a framed family photo, warm lamp light, ${KEEP}` },
+    { label: 'Hiên nhà Ông Bà', packs: ['grandparents-day', 'family'], text: `The product on a wooden porch swing with a patchwork quilt and a pitcher of lemonade, soft afternoon light, ${KEEP}` },
+    { label: 'Áo cam tĩnh lặng', packs: ['orange-shirt-day'], text: `The product laid flat on a light wooden bench in a quiet autumn park, soft overcast light and fallen leaves, a calm, reflective mood, ${KEEP}` },
+    { label: 'Áo cam bên hồ', packs: ['orange-shirt-day'], text: `The product folded neatly on a smooth stone by a calm lake at sunrise, soft quiet light, ${KEEP}` },
+    { label: 'Thảo nguyên thu', packs: ['indigenous-peoples-day', 'native'], text: `The product on a weathered wooden fence rail in front of golden prairie grass and distant mesas at sunset, ${KEEP}` },
+    { label: 'Hẻm núi đỏ', packs: ['indigenous-peoples-day', 'native'], text: `The product on a flat red sandstone rock in a desert canyon under a clear blue sky, warm afternoon light, ${KEEP}` },
+    { label: 'Bí ngô Halloween', packs: ['halloween'], text: `The product among carved jack-o'-lanterns on a porch at dusk, warm candlelight and a few autumn leaves, ${KEEP}` },
+    { label: 'Đêm Halloween', packs: ['halloween'], text: `The product on a dark table with candles, autumn leaves and a soft purple glow, a full moon softly blurred behind, ${KEEP}` },
+    { label: 'Lá cờ và thẻ trơn', packs: ['veterans-day'], text: `The product on a wooden table beside a neatly folded American flag and a pair of blank dog tags, soft window light, a calm, respectful mood, ${KEEP}` },
+    { label: 'Tri ân cựu binh', packs: ['veterans-day'], text: `The product on a porch railing with a small American flag in a planter of autumn flowers, soft morning light, ${KEEP}` },
+    { label: 'Bàn tiệc Tạ ơn', packs: ['thanksgiving'], text: `The product on a Thanksgiving dinner table with a golden roast, small pumpkins and autumn leaves, warm candlelight, ${KEEP}` },
+    { label: 'Mùa thu ấm', packs: ['thanksgiving'], text: `The product on a knit blanket with a mug of cider, small pumpkins and maple leaves, warm afternoon light, ${KEEP}` },
+    { label: 'Mùa Chay tĩnh lặng', packs: ['lent', 'faith'], text: `The product on a simple wooden table beside an open Bible, its pages softly out of focus, and a single lit candle, soft morning light, a calm, quiet mood, ${KEEP}` },
+    { label: 'Thập giá gỗ', packs: ['lent', 'faith'], text: `The product in the foreground, a plain empty wooden cross on a hill at sunrise softly blurred behind, ${KEEP}` },
+    { label: 'Bàn giáo viên', packs: ['teacher-week'], text: `The product on a teacher's desk with a red apple, stacked books and colored pencils, a blank green chalkboard softly blurred behind, ${KEEP}` },
+    { label: 'Quà tri ân thầy cô', packs: ['teacher-week'], text: `The product beside a small potted plant, a blank card and a jar of pencils on a light wooden desk, bright morning light, ${KEEP}` },
+    { label: 'Tri ân điều dưỡng', packs: ['nurses-week'], text: `The product beside a stethoscope, a coffee cup and a small bouquet of flowers on a clean light-blue surface, soft daylight, ${KEEP}` },
+    { label: 'Góc nghỉ điều dưỡng', packs: ['nurses-week'], text: `The product on a break-room table with a pair of comfortable clogs, a water bottle and a sunflower, soft daylight, ${KEEP}` },
+    { label: 'Mũ tốt nghiệp', packs: ['graduation'], text: `The product beside a black graduation cap with a gold tassel and a rolled diploma tied with ribbon, a sunny campus lawn softly blurred behind, ${KEEP}` },
+    { label: 'Tiệc tốt nghiệp', packs: ['graduation'], text: `The product on a table at a backyard graduation party with balloons and a plain sheet cake, bright afternoon light, ${KEEP}` },
+    { label: 'Hè trên đồng cỏ', packs: ['powwow', 'native'], text: `The product on a picnic blanket in a wide green meadow in summer with wildflowers and rolling hills, bright sunlight, ${KEEP}` },
+    { label: 'Chiều hè bên hồ', packs: ['powwow'], text: `The product on a wooden dock by a calm lake surrounded by pine forest on a summer evening, warm low sunlight, ${KEEP}` },
+    { label: 'Tựu trường', packs: ['back-to-school'], text: `The product beside a backpack, notebooks and colored pencils on a school desk, bright morning light, ${KEEP}` },
+    { label: 'Góc học tập', packs: ['back-to-school'], text: `The product on a tidy study desk with a desk lamp, a globe and stacked books, soft afternoon light, ${KEEP}` },
+    { label: 'Núi đá mesa', packs: ['native-heritage-month', 'native'], text: `The product on a flat rock with red mesas and a wide open sky at golden hour, ${KEEP}` },
+    { label: 'Nhà gỗ thảo nguyên', packs: ['native-heritage-month', 'native'], text: `The product on the porch of a wooden ranch house on the open plains at sunset, warm evening light, ${KEEP}` },
+    { label: 'Vòng nến Mùa Vọng', packs: ['advent', 'faith'], text: `The product beside an advent wreath of evergreen branches with four candles on a wooden table, warm candlelight, ${KEEP}` },
+    { label: 'Bậu cửa Mùa Vọng', packs: ['advent'], text: `The product on a windowsill with evergreen sprigs, pine cones and a single lit candle, a snowy evening outside, ${KEEP}` },
+    { label: 'Nhà thờ trắng', packs: ['faith'], text: `The product in the foreground, a white country church seen from outside under a clear morning sky softly blurred behind, ${KEEP}` },
+    { label: 'Nến và hoa ly', packs: ['faith', 'easter'], text: `The product on a white tablecloth beside white lilies and a lit candle, soft sunrise light through a window, ${KEEP}` },
+    { label: 'Quà tên riêng', packs: ['family'], text: 'The personalised product from the photo on a soft linen surface beside a wrapped gift and dried flowers, warm home light, its name, any dates, colours and print exactly as in the photo.' },
   ],
   try_on: [
     { label: 'Giáng sinh', holiday: true, text: "Set the scene in a cosy living room decorated for Christmas, a lit tree and warm fairy lights softly blurred behind, the model's pose unchanged." },

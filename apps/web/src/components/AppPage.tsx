@@ -14,6 +14,7 @@ import { photoColors } from '@/lib/palette';
 import { basePrompt, promptTooLong } from '@/lib/prompt-limit';
 import { alignInputs, placesOf, type Skipped, skippedNote } from '@/lib/reuse';
 import { confirmRun, sendRun, usd } from '@/lib/run-guard';
+import { byPacks, type PackId, type PackState } from '@/lib/seasons';
 import { GARMENT_PRESETS, portraitGender, POSE_PRESETS, POSES } from '@/lib/try-on-stock';
 import { useFashionModels } from '@/lib/use-fashion-models';
 import { useHydrated } from '@/lib/use-hydrated';
@@ -31,6 +32,7 @@ import { Icon, type IconName } from './Icon';
 import { copyError, copySamples, fashionTiles, FormNotice, Gallery, type Img, PhotoDialog, photoImg, RATIO_LABEL, Slot, uploadError, uploadImages, UPLOAD_ERROR, type UploadKind, useImageChoice, useImageModels, useReuse, WorkTabs } from './image-tools';
 import { FormContext, type Photo, useApplier, useJobs } from './jobs';
 import { type ModelOption, ModelPicker } from './ModelPicker';
+import { PackChips } from './PackChips';
 import { PromptComposer } from './PromptComposer';
 import { PromptPreview } from './PromptSections';
 import { ReferenceVideoSlot } from './ReferenceVideo';
@@ -54,22 +56,29 @@ const REST_NOTE: Record<string, string> = {
 };
 
 /** A batch app's items to pick (the pet portrait's styles, the mockup pack's products, the recolor's colours, the listing set's shots) as a row of checkbox chips, as the views and breeds are;
- * `children` add the help and the price under them. */
-function ItemChecks({ label, items, picked, onChange, single, children }: { label: string; items: { id: string; label: ReactNode }[]; picked: string[]; onChange: (ids: string[]) => void; single?: boolean; children?: ReactNode }) {
+ * `children` add the help and the price under them. `fold` (the listing set's seasonal shots): the items it holds wait behind one "+N more" button, counted by items. */
+export function ItemChecks({ label, items, picked, onChange, single, fold, children }: { label: string; items: { id: string; label: ReactNode }[]; picked: string[]; onChange: (ids: string[]) => void; single?: boolean; fold?: (id: string) => boolean; children?: ReactNode }) {
   const id = useId();
+  const [open, setOpen] = useState(false);
+  const folded = fold && !open ? items.filter((it) => fold(it.id)).length : 0;
   return (
     <div className="field">
       <span id={id} className="field-label">
         {label}
       </span>
       <div className="segmented theme-choice angle-choice" role="group" aria-labelledby={id}>
-        {items.map((it) => (
+        {(folded ? items.filter((it) => !fold!(it.id)) : items).map((it) => (
           <label key={it.id}>
             <input type="checkbox" checked={picked.includes(it.id)} onChange={() => onChange(picked.includes(it.id) ? picked.filter((x) => x !== it.id) : single ? [it.id] : [...picked, it.id])} />
             {it.label}
           </label>
         ))}
       </div>
+      {fold && (folded > 0 || open) && (
+        <button type="button" className="link-button item-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Thu gọn' : `+${folded} cảnh khác`}
+        </button>
+      )}
       {children}
     </div>
   );
@@ -156,7 +165,7 @@ export function AppHeader({ app }: { app: AppConfig }) {
   );
 }
 
-function AppForm({ app, reuse, image }: { app: AppConfig; reuse?: string; image?: Img }) {
+function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string; image?: Img; packs?: PackState }) {
   const { refresh, loading, notify } = useJobs();
   const narrow = useMediaQuery(NARROW);
   const [images, setImages] = useState<Img[][]>(() => app.slots.map((_, n) => (n === 0 && image ? [image] : []))); // `image`: a photo the page opened with (?image=)
@@ -181,6 +190,7 @@ function AppForm({ app, reuse, image }: { app: AppConfig; reuse?: string; image?
   const [hexText, setHexText] = useState(''); // its box for one more colour of the member's own
   const [hexProblem, setHexProblem] = useState('');
   const [shots, setShots] = useState<string[]>([]); // the listing set: one job per shot, none until picked
+  const [pack, setPack] = useState<PackId | null>(packs?.pick ?? null); // the listing set's pack: none lists every seasonal shot, those in season first
   const promptId = useId();
   const reasonId = useId();
   const viewsId = useId();
@@ -826,7 +836,20 @@ function AppForm({ app, reuse, image }: { app: AppConfig; reuse?: string; image?
             {app.shots && (
               <>
                 <ItemChecks label="Cảnh cơ bản" items={LISTING_SHOTS.filter((s) => s.group === 'basic')} picked={shots} onChange={setShots} />
-                <ItemChecks label="Cảnh theo mùa" items={LISTING_SHOTS.filter((s) => s.group === 'seasonal')} picked={shots} onChange={setShots}>
+                {packs && <PackChips chips={packs.chips} more={packs.more} value={pack} onChange={setPack} />}
+                {/* Every seasonal shot, those in season first: with no pack the rest fold behind one button (a picked or refilled shot stays out); a pack filters, keeping the picked ones. */}
+                <ItemChecks
+                  label="Cảnh theo mùa"
+                  items={byPacks(
+                    LISTING_SHOTS.filter((s) => s.group === 'seasonal'),
+                    packs?.active ?? [],
+                    pack,
+                    (s) => shots.includes(s.id),
+                  )}
+                  picked={shots}
+                  onChange={setShots}
+                  fold={packs && !pack ? (shot) => !shots.includes(shot) && !LISTING_SHOTS.find((s) => s.id === shot)!.packs!.some((p) => packs.active.includes(p)) : undefined}
+                >
                   <p className="help">Mỗi cảnh tạo một ảnh riêng và tính tiền riêng, tối đa {MAX_PICTURES} ảnh mỗi lần chạy. Nền trắng là ảnh chính chuẩn Amazon. AI giữ nguyên hình dáng, màu, hình in và chữ của sản phẩm; hãy xem lại từng ảnh trước khi đăng bán.</p>
                   {runCost}
                 </ItemChecks>
@@ -984,10 +1007,11 @@ function Soon({ app, text }: { app: AppConfig; text: string }) {
   );
 }
 
-export function AppPage({ app, reuse, image }: { app: AppConfig; reuse?: string; image?: Img }) {
+/** `packs`: the listing set's season and niche packs (lib/seasons.ts), which order, fold and filter its seasonal shots. */
+export function AppPage({ app, reuse, image, packs }: { app: AppConfig; reuse?: string; image?: Img; packs?: PackState }) {
   if (app.soon) return <Soon app={app} text={app.soon} />;
   if (app.custom) return <CustomAppForm app={app as CustomAppConfig} />;
-  return <AppHistoryArt app={app}>{app.feature === 'motion_control' ? <MotionForm app={app} reuse={reuse} /> : <AppForm app={app} reuse={reuse} image={image} />}</AppHistoryArt>;
+  return <AppHistoryArt app={app}>{app.feature === 'motion_control' ? <MotionForm app={app} reuse={reuse} /> : <AppForm app={app} reuse={reuse} image={image} packs={packs} />}</AppHistoryArt>;
 }
 
 /** An uploaded reference video and its length. */

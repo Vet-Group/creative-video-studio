@@ -64,7 +64,7 @@ afterAll(async () => {
 });
 
 describe('the hook effects picker', () => {
-  test.each([['squish', TURBO, '0.1250'], ['melt', TURBO, '0.1250'], ['drop', TURBO, '0.1250'], ['box-burst', REFERENCE, '0.2500']])('%s lists only its own endpoint, priced for 5 s, and that row is the default', async (effect, id, usd) => {
+  test.each([['squish', TURBO, '0.1250'], ['melt', TURBO, '0.1250'], ['drop', TURBO, '0.1250'], ['box-burst', REFERENCE, '0.2500'], ['heart-pop', TURBO, '0.1250']])('%s lists only its own endpoint, priced for 5 s, and that row is the default', async (effect, id, usd) => {
     const r = await picker(effect);
     expect(r.models.map((m) => [m.id, m.estimateUsd])).toEqual([[id, usd]]);
     // The endpoint filter runs before the default is chosen: with both rows enabled, the other effect's row never becomes the default.
@@ -78,7 +78,7 @@ describe('the hook effects picker', () => {
 });
 
 describe('POST /api/jobs for a hook effect', () => {
-  test.each([['squish', '0.1250'], ['melt', '0.1250'], ['drop', '0.1250'], ['box-burst', '0.2500']])('queues the page\'s exact body for %s with the effect, its fixed prompt, the end frame and the reserve', async (effect, usd) => {
+  test.each([['squish', '0.1250'], ['melt', '0.1250'], ['drop', '0.1250'], ['box-burst', '0.2500'], ['heart-pop', '0.1250']])('queues the page\'s exact body for %s with the effect, its fixed prompt, the end frame and the reserve', async (effect, usd) => {
     const body = hook(effect);
     const res = await run(body);
     expect(res.status).toBe(201);

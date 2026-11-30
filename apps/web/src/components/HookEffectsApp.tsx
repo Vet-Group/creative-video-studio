@@ -1,13 +1,13 @@
 'use client';
-// The hook effects app: one product photo and one of the effects (lib/apps.ts HOOK_EFFECTS; the Christmas ones only from 15 November to 31 December). The page sends the effect's fixed English prompt for a 5 s vertical clip
+// The hook effects app: one product photo and one of the effects (lib/apps.ts HOOK_EFFECTS, every one always listed, the seasonal ones first while in season). The page sends the effect's fixed English prompt for a 5 s vertical clip
 // whose end frame is the photo itself, on the one model the effect was probed on; the worker pads the photo to 9:16 and never crops it. Laid out like the other app
 // pages (the form card beside History and About).
 import { useEffect, useId, useState } from 'react';
 import { api, errorText } from '@/lib/api';
-import { type AppConfig, HOOK_EFFECTS, HOOK_RATIO, HOOK_SECONDS, type HookEffect, hookEffectPrompt, hookReason } from '@/lib/apps';
+import { type AppConfig, HOOK_EFFECTS, HOOK_RATIO, HOOK_SECONDS, type HookEffect, hookEffect, hookEffectPrompt, hookReason } from '@/lib/apps';
 import { cardSample } from '@/lib/examples';
-import { inSeason } from '@/lib/prompt-starters';
 import { confirmRun, sendRun, usd } from '@/lib/run-guard';
+import { byPacks, type PackId, type PackState } from '@/lib/seasons';
 import { NARROW, useMediaQuery } from '@/lib/use-media-query';
 import { useSamples } from '@/lib/use-samples';
 import { FreeLeft } from './AllowanceBar';
@@ -16,6 +16,7 @@ import { CardMedia } from './CardMedia';
 import s from './HookEffectsApp.module.css';
 import { copyError, FormNotice, type Img, Slot, uploadError, uploadImages, useReuse, WorkTabs } from './image-tools';
 import { FormContext, useJobs } from './jobs';
+import { PackChips } from './PackChips';
 import { Tray } from './Shell';
 
 type HookTab = Exclude<Tab, 'examples'>;
@@ -57,12 +58,16 @@ export function EffectPicker({ effects, value, onChange }: { effects: HookEffect
   );
 }
 
-export function HookEffectsApp({ app, reuse }: { app: AppConfig; reuse?: string }) {
+/** `packs`: the season packs as of today (lib/seasons.ts), which order the effects; a chip per pack that has an effect filters them. */
+export function HookEffectsApp({ app, reuse, packs }: { app: AppConfig; reuse?: string; packs?: PackState }) {
   const { refresh } = useJobs();
   const narrow = useMediaQuery(NARROW);
   const [photo, setPhoto] = useState<Img[]>([]);
-  const [effects] = useState(() => inSeason(HOOK_EFFECTS)); // read once, so the picker does not change under the member at midnight
-  const [effect, setEffect] = useState(effects[0]!.id);
+  const active = packs?.active ?? [];
+  const [effect, setEffect] = useState(() => byPacks(HOOK_EFFECTS, active, null)[0]!.id);
+  const [pack, setPack] = useState<PackId | null>(null);
+  const effects = byPacks(HOOK_EFFECTS, active, pack, (e) => e.id === effect); // the chosen effect stays in view under another pack
+  const effectPacks = packs ? [...packs.chips, ...packs.more].filter((id) => HOOK_EFFECTS.some((e) => e.packs?.includes(id))) : [];
   const [tab, setTab] = useState<HookTab | null>(null); // null: the default for the width (the form below 1024 px, else About)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -90,7 +95,7 @@ export function HookEffectsApp({ app, reuse }: { app: AppConfig; reuse?: string 
     (j) => {
       if (j.images?.[0]) setPhoto([j.images[0]]);
       const wanted = 'effect' in j && typeof j.effect === 'string' ? j.effect : null;
-      if (effects.some((e) => e.id === wanted)) setEffect(wanted!); // a Christmas effect out of season is not on the page
+      if (hookEffect(wanted ?? '')) setEffect(wanted!); // every effect is on the page now, in season or not
     },
     (e) => setError(copyError(e, 'Không tìm thấy lượt tạo để dùng lại.')),
   );
@@ -151,6 +156,7 @@ export function HookEffectsApp({ app, reuse }: { app: AppConfig; reuse?: string 
             <p className="help">Ảnh rõ nét, sản phẩm ở giữa, nền trơn. Ảnh không đúng khung dọc sẽ được thêm viền cùng màu nền, sản phẩm không bị cắt.</p>
             <p className="help">Chữ nhỏ trên sản phẩm có thể bị nhoè hoặc méo trong lúc hiệu ứng chạy.</p>
             <p className="help">Clip có sẵn âm thanh do mô hình tự tạo, có thể có tiếng nói; tắt tiếng khi ghép nếu không cần.</p>
+            {effectPacks.length > 0 && <PackChips chips={effectPacks} value={pack} onChange={setPack} />}
             <EffectPicker effects={effects} value={effect} onChange={setEffect} />
           </div>
 

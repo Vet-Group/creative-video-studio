@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { listingShotPrompt, recolorPrompt } from '../src/lib/apps';
+import { LISTING_SHOTS, listingShotPrompt, recolorPrompt } from '../src/lib/apps';
 import { modelButton, png, signIn } from './support.test';
 
 // Product recolor and the listing set: one product photo in, one job per colour or shot picked, each with the prompt its item makes,
@@ -152,7 +152,9 @@ test('listing set: picks a basic and a seasonal shot for a product photo, sees t
   const seasonal = page.getByRole('group', { name: 'Cảnh theo mùa' });
 
   await expect(basic.getByRole('checkbox')).toHaveCount(10);
-  await expect(seasonal.getByRole('checkbox')).toHaveCount(5);
+  // The seasonal shots out of season wait behind one button; unfolded, every one is there.
+  await page.getByRole('button', { name: /^\+\d+ cảnh khác$/ }).click();
+  await expect(seasonal.getByRole('checkbox')).toHaveCount(LISTING_SHOTS.filter((s) => s.group === 'seasonal').length);
   for (const box of [...(await basic.getByRole('checkbox').all()), ...(await seasonal.getByRole('checkbox').all())]) await expect(box).not.toBeChecked();
   await page.getByLabel('Ảnh sản phẩm', { exact: true }).setInputFiles({ name: 'mug.png', mimeType: 'image/png', buffer: png() });
   await expect(slot(page).getByRole('img', { name: 'mug.png' })).toBeVisible();

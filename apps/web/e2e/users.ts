@@ -264,6 +264,9 @@ export const USERS = {
   noteb: { email: 'noteb@e2e.test', name: 'E2E Notes B', role: 'member' },
   // hook-effects.e2e: the hook effects app, its History, Reuse and Library chip.
   hooka: { email: 'hooka@e2e.test', name: 'E2E Hook A', role: 'member' },
+  // season-packs.e2e: the pack chips on the image page, Create's templates, the listing set and the hook effects, and Reuse of an out-of-season shot and effect.
+  packsa: { email: 'packsa@e2e.test', name: 'E2E Packs A', role: 'member' },
+  packsb: { email: 'packsb@e2e.test', name: 'E2E Packs B', role: 'member' },
   // video-edit.e2e: the video edit app, its History, Reuse and Library chip.
   edita: { email: 'edita@e2e.test', name: 'E2E Edit A', role: 'member' },
   editb: { email: 'editb@e2e.test', name: 'E2E Edit B', role: 'member' }, // the product swap

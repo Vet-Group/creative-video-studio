@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { APP_ABOUT } from './about-apps';
 import { GARMENT_PRESETS, POSE_PRESETS, POSES } from './try-on-stock';
 import { APPS, appBySlug, appInputs, appReason, type AppDraft, BATCH_FEATURES, breedSwapPrompt, cleanName, colorLabel, csvNames, DEFAULT_VIEWS, DOG_BREEDS, filterApps, EDIT_BACKGROUNDS, HOOK_EFFECTS, hookEffect, hookEffectPrompt, hookReason, isBatchId, isHexColor, isNewApp, itemLabel, itemPrompt, JOB_APPS, jobImages, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, MAX_MODELS, MAX_PICTURES, MAX_POSES, MOCKUP_PRODUCTS, mockupPrompt, motionReason, nameColumn, nameOk, nameSwapPrompt, OWN_POSE, parseHexColor, parseNames, PET_STYLES, petPortraitPrompt, POSE_BACKGROUNDS, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt, REF_POSE, relatedApps, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, videoEditPrompt, videoEditReason, VIEW_LABELS, visibleApps } from './apps';
-import { inSeason } from './prompt-starters';
+import { byPacks, PACKS, packState } from './seasons';
 
 const img = (id: string) => ({ id });
 const draft = (images: string[][], prompt = '', maxImages = 2): AppDraft => ({ images: images.map((l) => l.map(img)), prompt, models: [{ maxImages }], failed: false });
@@ -609,15 +609,26 @@ describe('Đổi màu sản phẩm', () => {
 describe('Bộ ảnh listing', () => {
   const app = appBySlug('listing-set')!;
   const d = (images: string[], shots: number): AppDraft => ({ images: [images.map(img)], prompt: '', models: [{ maxImages: 2 }], failed: false, shots });
-  it('takes one product photo among the photo apps, and offers fifteen shots: ten basic and five seasonal', () => {
+  it('takes one product photo among the photo apps, and offers ten basic shots and a seasonal one for every pack', () => {
     expect(app).toMatchObject({ feature: 'listing_set', category: 'photo', shots: true, added: '2026-11-24' });
     expect(app.slots.map((s) => [s.label, s.inputLabel, !!s.optional])).toEqual([['Sản phẩm', 'Ảnh sản phẩm', false]]);
     expect(LISTING_SHOTS.filter((s) => s.group === 'basic').map((s) => s.label)).toEqual([
       'Nền trắng', 'Lifestyle trong nhà', 'Cận cảnh chi tiết', 'Flat lay', 'Cầm trên tay', 'Gói quà', 'Ngoài trời', 'Trên người mẫu / đang dùng', 'Nền màu studio tối giản', 'Mở hộp',
     ]);
-    expect(LISTING_SHOTS.filter((s) => s.group === 'seasonal').map((s) => s.label)).toEqual(['Giáng sinh', 'Halloween / mùa thu', 'Valentine', 'Mùa hè / bãi biển', 'Ngày của Mẹ / Ngày của Cha']);
-    expect(new Set(LISTING_SHOTS.map((s) => s.id)).size).toBe(15);
-    expect(LISTING_SHOTS.length).toBeLessThanOrEqual(MAX_PICTURES); // every shot fits one Run
+    const seasonal = LISTING_SHOTS.filter((s) => s.group === 'seasonal');
+    // The five first shots keep their ids, which old jobs hold, and gain the packs they suit.
+    expect(seasonal.slice(0, 5).map((s) => [s.id, s.label, s.packs])).toEqual([
+      ['christmas', 'Giáng sinh', ['christmas']],
+      ['autumn', 'Halloween / mùa thu', ['halloween', 'thanksgiving']],
+      ['valentine', 'Valentine', ['valentines']],
+      ['summer', 'Mùa hè / bãi biển', ['july-4th', 'memorial-day']],
+      ['parents-day', 'Ngày của Mẹ / Ngày của Cha', ['mothers-day', 'fathers-day']],
+    ]);
+    for (const p of PACKS) expect(seasonal.some((s) => s.packs?.includes(p.id))).toBe(true);
+    for (const s of seasonal) expect(s.packs?.length).toBeGreaterThan(0);
+    expect(new Set(LISTING_SHOTS.map((s) => s.id)).size).toBe(LISTING_SHOTS.length);
+    expect(new Set(LISTING_SHOTS.map((s) => s.label)).size).toBe(LISTING_SHOTS.length);
+    expect(LISTING_SHOTS.filter((s) => s.group === 'basic').length + 5).toBeLessThanOrEqual(MAX_PICTURES); // the basic shots and the old seasonal ones fit one Run
   });
 
   it('asks for the photo, then a shot, and holds a Run to fifteen pictures', () => {
@@ -744,17 +755,23 @@ describe('the hook effects app', () => {
     expect(JOB_APPS.map((a) => a.slug)).toContain('hook-effects');
   });
 
-  it('has the probed effects, each with its endpoint and exactly the prompt the probe sent, and the two Christmas ones only in season', () => {
-    expect(HOOK_EFFECTS.map((e) => [e.id, e.label, e.endpoint, e.holiday ?? false])).toEqual([
-      ['squish', 'Phồng rồi bóp', 'minimax/h3-max-turbo/image-to-video', false],
-      ['melt', 'Tan chảy thành sản phẩm', 'minimax/h3-max-turbo/image-to-video', false],
-      ['drop', 'Rơi vào khung', 'minimax/h3-max-turbo/image-to-video', false],
-      ['box-burst', 'Hộp bung mở', 'minimax/h3-max/reference-to-video', false],
-      ['snow-globe', 'Quả cầu tuyết', 'minimax/h3-max-turbo/image-to-video', true],
-      ['gift-unwrap', 'Hộp quà Giáng sinh', 'minimax/h3-max/reference-to-video', true],
+  it('has the probed effects, each with its endpoint and exactly the prompt the probe sent, and the seasonal ones first while in season', () => {
+    expect(HOOK_EFFECTS.map((e) => [e.id, e.label, e.endpoint, e.packs ?? []])).toEqual([
+      ['squish', 'Phồng rồi bóp', 'minimax/h3-max-turbo/image-to-video', []],
+      ['melt', 'Tan chảy thành sản phẩm', 'minimax/h3-max-turbo/image-to-video', []],
+      ['drop', 'Rơi vào khung', 'minimax/h3-max-turbo/image-to-video', []],
+      ['box-burst', 'Hộp bung mở', 'minimax/h3-max/reference-to-video', []],
+      ['snow-globe', 'Quả cầu tuyết', 'minimax/h3-max-turbo/image-to-video', ['christmas']],
+      ['gift-unwrap', 'Hộp quà Giáng sinh', 'minimax/h3-max/reference-to-video', ['christmas']],
+      ['heart-pop', 'Trái tim bay', 'minimax/h3-max-turbo/image-to-video', ['valentines']],
+      ['spooky-fog', 'Sương mù Halloween', 'minimax/h3-max-turbo/image-to-video', ['halloween']],
+      ['fireworks', 'Pháo hoa 4/7', 'minimax/h3-max-turbo/image-to-video', ['july-4th']],
+      ['autumn-leaves', 'Lá thu bay', 'minimax/h3-max-turbo/image-to-video', ['thanksgiving']],
     ]);
-    expect(inSeason(HOOK_EFFECTS, new Date('2026-12-24T12:00:00+07:00')).map((e) => e.id)).toEqual(['snow-globe', 'gift-unwrap', 'squish', 'melt', 'drop', 'box-burst']);
-    expect(inSeason(HOOK_EFFECTS, new Date('2027-01-01T00:00:00+07:00')).map((e) => e.id)).toEqual(['squish', 'melt', 'drop', 'box-burst']);
+    const order = (at: string) => byPacks(HOOK_EFFECTS, packState(new Date(at)).active, null).map((e) => e.id);
+    expect(order('2026-12-24T12:00:00+07:00')).toEqual(['snow-globe', 'gift-unwrap', 'squish', 'melt', 'drop', 'box-burst', 'heart-pop', 'spooky-fog', 'fireworks', 'autumn-leaves']);
+    expect(order('2027-02-01T00:00:00+07:00')).toEqual(['heart-pop', 'squish', 'melt', 'drop', 'box-burst', 'snow-globe', 'gift-unwrap', 'spooky-fog', 'fireworks', 'autumn-leaves']);
+    for (const e of HOOK_EFFECTS.filter((x) => x.packs)) expect(e.prompt.endsWith(END) || e.endpoint === 'minimax/h3-max/reference-to-video').toBe(true);
     expect(hookEffectPrompt('snow-globe')).toBe(`In the first second a clear glass snow globe dome forms over the product with soft snowflakes swirling inside it, then at one and a half seconds the glass dissolves into a burst of falling snowflakes and tiny gold sparkles that drift away. ${END}`);
     expect(hookEffectPrompt('gift-unwrap')).toBe('A red Christmas gift box tied with a shiny gold satin ribbon sits alone on a clean white surface, a few snowflakes drifting down. At one second the ribbon slips loose and the lid pops off in a shower of gold sparkles, the box walls falling open, revealing the product from Image 1 standing in the center. From two seconds on, the product holds still, sharp and undistorted, exactly as in Image 1: same shape, proportions, colors, print and text, with a steady camera. No added text or watermarks.');
     expect(hookEffectPrompt('squish')).toBe(`In the first second the product puffs up like a soft balloon, then an invisible press squishes it flat, and by two seconds it springs back to its exact original shape with a small wobble. ${END}`);
