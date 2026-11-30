@@ -318,6 +318,19 @@ describe('bookLlm', () => {
     expect(await total(unbilled)).toEqual({ usd: '0.0003', is_final: true }); // the provider run is released, the LLM call stays billed
   });
 
+  test("books a job's product check once on the job after it settled, leaving the settled rows as they were and counted in job_costs", async () => {
+    const id = await reservedJob('1.0000', { status: 'running', storeId: 'store-a', createdAt: '2026-10-31T18:30:00Z' });
+    expect(await settle(pool, id, { status: 'succeeded', costUsd: '1.5000', outputAssetId: await asset(), posterAssetId: null })).toBe(true);
+    const settled = (await pool.query(`select kind, usd::text, is_final from cost_entries where job_id = $1 order by id`, [id])).rows;
+    expect(await bookLlm(pool, { qc: id }, { costUsd: 0.0021, provider: 'fal', model: 'google/gemini-2.5-flash' })).toBe(true);
+    expect(await bookLlm(pool, { qc: id }, { costUsd: 0.0021, provider: 'fal', model: 'google/gemini-2.5-flash' })).toBe(false); // a repeat books nothing
+    expect(await llmRows(`llm:qc:${id}`)).toEqual([
+      { usd: '0.0021', month: '2026-11', day: '2026-11-01', user_id: 'u1', team_id: 'team-b', store_id: 'store-a', job_id: id, provider: 'fal', model: 'google/gemini-2.5-flash', is_final: false },
+    ]);
+    expect((await pool.query(`select kind, usd::text, is_final from cost_entries where job_id = $1 and kind <> 'llm' order by id`, [id])).rows).toEqual(settled);
+    expect(await total(id)).toEqual({ usd: '1.5021', is_final: true });
+  });
+
   test("books a suggestion or translation run without a job, on the member and the member's team, final", async () => {
     await pool.query(`insert into users (id, email, name, team_id) values ('u-llm', 'u-llm@example.test', 'u-llm', 'team-b')`);
     await pool.query(`insert into suggestion_runs (id, user_id, input, created_at, workspace_id) values ('run-llm', 'u-llm', '{}', '2026-10-30T03:00:00Z', 'ws_vet')`);

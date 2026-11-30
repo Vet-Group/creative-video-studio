@@ -16,7 +16,8 @@ import { type ImageModelConfig, imagePricesFor, type ModelConfig, MOTION_IMAGE_M
 import { videoInputs } from '@cvs/core/providers/fal';
 import { ImageReadError, ProviderHttpError } from '@cvs/core/providers/http';
 import type { ImageProvider, ImageProviderJob, ImageSubmitRequest, ProviderJob, ProviderStatus, SubmitRequest, VideoProvider } from '@cvs/core/providers';
-import { ANALYZE_QUEUE, ANALYZE_QUEUE_OPTIONS, type AnalyzeJobData, COMPRESS_QUEUE, COMPRESS_QUEUE_OPTIONS, type CompressJobData, PURGE_CRON, PURGE_QUEUE, REFRAME_QUEUE, REFRAME_QUEUE_OPTIONS, type ReframeJobData, REMAKE_QUEUE, REMAKE_QUEUE_OPTIONS, type RemakeJobData, SUGGEST_QUEUE, SUGGEST_QUEUE_OPTIONS, type SuggestJobData, TURNTABLE_QUEUE, TURNTABLE_QUEUE_OPTIONS, type TurntableJobData, turntableKey, VIDEO_QUEUE, VIDEO_QUEUE_OPTIONS, type VideoJobData, videoSendOptions } from '@cvs/core/queue';
+import type { QcChecker } from '@cvs/core/qc';
+import { ANALYZE_QUEUE, ANALYZE_QUEUE_OPTIONS, type AnalyzeJobData, COMPRESS_QUEUE, COMPRESS_QUEUE_OPTIONS, type CompressJobData, PURGE_CRON, PURGE_QUEUE, QC_QUEUE, QC_QUEUE_OPTIONS, type QcJobData, REFRAME_QUEUE, REFRAME_QUEUE_OPTIONS, type ReframeJobData, REMAKE_QUEUE, REMAKE_QUEUE_OPTIONS, type RemakeJobData, SUGGEST_QUEUE, SUGGEST_QUEUE_OPTIONS, type SuggestJobData, TURNTABLE_QUEUE, TURNTABLE_QUEUE_OPTIONS, type TurntableJobData, turntableKey, VIDEO_QUEUE, VIDEO_QUEUE_OPTIONS, type VideoJobData, videoSendOptions } from '@cvs/core/queue';
 import type { Suggester } from '@cvs/core/suggest';
 import { insertAssets } from '@cvs/db/assets';
 import { createDb, type createPool } from '@cvs/db/client';
@@ -24,6 +25,7 @@ import { type Job, PgBoss } from 'pg-boss';
 import { burnEndText, closestRatio, ensureH264, extractPoster, probeSeconds, probeSize, probeVideoSeconds, sniffImage } from './media';
 import { compressVideoAsset } from './compress';
 import { purgeAgentConfirms, purgeDeletedClips } from './purge';
+import { fakeChecker, qcFeatures, qcTarget, runQc } from './qc';
 import { reframeVideoAsset } from './reframe';
 import { faceMatch } from './face';
 import { dropPreview, storePreview } from './preview';
@@ -92,6 +94,8 @@ export interface WorkerDeps {
   enhance?: Enhancer;
   /** Writes Marketing Studio suggestions; without it (no fal key) every run fails at once. */
   suggest?: Suggester;
+  /** Checks the product in the image results of the features CVS_QC_FEATURES lists (qc.ts); without it (no fal key) no job is checked. */
+  qc?: QcChecker;
   options?: Partial<WorkerOptions>;
 }
 
@@ -410,8 +414,9 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     outputUrl: string,
     costUsd: number,
     tokens?: number,
+    late = false, // a result delivered after the job was given up on (pollUnresolved)
   ): Promise<void> {
-    if (job.kind === 'image') return deliverImage(job, outputUrl, costUsd);
+    if (job.kind === 'image') return deliverImage(job, outputUrl, costUsd, late);
     const dir = await mkdtemp(join(tmpdir(), 'cvs-deliver-'));
     const outputId = randomUUID();
     const posterId = randomUUID();
@@ -482,8 +487,11 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     }
   }
 
-  /** An image is stored as it came (its type read from its bytes); its poster is a small JPEG preview for tiles, and a failed preview only leaves it without one. */
-  async function deliverImage(job: { id: string; user_id: string; workspace_id: string; provider: string; feature?: string }, outputUrl: string, costUsd: number): Promise<void> {
+  /**
+   * An image is stored as it came (its type read from its bytes); its poster is a small JPEG preview for tiles, and a failed preview only leaves it without one.
+   * A late delivery is not product checked.
+   */
+  async function deliverImage(job: { id: string; user_id: string; workspace_id: string; provider: string; feature?: string }, outputUrl: string, costUsd: number, late: boolean): Promise<void> {
     const dir = await mkdtemp(join(tmpdir(), 'cvs-deliver-'));
     const outputId = randomUUID();
     const key = `assets/${outputId}`;
@@ -502,8 +510,11 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       await insertAssets(db, [{ id: outputId, ownerId: job.user_id, workspaceId: job.workspace_id, kind: 'output', s3Key: key, filename: `image-${job.id.slice(0, 8)}.${type.ext}`, mime: type.mime, bytes: bytes.length, width, height }]);
       previewId = await storePreview(db, job.user_id, job.workspace_id, job.id, bytes).catch((err) => (log(`preview ${job.id}`, err), null));
       if (job.feature === 'pose_generator') await scoreFace(job.id, bytes);
+      // A late delivery is not checked, and drops a pending check an earlier attempt left (a worker that died between marking and settling).
+      const check = late ? (await clearQc(job.id), false) : await markQc(job.id);
       if (await settle(pool, job.id, { status: 'succeeded', costUsd, outputAssetId: outputId, posterAssetId: previewId })) {
         await queueTurntable(job.id).catch((err) => log(`turntable ${job.id}`, err)); // the picture is delivered either way
+        if (check) await boss.send(QC_QUEUE, { jobId: job.id }, { singletonKey: job.id }).catch((err) => log(`qc ${job.id}`, err));
         return;
       }
       throw new Error('the job was settled by someone else');
@@ -511,6 +522,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       await pool.query('delete from assets where id = $1', [outputId]).catch((err) => log('cleanup', err));
       await deleteObject(key).catch((err) => log('cleanup', err));
       if (previewId) await dropPreview(pool, previewId).catch((err) => log('cleanup', err));
+      await clearQc(job.id);
       throw e;
     } finally {
       await rm(dir, { recursive: true, force: true });
@@ -534,6 +546,30 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** The options of the product check: the features CVS_QC_FEATURES lists now, and whether mock jobs may be checked (only by the e2e stand-in). */
+  const qcOptions = () => ({ features: qcFeatures(), mock: deps.qc === fakeChecker });
+
+  /**
+   * Marks a job the product check covers pending before it settles, so the page never reads it succeeded without its check; true when the check is to be sent
+   * after settle. Best effort: an error is logged and the job is delivered unchecked.
+   */
+  async function markQc(jobId: string): Promise<boolean> {
+    if (!deps.qc) return false;
+    try {
+      if (!(await qcTarget(pool, jobId, qcOptions()))) return false;
+      await pool.query(`update jobs set qc = jsonb_build_object('status', 'pending', 'pendingAt', now()) where id = $1 and status = 'running' and qc is null`, [jobId]);
+      return true;
+    } catch (e) {
+      log(`qc ${jobId}`, e);
+      return false;
+    }
+  }
+
+  /** Drops the pending check of a job that did not settle succeeded (it lost the settle, or its delivery failed), so no pending outlives it; best effort. */
+  async function clearQc(jobId: string): Promise<void> {
+    await pool.query(`update jobs set qc = null where id = $1 and status <> 'succeeded' and qc->>'status' = 'pending'`, [jobId]).catch((err) => log(`qc ${jobId}`, err));
   }
 
   /** A multi-angle job that just completed its Run's 7 horizontal views has the Run's turntable stitched (free); the stored key as singletonKey makes it once. */
@@ -653,7 +689,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
             const revived = await pool.query(`update jobs set status = 'running', error = null, started_at = coalesce(started_at, now()) where id = $1 and status = $2`, [row.id, row.status]);
             if (!revived.rowCount) continue;
             try {
-              await deliver(row, status.outputUrl, status.costUsd, status.tokens);
+              await deliver(row, status.outputUrl, status.costUsd, status.tokens, true);
             } catch (e) {
               // As it was, for the next pass to try again.
               await pool.query(`update jobs set status = $2, error = $3, started_at = $4 where id = $1 and status = 'running'`, [row.id, row.status, row.error, row.started_at]);
@@ -743,6 +779,11 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       log(`turntable ${job!.data.batch}`, e);
       throw e;
     });
+  });
+  // The product check: four calls at a time; a failure is logged and written as the job's qc error, never retried.
+  await boss.createQueue(QC_QUEUE, QC_QUEUE_OPTIONS);
+  await boss.work<QcJobData>(QC_QUEUE, { localConcurrency: 4, pollingIntervalSeconds: o.pollingIntervalSeconds }, async (jobs) => {
+    await Promise.all(jobs.map((job) => runQc(pool, deps.qc, job.data.jobId, qcOptions()).catch((e) => log(`qc ${job.data.jobId}`, e))));
   });
   // Reference-video analysis runs only where the rea-video binary is installed and the flag is set; off by default.
   if (reaAnalyzeEnabled()) {

@@ -638,6 +638,8 @@ export const jobs = pgTable(
     providerTokens: integer('provider_tokens'),
     /** A pose generator result's face likeness to its model photo, set by the worker once the image is stored: { score } (cosine, 2 decimals) or { noFace: 'model' | 'result' }; null for every other job and when scoring failed. */
     faceMatch: jsonb('face_match').$type<{ score: number } | { noFace: 'model' | 'result' }>(),
+    /** The worker's product check of an image result (JobQc in packages/core/src/qc.ts): pending until the check answers, then ok, flagged or error; null when the job was not checked. */
+    qc: jsonb('qc').$type<{ status: 'pending' | 'ok' | 'flagged' | 'error'; pendingAt: string } & Record<string, unknown>>(),
     isMock: boolean('is_mock').notNull().default(false),
     outputAssetId: text('output_asset_id').references(() => assets.id, { onDelete: 'restrict' }),
     posterAssetId: text('poster_asset_id').references(() => assets.id, { onDelete: 'restrict' }),

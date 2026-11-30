@@ -92,6 +92,17 @@ export interface TurntableJobData {
 /** Where a Run's turntable is kept (also the job's singletonKey): the web streams it, the worker writes it and the purge removes it with the Run's horizontal view jobs. */
 export const turntableKey = (batch: string, inputAssetId: string) => `turntables/${batch}-${inputAssetId}.mp4`;
 
+/**
+ * The product check of an image result (apps/worker/src/qc.ts): one vision LLM call after the job settled, never retried, since a retry would bill the call again. The
+ * `exclusive` policy and the job id as singletonKey keep one queued or active check per job; the expiry covers the call's 45 s deadline and the image reads.
+ */
+export const QC_QUEUE = 'qc';
+export const QC_QUEUE_OPTIONS = { policy: 'exclusive', retryLimit: 0, expireInSeconds: 90 } as const;
+
+export interface QcJobData {
+  jobId: string;
+}
+
 export interface RemakeJobData {
   remakeId: string;
 }
