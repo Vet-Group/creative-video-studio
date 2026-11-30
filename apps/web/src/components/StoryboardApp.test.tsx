@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { appBySlug } from '@/lib/apps';
-import { type Board, BoardView, clipLabel, pollPlan, renderReason, StoryboardApp } from './StoryboardApp';
+import { ApiError } from '@/lib/api';
+import { type Board, BoardList, BoardView, boardError, clipLabel, fresher, pollPlan, renderReason, StoryboardApp } from './StoryboardApp';
 
 const samples = vi.hoisted(() => ({ have: new Set<string>() }));
 vi.mock('@/lib/use-samples', async (orig) => ({ ...(await orig<typeof import('@/lib/use-samples')>()), useSamples: () => samples.have }));
@@ -12,7 +13,7 @@ beforeEach(() => {
 type Scene = Board['scenes'][number];
 const job = (status: string, o: object = {}) =>
   ({ id: `j-${status}`, status, error: null, failureReason: null, resolution: '1K', unbilled: false, outputAssetId: status === 'succeeded' ? 'out' : null, gone: false, qc: null, ...o }) as NonNullable<Scene['imageJob']>;
-const scene = (i: number, o: object = {}): Scene => ({ key: `k${i}`, vi: `Scene ${i}`, image: `still ${i}`, motion: `push ${i}`, stale: false, redosLeft: 3, imageJob: job('succeeded'), clipJob: null, ...o });
+const scene = (i: number, o: object = {}): Scene => ({ key: `k${i}`, vi: `Scene ${i}`, image: `still ${i}`, motion: `push ${i}`, stale: false, submitting: false, redosLeft: 3, imageJob: job('succeeded'), clipJob: null, ...o });
 const board = (o: Partial<Board> = {}): Board =>
   ({
     id: 'b1', idea: 'a cosy hoodie', aspect: '9:16', status: 'draft', display: 'draft', writingScene: null, rendered: false, rev: 1, error: null,
@@ -109,4 +110,40 @@ test('the app opens on the write form: the product slot, the idea box and the th
   expect(html).toContain('Ý tưởng video');
   expect(html.match(/type="radio"/g)).toHaveLength(3);
   expect(html).toContain('Viết kịch bản');
+});
+
+describe('review fixes', () => {
+  test('a 4xx answer shows the route’s Vietnamese reason, the copy limit in Vietnamese, and an English one the fallback', () => {
+    expect(boardError(new ApiError(409, 'Clip cảnh 2 đang được gửi đi. Hãy đợi một chút.'), 'fallback')).toBe('Clip cảnh 2 đang được gửi đi. Hãy đợi một chút.');
+    expect(boardError(new ApiError(429, 'at most 200 new files an hour; try again later'), 'fallback')).toBe('Bạn đã tạo quá nhiều tệp trong một giờ. Hãy thử lại sau.');
+    expect(boardError(new ApiError(400, 'a Run takes at most 4 images'), 'fallback')).toBe('fallback');
+    expect(boardError(new ApiError(500, 'Lỗi máy chủ'), 'fallback')).toBe('fallback');
+  });
+
+  test('a polled board older than the one shown is ignored; a newer one or another board replaces it', () => {
+    const shown = board({ rev: 5 });
+    expect(fresher(shown, board({ rev: 4 }))).toBe(shown);
+    const newer = board({ rev: 6 });
+    expect(fresher(shown, newer)).toBe(newer);
+    const other = board({ id: 'b2', rev: 1 });
+    expect(fresher(shown, other)).toBe(other);
+    expect(fresher(null, other)).toBe(other);
+  });
+
+  test('the model picker shows when the board’s model is not among the offered ones, even with one; not for the one offered model', () => {
+    expect(view(board())).not.toContain('aria-haspopup="dialog"');
+    expect(view(board({ modelId: 'gone' }))).toContain('aria-haspopup="dialog"');
+  });
+
+  test('a scene still being submitted offers no retry', () => {
+    const html = view(board({ status: 'failed', display: 'failed', rendered: true, scenes: [scene(1, { clipJob: null, submitting: true }), scene(2, { clipJob: job('failed') }), scene(3, { clipJob: job('succeeded') })] }));
+    expect(html.match(/Thử lại cảnh/g)).toHaveLength(1);
+  });
+
+  test('History pages with Xem thêm while the list has a next page', () => {
+    const item = { id: 'b1', idea: 'a hoodie', status: 'draft' as const, scenes: 3, outputAssetId: null, createdAt: '2026-12-01T03:00:00Z' };
+    const list = (next: string | null) => renderToStaticMarkup(<BoardList openId={null} onOpen={() => {}} onRemove={async () => false} initial={{ boards: [item], next }} />);
+    expect(list('b1')).toContain('>Xem thêm</button>');
+    expect(list(null)).not.toContain('Xem thêm');
+  });
 });

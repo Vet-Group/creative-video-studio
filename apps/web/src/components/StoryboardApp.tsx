@@ -5,7 +5,7 @@
 import { STORYBOARD_IDEA_MAX, STORYBOARD_MAX_SCENES, STORYBOARD_MIN_SCENES, STORYBOARD_PROMPT_MAX, STORYBOARD_VI_MAX } from '@cvs/core/storyboard';
 import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { api, errorText, type JobStatus, sendJson, thumbUrl, type TrayJob } from '@/lib/api';
+import { ApiError, api, errorText, type JobStatus, sendJson, thumbUrl, type TrayJob } from '@/lib/api';
 import type { AppConfig } from '@/lib/apps';
 import type { QcView } from '@/lib/qc';
 import { confirmRun, usd } from '@/lib/run-guard';
@@ -45,6 +45,8 @@ interface Scene {
   image: string;
   motion: string;
   stale: boolean;
+  /** A render or a retry is still sending this scene's clip (or a request its still): its retry waits. */
+  submitting: boolean;
   redosLeft: number;
   imageJob: SceneJob | null;
   clipJob: SceneJob | null;
@@ -106,6 +108,18 @@ export function renderReason(b: Board): string | null {
   if (b.scenes.length > left) return `Không đủ lượt clip hôm nay: cần ${b.scenes.length}, còn ${Math.max(0, left)}.`;
   return null;
 }
+
+/** A refusal's text: the storyboard routes answer in Vietnamese, so a 4xx in Vietnamese is shown as it is (with the jobs route's copy limit put in Vietnamese); else errorText. */
+export function boardError(e: unknown, fallback: string): string {
+  if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+    if (e.message.includes('new files an hour')) return 'Bạn đã tạo quá nhiều tệp trong một giờ. Hãy thử lại sau.';
+    if (/[\u00C0-\u1EF9]/.test(e.message)) return e.message;
+  }
+  return errorText(e, fallback);
+}
+
+/** The board a poll read, unless the one shown is newer (an action answered while the read was on its way). */
+export const fresher = (cur: Board | null, b: Board): Board => (cur && cur.id === b.id && b.rev < cur.rev ? cur : b);
 
 const STATUS_TEXT: Record<Board['display'], string> = {
   writing: 'Đang viết',
@@ -178,7 +192,7 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
       api<Board>(`/api/storyboards/${encodeURIComponent(board.id)}`).then(
         (b) => {
           if (!live) return;
-          setBoard(b);
+          setBoard((cur) => fresher(cur, b));
           timer = setTimeout(tick, plan.ms);
         },
         () => live && (timer = setTimeout(tick, plan.ms)), // a dropped read tries again
@@ -208,7 +222,7 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
     try {
       show(await api<Board>(`/api/storyboards/${encodeURIComponent(b.id)}${path}`, sendJson(method, { rev: b.rev, ...body })));
     } catch (e) {
-      setError(errorText(e, 'Không thực hiện được, hãy thử lại.'));
+      setError(boardError(e, 'Không thực hiện được, hãy thử lại.'));
       setReloads((n) => n + 1);
     } finally {
       setBusy(false);
@@ -244,7 +258,7 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
       setBoardId(id);
       if (narrow) setTab('create');
     } catch (e) {
-      setError(errorText(e, 'Chưa viết được kịch bản, hãy thử lại.'));
+      setError(boardError(e, 'Chưa viết được kịch bản, hãy thử lại.'));
     } finally {
       setBusy(false);
     }
@@ -476,7 +490,7 @@ export function BoardView({
                       Xoá cảnh
                     </button>
                   )}
-                  {(b.display === 'partial' || b.status === 'failed') && (!x.clipJob || failed(x.clipJob)) && (
+                  {(b.display === 'partial' || b.status === 'failed') && !x.submitting && (!x.clipJob || failed(x.clipJob)) && (
                     <button type="button" disabled={busy} onClick={() => onAct(`/scenes/${encodeURIComponent(x.key)}/clip`)}>
                       Thử lại cảnh{b.clipUsd && ` – ${usd(b.clipUsd)}`}
                     </button>
@@ -501,7 +515,7 @@ export function BoardView({
             )}
           </div>
           {b.imagesLeft === 0 && <p className="help">Đã hết lượt tạo ảnh cho kịch bản này.</p>}
-          {b.models.length > 1 && <ModelPicker models={b.models.map((m) => ({ id: m.id, label: m.label, isMock: m.isMock, supported: true, estimateUsd: m.estimateUsd, resolution: m.resolution, durationsSec: [m.durationSec], audio: m.audio }))} value={b.modelId} onChange={(id) => onAct('', { modelId: id }, 'PATCH')} />}
+          {(b.models.length > 1 || (b.models.length > 0 && !b.models.some((m) => m.id === b.modelId))) && <ModelPicker models={b.models.map((m) => ({ id: m.id, label: m.label, isMock: m.isMock, supported: true, estimateUsd: m.estimateUsd, resolution: m.resolution, durationsSec: [m.durationSec], audio: m.audio }))} value={b.modelId} onChange={(id) => onAct('', { modelId: id }, 'PATCH')} />}
           <div className={s.render}>
             {b.totalUsd && clip && (
               <p className={s.cost}>
@@ -564,23 +578,40 @@ export function BoardView({
   );
 }
 
-/** The History tab: the member's boards, newest first, each opened again on the form. */
-function BoardList({ openId, onOpen, onRemove }: { openId: string | null; onOpen: (id: string) => void; onRemove: (item: BoardItem) => Promise<boolean> }) {
-  const [items, setItems] = useState<BoardItem[] | null>(null);
+type BoardPage = { boards: BoardItem[]; next: string | null };
+
+/** The History tab: the member's boards, newest first, a page at a time (Xem thêm reads the next), each opened again on the form. `initial`: a first page already read. */
+export function BoardList({ openId, onOpen, onRemove, initial = null }: { openId: string | null; onOpen: (id: string) => void; onRemove: (item: BoardItem) => Promise<boolean>; initial?: BoardPage | null }) {
+  const [items, setItems] = useState<BoardItem[] | null>(initial?.boards ?? null);
+  const [next, setNext] = useState<string | null>(initial?.next ?? null);
+  const [more, setMore] = useState(false);
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState('');
   const [tries, setTries] = useState(0);
   useEffect(() => {
     let live = true;
     setFailed(false);
-    api<{ boards: BoardItem[] }>('/api/storyboards').then(
-      (r) => live && setItems(r.boards),
+    api<BoardPage>('/api/storyboards').then(
+      (r) => live && (setItems(r.boards), setNext(r.next)),
       () => live && setFailed(true),
     );
     return () => {
       live = false;
     };
   }, [tries, openId]);
+  async function loadMore(before: string) {
+    setMore(true);
+    setError('');
+    try {
+      const r = await api<BoardPage>(`/api/storyboards?before=${encodeURIComponent(before)}`);
+      setItems((list) => [...(list ?? []), ...r.boards.filter((b) => !list?.some((x) => x.id === b.id))]);
+      setNext(r.next);
+    } catch (e) {
+      setError(boardError(e, 'Không tải thêm được. Hãy thử lại.'));
+    } finally {
+      setMore(false);
+    }
+  }
   if (failed && !items) return <LoadError text="Không tải được các kịch bản của bạn." onRetry={() => setTries((t) => t + 1)} />;
   if (!items) return <ListSkeleton text="Đang tải…" />;
   if (items.length === 0) return <p className="muted">Chưa có kịch bản nào. Viết kịch bản đầu tiên ở khung bên cạnh.</p>;
@@ -611,7 +642,7 @@ function BoardList({ openId, onOpen, onRemove }: { openId: string | null; onOpen
                 onClick={() =>
                   void onRemove(it).then(
                     (gone) => gone && setItems((list) => list?.filter((x) => x.id !== it.id) ?? null),
-                    (e) => setError(errorText(e, 'Không xoá được kịch bản này. Hãy thử lại.')),
+                    (e) => setError(boardError(e, 'Không xoá được kịch bản này. Hãy thử lại.')),
                   )
                 }
               >
@@ -621,6 +652,11 @@ function BoardList({ openId, onOpen, onRemove }: { openId: string | null; onOpen
           </li>
         ))}
       </ul>
+      {next && (
+        <button type="button" disabled={more} onClick={() => void loadMore(next)}>
+          {more ? 'Đang tải…' : 'Xem thêm'}
+        </button>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
