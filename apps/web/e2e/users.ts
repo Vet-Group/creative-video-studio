@@ -299,6 +299,9 @@ export const USERS = {
   // home-redirect.e2e: a member of a team that lands on Explore.
   homea: { email: 'homea@e2e.test', name: 'E2E Home A', role: 'member' },
   photochk: { email: 'photochk@e2e.test', name: 'E2E Photo Check', role: 'member' }, // the pre-flight photo check
+  // product-check.e2e: a listing set result the product check flags, its creator's redo, and another member who sees the flag only.
+  qcflaga: { email: 'qcflaga@e2e.test', name: 'E2E Product Check A', role: 'member' },
+  qcflagb: { email: 'qcflagb@e2e.test', name: 'E2E Product Check B', role: 'member' },
 } as const;
 
 export type UserKey = keyof typeof USERS;

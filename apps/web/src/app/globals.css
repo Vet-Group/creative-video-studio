@@ -587,6 +587,12 @@ dialog.modal.jobs-drawer[open] { animation: jobs-drawer-in .28s cubic-bezier(.2,
 .job-card .job-when[data-status='failed'] strong, .job-card .job-when[data-status='failed_unknown'] strong, .job-card .job-when[data-status='timed_out'] strong { color: var(--danger-text); }
 .job-when strong { font-weight: 500; }
 .job-card .error, .job-card .muted { margin: 0; font-size: 12px; }
+/* The product check's flag (QcFlag) on a History card and a Library item, with the creator's redo button under the reasons. */
+.qc-flag { display: grid; gap: 6px; font-size: 12px; }
+.qc-flag :is(p, ul) { margin: 0; }
+.qc-flag ul { padding-left: 18px; }
+.qc-flag .job-reuse { height: 44px; } /* the card's one paid action on a flagged result: a full tap at every width */
+.image-viewer-qc { width: max-content; max-width: calc(100% - 32px); text-align: center; }
 .job-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border); }
 .job-actions .icon-button, .reframe .icon-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); }
 .job-reuse { display: flex; align-items: center; justify-content: center; gap: 6px; height: 36px; border-radius: 8px; background: var(--fill); color: var(--ink-strong); font-size: 12px; font-weight: 500; text-decoration: none; }

@@ -271,7 +271,8 @@ export const TOOLS: Tool[] = [
   {
     name: 'job_get',
     title: 'Get a job',
-    description: 'A job: status, error, its model, the output asset and its download path (GET with the same Authorization header), and the app url.',
+    description:
+      'A job: status, error, its model, the output asset and its download path (GET with the same Authorization header), the app url, and qc: the product check of an image result ({ status: pending|ok|flagged|error, reasons }, null when not checked; a flagged one can be run again with rerunOf).',
     input: obj({ id: str('The job id.') }, ['id']),
     annotations: READ,
     run: async (a) =>
@@ -285,6 +286,7 @@ export const TOOLS: Tool[] = [
         downloadPath: download(b.outputAssetId),
         posterAssetId: b.posterAssetId,
         url: jobUrl(b),
+        qc: b.qc ?? null,
       })),
   },
   {

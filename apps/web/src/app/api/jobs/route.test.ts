@@ -1144,6 +1144,21 @@ describe('POST /api/jobs for an image feature', () => {
       expect(await faces()).toEqual([[own, { noFace: 'result' }], [front, { score: 0.72 }]]);
     });
 
+    test("History's list carries a succeeded job's product check: its Fail labels, pending until 10 minutes old, and null for a job not succeeded", async () => {
+      const m = await newMember();
+      const jobId = async (res: Response) => ((await res.json()) as { id: string }).id;
+      const a = await jobId(await runImage(m));
+      const b = await jobId(await runImage(m));
+      const checks = async () => ((await (await listJobs(new Request('http://localhost/api/jobs?mine', { headers: { cookie: m.cookie } }))).json()) as { jobs: { id: string; qc: unknown }[] }).jobs.map((j) => [j.id, j.qc]);
+      await pool.query(`update jobs set qc = $2 where id = $1`, [a, { status: 'pending', pendingAt: new Date().toISOString() }]);
+      expect(await checks()).toEqual([[b, null], [a, null]]); // still queued: nothing to show
+      await pool.query(`update jobs set status = 'succeeded' where id = any($1)`, [[a, b]]);
+      await pool.query(`update jobs set qc = $2 where id = $1`, [b, { status: 'pending', pendingAt: new Date(Date.now() - 11 * 60_000).toISOString() }]);
+      expect(await checks()).toEqual([[b, { status: 'error', reasons: [] }], [a, { status: 'pending', reasons: [] }]]);
+      await pool.query(`update jobs set qc = $2 where id = $1`, [a, { status: 'flagged', pendingAt: new Date().toISOString(), reasons: ['print_changed'], issues: [{ type: 'print', note: 'secret note' }] }]);
+      expect((await checks())[1]).toEqual([a, { status: 'flagged', reasons: ['In, chữ hoặc logo bị méo hoặc thay đổi'] }]);
+    });
+
     test('the multi-angle app keeps the batch id of its Run too, and an app that is not a batch app takes none', async () => {
       expect((await app('multi_angle', 1, { params: { resolution: '1K', view: 'back', batch: BATCH } })).job?.params).toEqual({ resolution: '1K', view: 'back', batch: BATCH });
       expect((await app('face_swap', 2, { params: { resolution: '1K', batch: BATCH } })).error).toMatch(/^params may hold only resolution, quality, thinking and brief, as text/);
