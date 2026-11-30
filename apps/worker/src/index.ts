@@ -1,6 +1,7 @@
 // The worker process: `pnpm --filter @cvs/worker start`. The mock provider always runs; fal and BytePlus run when FAL_KEY and BYTEPLUS_ARK_API_KEY are set (M.6).
 import { larkApp, larkRecipients, larkSender } from '@cvs/core/lark';
 import { readFalBalances } from '@cvs/core/providers/balances';
+import { createFalChecker } from '@cvs/core/qc';
 import { serviceAccountToken } from '@cvs/core/providers/vertex';
 import { readVertexBilling } from '@cvs/core/providers/vertex-billing';
 import { createPool, databaseUrl } from '@cvs/db/client';
@@ -8,6 +9,7 @@ import { DEDUPE_TICK_MS, dedupeTick } from './asset-dedupe';
 import { FAL_ALERT_TICK_MS, falAlertTick } from './fal-alert';
 import { falActive } from './fal-next';
 import { createMockImageProvider, createMockProvider } from './mock-provider';
+import { fakeChecker } from './qc';
 import { realProviders } from './real-providers';
 import { fakeSuggester } from './suggest';
 import { ensureBucket } from './storage';
@@ -35,6 +37,8 @@ const worker = await startWorker({
   enhance: real.enhance,
   // The e2e server sets CVS_FAKE_SUGGEST and removes FAL_KEY and OPENAI_API_KEY, so its suggestions never reach fal or OpenAI.
   suggest: real.suggest ?? (process.env.CVS_FAKE_SUGGEST === '1' ? fakeSuggester : undefined),
+  // The product check calls fal; the e2e server's stand-in (CVS_FAKE_QC) runs only without a fal key. Neither checks a job unless CVS_QC_FEATURES lists its feature.
+  qc: process.env.FAL_KEY ? createFalChecker({ apiKey: process.env.FAL_KEY }) : process.env.CVS_FAKE_QC === '1' ? fakeChecker : undefined,
 });
 console.log(`worker ${worker.id} is running`);
 

@@ -13,7 +13,8 @@ import { dailyClips } from '@cvs/core/limits';
 import { ImageReadError, ProviderHttpError } from '@cvs/core/providers/http';
 import { createVertexImageProvider } from '@cvs/core/providers/vertex';
 import type { ImageProvider, ImageSubmitRequest, ProviderStatus, SubmitRequest, VideoProvider } from '@cvs/core/providers';
-import { VIDEO_QUEUE, VIDEO_QUEUE_OPTIONS, videoSendOptions } from '@cvs/core/queue';
+import { QC_TIMEOUT_MS, type QcChecker } from '@cvs/core/qc';
+import { QC_QUEUE_OPTIONS, TURNTABLE_QUEUE, turntableKey, VIDEO_QUEUE, VIDEO_QUEUE_OPTIONS, videoSendOptions } from '@cvs/core/queue';
 import { createDb, createPool } from '@cvs/db/client';
 import { createTestDatabase } from '@cvs/db/testing';
 import ffprobe from 'ffprobe-static';
@@ -1374,6 +1375,128 @@ describe('image jobs', () => {
     await waitFor('the job to succeed', async () => (await status(id)) === 'succeeded');
     expect(requests[0]!.imageUrls).toEqual(inputs.map((a) => `asset://${a}`));
     expect(requests[0]!.ratio, `input ${kept}`).toBe('3:4');
+  });
+
+  describe('the product check', () => {
+    beforeAll(() => pool.query(`insert into workspaces (id, name) values ('ws_qc_partner', 'QC Partner Co') on conflict do nothing`));
+    afterEach(() => vi.unstubAllEnvs());
+
+    /** A queued job of this feature whose first input is a product photo in the bucket, with its estimate booked. */
+    async function productJob(feature: string, o: { isMock?: boolean; workspace?: string; params?: Record<string, string>; input?: string } = {}): Promise<string> {
+      const workspace = o.workspace ?? 'ws_vet';
+      let input = o.input;
+      if (!input) {
+        input = randomUUID();
+        await putObject(`assets/${input}`, await sharp({ create: { width: 64, height: 64, channels: 3, background: '#c00' } }).png().toBuffer(), 'image/png');
+        await pool.query(`insert into assets (id, owner_id, kind, s3_key, filename, mime, bytes, workspace_id) values ($1, 'u1', 'input', $2, 'p.png', 'image/png', 1, $3)`, [input, `assets/${input}`, workspace]);
+      }
+      const id = randomUUID();
+      await pool.query(
+        `insert into jobs (id, user_id, team_id, feature, model, provider, prompt, aspect, duration_s, params, input_asset_ids, is_mock, workspace_id)
+         values ($1, 'u1', 'team-unassigned', $2, 'mock-image', 'mock', 'p', '3:4', 0, $3, $4, $5, $6)`,
+        [id, feature, JSON.stringify({ resolution: '1K', ...o.params }), [input], o.isMock ?? false, workspace],
+      );
+      await withTransaction(pool, (tx) => reserve(tx, id, '0.1500'));
+      return id;
+    }
+
+    /** A checker that counts its calls and answers what `answer` gives. */
+    function checking(answer: () => Promise<Awaited<ReturnType<QcChecker>>>) {
+      const c: { calls: number; check: QcChecker } = { calls: 0, check: async () => (c.calls++, answer()) };
+      return c;
+    }
+
+    async function startChecked(qc: QcChecker, image: ImageProvider = createMockImageProvider({ runMs: 300, dir: mockDir }), options: Partial<WorkerOptions> = {}): Promise<RunningWorker> {
+      const w = await startWorker({ pool, connectionString: testDb.url, providers: { mock: counting(300) }, imageProviders: { mock: image }, qc, options: { ...FAST, ...options } });
+      workers.push(w);
+      return w;
+    }
+
+    const llmRows = async (id: string) => (await pool.query(`select usd::text from cost_entries where ref = $1`, [`llm:qc:${id}`])).rows;
+
+    test('an enabled job settles succeeded with its output and a pending check, then the verdict lands with one llm:qc row', async () => {
+      vi.stubEnv('CVS_QC_FEATURES', 'listing_set');
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const c = checking(async () => (await gate, { status: 'flagged', reasons: ['print_changed'], issues: [{ type: 'print', note: 'text changed' }], costUsd: 0.0021, provider: 'fal', model: 'm' }));
+      const id = await productJob('listing_set');
+      await startChecked(c.check);
+      await send(id, 'u1');
+      await waitFor('the job to succeed', async () => (await status(id)) === 'succeeded');
+      const settled = await job(id);
+      expect(settled.output_asset_id).not.toBeNull();
+      expect(settled.qc).toMatchObject({ status: 'pending', pendingAt: expect.any(String) });
+      release();
+      await waitFor('the verdict', async () => (await job(id)).qc.status === 'flagged');
+      expect((await job(id)).qc).toMatchObject({ status: 'flagged', reasons: ['print_changed'], costUsd: 0.0021, pendingAt: settled.qc.pendingAt });
+      expect(await llmRows(id)).toEqual([{ usd: '0.0021' }]);
+      expect(c.calls).toBe(1);
+      expect(await total(id)).toEqual({ usd: '0.1521', is_final: true });
+    });
+
+    test('a checker that throws leaves the job succeeded with its rows and finished_at, and writes error', async () => {
+      vi.stubEnv('CVS_QC_FEATURES', 'listing_set');
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const id = await productJob('listing_set');
+      await startChecked(checking(async () => (await gate, Promise.reject(new Error('fal down')))).check);
+      await send(id, 'u1');
+      await waitFor('the job to succeed', async () => (await status(id)) === 'succeeded');
+      const [before, rows] = [await job(id), await costs(id)];
+      release();
+      await waitFor('the error', async () => (await job(id)).qc.status === 'error');
+      const after = await job(id);
+      expect([after.status, after.finished_at, after.output_asset_id]).toEqual(['succeeded', before.finished_at, before.output_asset_id]);
+      expect(await costs(id)).toEqual(rows);
+    });
+
+    test('no check is sent for a feature not listed, a mock job with the real checker, a partner workspace or a late delivery', async () => {
+      vi.stubEnv('CVS_QC_FEATURES', 'listing_set');
+      const c = checking(async () => ({ status: 'ok', issues: [], costUsd: 0.002, provider: 'fal', model: 'm' }));
+      const out = join(mockDir, `${randomUUID()}.png`);
+      await mkdir(mockDir, { recursive: true });
+      await writeFile(out, await sharp({ create: { width: 64, height: 64, channels: 3, background: '#00c' } }).png().toBuffer());
+      const inner = createMockImageProvider({ runMs: 300, dir: mockDir });
+      // The late job's provider answers succeeded at once; the others run as the mock does.
+      const image: ImageProvider = { ...inner, status: async (j) => (j.providerJobId === 'mock:late' ? { state: 'succeeded', outputUrl: pathToFileURL(out).href, costUsd: 0.15, costSource: 'estimate' } : inner.status(j)) };
+      const unlisted = await productJob('product_recolor', { params: { color: '#111111' } });
+      const mock = await productJob('listing_set', { isMock: true });
+      const partner = await productJob('listing_set', { workspace: 'ws_qc_partner' });
+      const late = await productJob('listing_set');
+      await pool.query(
+        `update jobs set status = 'timed_out', error = 'timed out', provider_job_id = 'mock:late', started_at = now() - interval '1 hour', finished_at = now(), claimed_by = 'gone' where id = $1`,
+        [late],
+      );
+      await startChecked(c.check, image);
+      for (const id of [unlisted, mock, partner]) await send(id, 'u1');
+      for (const id of [unlisted, mock, partner, late]) await waitFor(`job ${id} to succeed`, async () => (await status(id)) === 'succeeded');
+      await new Promise((r) => setTimeout(r, 1_000));
+      expect((await pool.query(`select qc from jobs where id = any($1)`, [[unlisted, mock, partner, late]])).rows).toEqual([{ qc: null }, { qc: null }, { qc: null }, { qc: null }]);
+      expect(c.calls).toBe(0);
+    });
+
+    test('a multi-angle view that completes its Run is checked and still queues the turntable', async () => {
+      vi.stubEnv('CVS_QC_FEATURES', 'multi_angle');
+      const c = checking(async () => ({ status: 'ok', issues: [], costUsd: 0.002, provider: 'fal', model: 'm' }));
+      const batch = randomUUID();
+      const first = await productJob('multi_angle', { params: { batch, view: 'right' } });
+      const input = (await job(first)).input_asset_ids[0];
+      await pool.query(`update jobs set status = 'succeeded', output_asset_id = $2 where id = $1`, [first, input]);
+      for (const view of ['three-quarter-right', 'back-three-quarter-right', 'back', 'back-three-quarter-left', 'left']) {
+        const v = await productJob('multi_angle', { params: { batch, view }, input });
+        await pool.query(`update jobs set status = 'succeeded', output_asset_id = $2 where id = $1`, [v, input]);
+      }
+      const last = await productJob('multi_angle', { params: { batch, view: 'three-quarter-left' }, input });
+      await startChecked(c.check);
+      await send(last, 'u1');
+      await waitFor('the check', async () => (await job(last)).qc?.status === 'ok');
+      expect(await boss.findJobs(TURNTABLE_QUEUE, { key: turntableKey(batch, input) })).toHaveLength(1);
+    });
+
+    test('the qc queue never retries a check and keeps one per job', () => {
+      expect(QC_QUEUE_OPTIONS).toEqual({ policy: 'exclusive', retryLimit: 0, expireInSeconds: 90 });
+      expect(QC_QUEUE_OPTIONS.expireInSeconds * 1000).toBeGreaterThan(QC_TIMEOUT_MS);
+    });
   });
 
   describe('the face score', () => {

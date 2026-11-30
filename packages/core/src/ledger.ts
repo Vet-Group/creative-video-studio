@@ -224,20 +224,20 @@ export async function bookShared(
 }
 
 /**
- * The cost of one LLM call, with the provider and model that answered it, once per source: a job's Enhance (on the job, its user, team, store and Run day; not final, as it never closes the
+ * The cost of one LLM call, with the provider and model that answered it, once per source: a job's Enhance or product check (on the job, its user, team, store and Run day; not final, as it never closes the
  * job), a suggestion or translation run (no job; the run's user, that user's team now and the run's ICT day; final), a reference-video analysis (no job; the analysis' user, team, store and
  * ICT day; final; a later call on it, such as the scene prompts backfill, names itself with `step`), or one paid call of a Smart Remake (`step` names it, e.g. '3:edit'; like an analysis, on the remake's own row, booked as the call returns so a stopped worker
  * leaves at most one call unbooked). False when the cost is null or rounds to 0 USD, or the source was booked before.
  */
 export async function bookLlm(
   db: Queryable,
-  source: { enhance: string } | { suggestion: string } | { analysis: string; step?: string } | { remake: string; step: string },
+  source: { enhance: string } | { qc: string } | { suggestion: string } | { analysis: string; step?: string } | { remake: string; step: string },
   call: { costUsd: number | null; provider: string; model: string },
 ): Promise<boolean> {
   const usd = call.costUsd === null ? 0 : units(call.costUsd);
   if (usd === 0) return false;
-  const [from, id, ref] = 'enhance' in source
-    ? [`select created_at, workspace_id, user_id, team_id, store_id, id as job_id, false as is_final, api_token_id from jobs where id = $4`, source.enhance, `llm:enhance:${source.enhance}`]
+  const [from, id, ref] = 'enhance' in source || 'qc' in source
+    ? [`select created_at, workspace_id, user_id, team_id, store_id, id as job_id, false as is_final, api_token_id from jobs where id = $4`, 'enhance' in source ? source.enhance : source.qc, 'enhance' in source ? `llm:enhance:${source.enhance}` : `llm:qc:${source.qc}`]
     : 'suggestion' in source
       ? [`select r.created_at, r.workspace_id, r.user_id, u.team_id, null::text as store_id, null::text as job_id, true as is_final, r.api_token_id
             from suggestion_runs r join users u on u.id = r.user_id where r.id = $4`, source.suggestion, `llm:suggestion:${source.suggestion}`]

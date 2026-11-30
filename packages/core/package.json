@@ -27,6 +27,7 @@
     "./lark": "./src/lark.ts",
     "./ledger": "./src/ledger.ts",
     "./limits": "./src/limits.ts",
+    "./qc": "./src/qc.ts",
     "./queue": "./src/queue.ts",
     "./turntable": "./src/turntable.ts",
     "./suggest": "./src/suggest.ts"

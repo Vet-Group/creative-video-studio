@@ -1373,3 +1373,15 @@ describe('migration 0130 seamless pattern', () => {
     await expect(pool.query(`update jobs set feature = 'seamless' where id = $1`, [id])).rejects.toThrow(/jobs_feature_check/);
   });
 });
+
+describe('migration 0132 job qc', () => {
+  test('adds a nullable jobs.qc with no default: a job starts unchecked and takes a pending, then a final verdict', async () => {
+    const { rows } = await pool.query(`select is_nullable, column_default, data_type from information_schema.columns where table_name = 'jobs' and column_name = 'qc'`);
+    expect(rows).toEqual([{ is_nullable: 'YES', column_default: null, data_type: 'jsonb' }]);
+    const id = await insertJob(userId);
+    expect((await pool.query(`select qc from jobs where id = $1`, [id])).rows[0].qc).toBeNull();
+    const value = { status: 'flagged', pendingAt: '2026-11-30T08:00:00.000Z', reasons: ['print_changed'] };
+    await pool.query(`update jobs set qc = $2 where id = $1`, [id, JSON.stringify(value)]);
+    expect((await pool.query(`select qc from jobs where id = $1`, [id])).rows[0].qc).toEqual(value);
+  });
+});
