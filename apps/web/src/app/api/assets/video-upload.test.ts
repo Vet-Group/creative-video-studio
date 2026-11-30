@@ -91,7 +91,8 @@ test('presign refuses a non-video type and an over-size file', async () => {
 
 test('presign tells the browser to fall back when R2 is not configured', async () => {
   const prev = process.env.R2_ENDPOINT;
-  delete process.env.R2_ENDPOINT;
+  // Empty, not deleted: a missing variable makes storage.ts load the repo's .env, which on a dev PC sets it again.
+  process.env.R2_ENDPOINT = '';
   try {
     const b = await (await presign({ contentType: 'video/mp4', size: 1000 })).json();
     expect(b).toEqual({ fallback: true });
