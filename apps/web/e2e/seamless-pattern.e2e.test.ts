@@ -22,7 +22,8 @@ test('seamless pattern: Run waits for a motif photo or a description, and a Run 
   await page.getByRole('list', { name: 'Danh sách ứng dụng' }).getByRole('link').filter({ hasText: 'Ảnh lặp liền mạch' }).click();
   await expect(page).toHaveURL(/\/apps\/seamless-pattern$/);
 
-  // Nothing yet: the one optional slot and the description box, and Run waits for one of them.
+  // Nothing yet: an Examples tab an Admin may put results on, the one optional slot and the description box, and Run waits for one of them.
+  await expect(page.getByRole('tab')).toHaveText(['Lịch sử', 'Ví dụ', 'Giới thiệu']);
   await expect(motifSlot(page)).toBeVisible();
   await expect(reason(page)).toHaveText(waiting);
   await expect(runButton(page)).toBeDisabled();
