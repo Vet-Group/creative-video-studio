@@ -14,6 +14,11 @@
 .input::placeholder { color: var(--text-muted); }
 .input:disabled { cursor: not-allowed; }
 
+/* The season and niche packs over the image starters: the shared filter pills, inside the box. */
+.packs > :global(.kinds) { margin: 0; padding: 8px 10px 0; }
+.packs > :global(.kinds) { gap: 6px; }
+.packs > :global(.kinds) button, .packs :global(.pack-select) { padding: 0 10px; font-size: 12px; } /* the starters' size: the chips and the select take at most two rows in the 322 px bar at 390 */
+.packs :global(.pack-select) { width: 7rem; }
 /* Starter chips: dashed until hovered, so they read as suggestions, not as chosen tags. */
 /* Folded to the first row (PromptComposer sets its height), the rest behind the "+N" chip; the clip margin keeps the phones' 44 px taps. */
 .starters { display: flex; align-items: flex-start; gap: 6px; padding: 0 10px 10px; contain: inline-size; } /* no say in the bar's widths: the chips fold to whatever room is left */

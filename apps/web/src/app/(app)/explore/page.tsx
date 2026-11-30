@@ -27,6 +27,7 @@ import { usesLine, weeklyUses } from '@/lib/popular';
 import { smartRemakeAppEnabled } from '@/lib/remake';
 import { pageOf } from '@/lib/reuse';
 import { listSamples } from '@/lib/samples';
+import { upcomingSeason } from '@/lib/seasons';
 import { startJobs, toolGuide } from '@/lib/tool-guide';
 
 // The tools the app has, in the live sidebar order; uploaded samples override these fallback posters.
@@ -75,6 +76,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
   const query = await searchParams;
   const allModels = query.models === 'all';
   const popular = query.sort === 'popular';
+  const season = upcomingSeason(new Date());
   // The (app) layout does not rerun on a client navigation, so a page that reads data itself checks the forced password change again.
   const user = await currentUser();
   if (user?.mustChangePassword) redirect('/account/password');
@@ -185,6 +187,20 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
         </div>
         <p className="muted explore-sub">Chọn việc cần làm, thêm ảnh sản phẩm của bạn rồi bấm tạo.</p>
         <ul aria-label="Bắt đầu theo việc">
+          {/* The nearest season, as of today in Vietnam: its pack's starters on Tạo ảnh. */}
+          <li key="season">
+            <Link href={`/image-generation?pack=${season.id}`} className="start-job">
+              <span className="start-job-art">
+                <Icon name="calendar" size={20} />
+              </span>
+              <span className="start-job-text">
+                <strong>
+                  {season.label}: {season.on.slice(8)}/{season.on.slice(5, 7)}
+                </strong>
+                <span className="muted">{season.days === 0 ? 'Hôm nay' : `Còn ${season.days} ngày`}, gợi ý ảnh theo mùa</span>
+              </span>
+            </Link>
+          </li>
           {startJobs(smartRemakeAppEnabled()).map((j) => {
             const art = cardSample(have, j.art).poster;
             return (

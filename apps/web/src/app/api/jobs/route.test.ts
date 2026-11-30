@@ -1103,8 +1103,8 @@ describe('POST /api/jobs for an image feature', () => {
       expect(await jobCount()).toBe(before);
       const ok = await post(gift, 1);
       expect([ok.status, ok.job]).toEqual([201, { feature: 'listing_set', model: 'app-listing', prompt: gift.prompt, aspect: 'auto', params: { resolution: '1K', shot: 'gift', batch: BATCH }, workspace_id: 'ws_vet' }]);
-      // Every shot fits one Run of 15: the 14 others pass, a 16th job of the same Run is refused and nothing is made.
-      for (const { id } of LISTING_SHOTS.filter((x) => x.id !== 'gift')) expect([id, (await post({ prompt: listingShotPrompt(id), params: { resolution: '1K', shot: id, batch: BATCH } }, 1)).status]).toEqual([id, 201]);
+      // A Run takes 15 pictures: 14 others pass (a season pack's shot among them), a 16th job of the same Run is refused and nothing is made.
+      for (const { id } of [...LISTING_SHOTS.filter((x) => x.id !== 'gift').slice(0, 13), LISTING_SHOTS.find((x) => x.id === 'faith')!]) expect([id, (await post({ prompt: listingShotPrompt(id), params: { resolution: '1K', shot: id, batch: BATCH } }, 1)).status]).toEqual([id, 201]);
       const count = await jobCount();
       expect((await post(gift, 1)).error).toBe('a listing set Run (params.batch) takes at most 15 pictures');
       expect(await jobCount()).toBe(count);

@@ -8,6 +8,7 @@ import { type BrandKit, withBrand } from '@/lib/brand';
 import { NARROW_COOKIE } from '@/lib/narrow';
 import { promptTooLong } from '@/lib/prompt-limit';
 import { confirmRun, sendRun, usd } from '@/lib/run-guard';
+import type { PackState } from '@/lib/seasons';
 import { NARROW, useMediaQuery } from '@/lib/use-media-query';
 import { useRecall } from '@/lib/use-recall';
 import { useDraftState } from '@/lib/use-draft';
@@ -33,7 +34,7 @@ const TAB_LABEL: Record<Tab, string> = { create: 'Tạo', history: 'Lịch sử'
 const NO_PROMPT = 'Nhập mô tả cảnh bạn muốn tạo.';
 
 /** `initialNarrow`: the layout the server renders first (lib/narrow.ts), so a phone does not paint the wide one and flip when the page loads. */
-export function ImageGeneration({ reuse, model, initialNarrow, freeLine }: { reuse?: string; model?: string; initialNarrow?: boolean; freeLine?: boolean }) {
+export function ImageGeneration({ reuse, model, initialNarrow, freeLine, packs }: { reuse?: string; model?: string; initialNarrow?: boolean; freeLine?: boolean; packs?: PackState }) {
   const { refresh, notify, loading } = useJobs();
   const narrow = useMediaQuery(NARROW, initialNarrow);
   useEffect(() => {
@@ -267,6 +268,7 @@ ${style.prompt}` : prompt.trim();
             id={promptId}
             label="Mô tả"
             feature="image"
+            packs={packs}
             value={prompt}
             onChange={setPrompt}
             maxLength={chosen?.maxPromptChars}

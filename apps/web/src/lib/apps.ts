@@ -5,6 +5,7 @@ import { MOTION_IMAGE_MAX_SEC } from '@cvs/core/models';
 import { TURNTABLE_VIEWS } from '@cvs/core/turntable';
 import type { CustomAppSettings } from './custom-apps';
 import { cardSample } from './examples';
+import type { PackId } from './seasons';
 import { poseOf, POSES } from './try-on-stock';
 
 export type AppCategory = 'fashion' | 'photo' | 'video' | 'utility';
@@ -791,8 +792,9 @@ export function recolorPrompt(hex: string): string {
   );
 }
 
-/** The shots of the listing set, in the page's two groups: the id a job keeps as `params.shot`, the page's label and the English scene its prompt takes. */
-export const LISTING_SHOTS: { id: string; label: string; group: 'basic' | 'seasonal'; scene: string }[] = [
+/** The shots of the listing set, in the page's two groups: the id a job keeps as `params.shot`, the page's label and the English scene its prompt takes;
+ * a seasonal shot's packs (lib/seasons.ts) order and filter the group. Ids are kept forever: History labels old jobs by them. */
+export const LISTING_SHOTS: { id: string; label: string; group: 'basic' | 'seasonal'; scene: string; packs?: PackId[] }[] = [
   { id: 'white', label: 'Nền trắng', group: 'basic', scene: 'an Amazon main image, with the product alone, centered, on a pure white (#FFFFFF) background, filling about 85% of the frame, with no props, no text and no other objects' },
   { id: 'lifestyle', label: 'Lifestyle trong nhà', group: 'basic', scene: 'a lifestyle shot in a bright, tasteful home interior where the product is naturally used, placed naturally on a surface in soft daylight, the background softly out of focus' },
   { id: 'detail', label: 'Cận cảnh chi tiết', group: 'basic', scene: "a close-up detail shot of the product's print, material and finish, filling the frame, showing the texture and print quality up close" },
@@ -803,11 +805,35 @@ export const LISTING_SHOTS: { id: string; label: string; group: 'basic' | 'seaso
   { id: 'in-use', label: 'Trên người mẫu / đang dùng', group: 'basic', scene: 'the product worn or used naturally by a person in a realistic everyday moment, clearly visible and in focus' },
   { id: 'studio-color', label: 'Nền màu studio tối giản', group: 'basic', scene: 'a minimal studio shot on a seamless backdrop of one soft, muted solid color that suits the product, with soft even light, a soft shadow and no props' },
   { id: 'unboxing', label: 'Mở hộp', group: 'basic', scene: 'an unboxing moment: the product being lifted out of an open shipping box with tissue paper, on a table, seen from slightly above' },
-  { id: 'christmas', label: 'Giáng sinh', group: 'seasonal', scene: 'a cozy Christmas setting with a decorated tree, warm string lights and a few wrapped presents around the product, nothing covering it' },
-  { id: 'autumn', label: 'Halloween / mùa thu', group: 'seasonal', scene: 'a cozy autumn and Halloween setting with pumpkins, fallen leaves and warm light around the product' },
-  { id: 'valentine', label: 'Valentine', group: 'seasonal', scene: "a romantic Valentine's Day setting in soft pink and red tones, with a few roses and small hearts around the product" },
-  { id: 'summer', label: 'Mùa hè / bãi biển', group: 'seasonal', scene: 'a bright summer setting on a sunny beach, with sand and blue water softly out of focus behind the product' },
-  { id: 'parents-day', label: 'Ngày của Mẹ / Ngày của Cha', group: 'seasonal', scene: "a warm Mother's Day or Father's Day gift setting at home, with flowers, a blank greeting card and simple gift wrap beside the product" },
+  { id: 'christmas', label: 'Giáng sinh', group: 'seasonal', packs: ['christmas'], scene: 'a cozy Christmas setting with a decorated tree, warm string lights and a few wrapped presents around the product, nothing covering it' },
+  { id: 'autumn', label: 'Halloween / mùa thu', group: 'seasonal', packs: ['halloween', 'thanksgiving'], scene: 'a cozy autumn and Halloween setting with pumpkins, fallen leaves and warm light around the product' },
+  { id: 'valentine', label: 'Valentine', group: 'seasonal', packs: ['valentines'], scene: "a romantic Valentine's Day setting in soft pink and red tones, with a few roses and small hearts around the product" },
+  { id: 'summer', label: 'Mùa hè / bãi biển', group: 'seasonal', packs: ['july-4th', 'memorial-day'], scene: 'a bright summer setting on a sunny beach, with sand and blue water softly out of focus behind the product' },
+  { id: 'parents-day', label: 'Ngày của Mẹ / Ngày của Cha', group: 'seasonal', packs: ['mothers-day', 'fathers-day'], scene: "a warm Mother's Day or Father's Day gift setting at home, with flowers, a blank greeting card and simple gift wrap beside the product" },
+  // The season and niche packs (2026-11-30): one scene for each pack the five above do not cover. Native packs show landscapes and homes only.
+  { id: 'new-year', label: 'Năm mới', group: 'seasonal', packs: ['new-year'], scene: "a festive New Year's Eve setting with gold and silver streamers, sparkling glasses and soft bokeh lights around the product" },
+  { id: 'st-patricks', label: 'Lễ Thánh Patrick', group: 'seasonal', packs: ['st-patricks'], scene: "a fresh St. Patrick's Day setting with green shamrocks, a few gold coins and soft green light around the product" },
+  { id: 'easter', label: 'Phục sinh', group: 'seasonal', packs: ['easter'], scene: 'a bright Easter morning setting with a woven basket, pastel painted eggs and spring flowers around the product' },
+  { id: 'juneteenth', label: 'Juneteenth', group: 'seasonal', packs: ['juneteenth'], scene: 'a warm summer picnic setting in a sunny park with red, black and green ribbons and sunflowers around the product' },
+  { id: 'labor-day', label: 'Labor Day', group: 'seasonal', packs: ['labor-day'], scene: 'a relaxed end-of-summer patio setting at golden hour with string lights and a picnic table around the product' },
+  { id: 'grandparents-day', label: 'Ngày Ông Bà', group: 'seasonal', packs: ['grandparents-day'], scene: 'a warm, cozy home setting with a knitted quilt, reading glasses and a vase of garden flowers beside the product' },
+  { id: 'orange-shirt-day', label: 'Ngày Áo cam', group: 'seasonal', packs: ['orange-shirt-day'], scene: 'a calm, quiet setting on a light wooden bench by a still lake at sunrise, with soft natural light around the product' },
+  { id: 'indigenous-peoples-day', label: 'Ngày Người bản địa', group: 'seasonal', packs: ['indigenous-peoples-day'], scene: 'a wide natural landscape of red canyon walls under a clear blue sky at golden hour, the product resting on a flat sandstone rock' },
+  { id: 'veterans-day', label: 'Ngày Cựu chiến binh', group: 'seasonal', packs: ['veterans-day'], scene: 'a calm, respectful setting on a wooden table with a neatly folded American flag and a pair of blank dog tags beside the product' },
+  { id: 'black-friday', label: 'BF & Cyber Monday', group: 'seasonal', packs: ['black-friday'], scene: 'a bold premium setting on a matte black backdrop under a soft spotlight with a subtle red rim light around the product' },
+  { id: 'winter', label: 'Mùa đông', group: 'seasonal', packs: ['winter'], scene: 'a cozy winter cabin setting with snow falling outside the window, a wool blanket and a mug of cocoa beside the product' },
+  { id: 'lent', label: 'Mùa Chay', group: 'seasonal', packs: ['lent'], scene: 'a quiet, simple setting on a plain wooden table with a single lit candle and an open Bible softly out of focus beside the product' },
+  { id: 'teacher-week', label: 'Tri ân giáo viên', group: 'seasonal', packs: ['teacher-week'], scene: 'a bright classroom desk setting with a red apple, stacked books and colored pencils, a blank chalkboard softly blurred behind the product' },
+  { id: 'nurses-week', label: 'Tuần điều dưỡng', group: 'seasonal', packs: ['nurses-week'], scene: 'a clean, bright setting on a light-blue surface with a stethoscope, a coffee cup and a small bouquet beside the product' },
+  { id: 'graduation', label: 'Mùa tốt nghiệp', group: 'seasonal', packs: ['graduation'], scene: 'a sunny campus lawn setting with a black graduation cap and a rolled diploma tied with ribbon beside the product' },
+  { id: 'powwow-summer', label: 'Mùa powwow', group: 'seasonal', packs: ['powwow'], scene: 'a bright summer meadow setting with wildflowers and rolling green hills softly out of focus behind the product' },
+  { id: 'back-to-school', label: 'Tựu trường', group: 'seasonal', packs: ['back-to-school'], scene: 'a back-to-school setting on a desk with a backpack, notebooks and colored pencils around the product, in bright morning light' },
+  { id: 'native-heritage', label: 'Tháng Di sản Bản địa', group: 'seasonal', packs: ['native-heritage-month'], scene: 'an open plains landscape at sunset with red mesas and a wide sky, the product resting on a weathered wooden fence rail' },
+  { id: 'advent', label: 'Mùa Vọng', group: 'seasonal', packs: ['advent'], scene: 'a quiet Advent evening setting with an evergreen wreath holding four candles on a wooden table beside the product' },
+  { id: 'prairie-home', label: 'Người Mỹ bản địa', group: 'seasonal', packs: ['native'], scene: 'a warm home setting on the porch of a wooden house on the open prairie at golden hour, the product resting on a bench' },
+  { id: 'pets', label: 'Thú cưng', group: 'seasonal', packs: ['pets'], scene: 'a bright, cozy living room setting with a friendly dog resting on a rug beside the product' },
+  { id: 'family', label: 'Gia đình & tên riêng', group: 'seasonal', packs: ['family'], scene: 'a warm family home setting on a mantel with framed photos softly out of focus and a few candles beside the product' },
+  { id: 'faith', label: 'Đức tin Cơ Đốc', group: 'seasonal', packs: ['faith'], scene: 'a peaceful sunrise setting with a plain empty wooden cross on a hill and white lilies softly out of focus behind the product' },
 ];
 
 /** The prompt of one listing set job: the product of the photo, reproduced exactly, in the scene of `shot` (an id of LISTING_SHOTS). POST /api/jobs takes no other. */
@@ -828,11 +854,11 @@ export interface HookEffect {
   endpoint: string;
   /** The English prompt the probe sent, word for word; a job keeps exactly this one. */
   prompt: string;
-  /** A Christmas effect: like a holiday starter chip (prompt-starters.ts inSeason), it leads the picker from 15 November to 31 December (ICT) and is left out the rest of the year. */
-  holiday?: true;
+  /** The season packs (lib/seasons.ts) of a seasonal effect: it leads the picker while one is in season, and its chip filters the picker. Every effect is always listed. */
+  packs?: PackId[];
 }
 
-/** The effects of the hook effects app, in the page's order. Prompts are the probed ones (2026-11-27; the Christmas ones 2026-11-28), shipped unchanged: the reference prompts say "Image 1" literally, which the reference builder passes through. */
+/** The effects of the hook effects app, in the page's order. Prompts are the probed ones (2026-11-27; the Christmas ones 2026-11-28; the other seasons 2026-11-30), shipped unchanged: the reference prompts say "Image 1" literally, which the reference builder passes through. */
 export const HOOK_EFFECTS: HookEffect[] = [
   { id: 'squish', label: 'Phồng rồi bóp', endpoint: HOOK_I2V, prompt: `In the first second the product puffs up like a soft balloon, then an invisible press squishes it flat, and by two seconds it springs back to its exact original shape with a small wobble. ${HOOK_END}` },
   { id: 'melt', label: 'Tan chảy thành sản phẩm', endpoint: HOOK_I2V, prompt: `In the first second the product melts down into a glossy puddle of liquid in its own colors, then the liquid surges back up and re-forms into the product, its edges snapping crisp again by two seconds. ${HOOK_END}` },
@@ -844,14 +870,19 @@ export const HOOK_EFFECTS: HookEffect[] = [
     prompt: 'A closed kraft gift box sits alone on a clean white surface. At one second the box bursts open, its walls flying outward out of frame, revealing the product from Image 1 standing in the center. From two seconds on, the product holds still, sharp and undistorted, exactly as in Image 1: same shape, proportions, colors, print and text, with a steady camera. No added text or watermarks.',
   },
   // Christmas: probed on a printed tee (2026-11-28), whose print and lettering stayed legible and whose clip ended on the photo.
-  { id: 'snow-globe', label: 'Quả cầu tuyết', endpoint: HOOK_I2V, holiday: true, prompt: `In the first second a clear glass snow globe dome forms over the product with soft snowflakes swirling inside it, then at one and a half seconds the glass dissolves into a burst of falling snowflakes and tiny gold sparkles that drift away. ${HOOK_END}` },
+  { id: 'snow-globe', label: 'Quả cầu tuyết', endpoint: HOOK_I2V, packs: ['christmas'], prompt: `In the first second a clear glass snow globe dome forms over the product with soft snowflakes swirling inside it, then at one and a half seconds the glass dissolves into a burst of falling snowflakes and tiny gold sparkles that drift away. ${HOOK_END}` },
   {
     id: 'gift-unwrap',
     label: 'Hộp quà Giáng sinh',
     endpoint: HOOK_REVEAL,
-    holiday: true,
+    packs: ['christmas'],
     prompt: 'A red Christmas gift box tied with a shiny gold satin ribbon sits alone on a clean white surface, a few snowflakes drifting down. At one second the ribbon slips loose and the lid pops off in a shower of gold sparkles, the box walls falling open, revealing the product from Image 1 standing in the center. From two seconds on, the product holds still, sharp and undistorted, exactly as in Image 1: same shape, proportions, colors, print and text, with a steady camera. No added text or watermarks.',
   },
+  // Valentine's Day, Halloween, the Fourth of July and Thanksgiving (2026-11-30), on the image-to-video model like the snow globe.
+  { id: 'heart-pop', label: 'Trái tim bay', endpoint: HOOK_I2V, packs: ['valentines'], prompt: `In the first second a cloud of small glossy red and pink hearts pops out around the product and floats upward, then by two seconds the hearts drift away out of the frame. ${HOOK_END}` },
+  { id: 'spooky-fog', label: 'Sương mù Halloween', endpoint: HOOK_I2V, packs: ['halloween'], prompt: `In the first second a low purple and orange mist rolls in and swirls around the product with a few tiny glowing sparks, then by two seconds the mist thins away and clears from the frame. ${HOOK_END}` },
+  { id: 'fireworks', label: 'Pháo hoa 4/7', endpoint: HOOK_I2V, packs: ['july-4th'], prompt: `In the first second small red, white and blue firework sparks burst around the product like a sparkler shower, then by two seconds the sparks fade and fall away out of the frame. ${HOOK_END}` },
+  { id: 'autumn-leaves', label: 'Lá thu bay', endpoint: HOOK_I2V, packs: ['thanksgiving'], prompt: `In the first second a gust of orange, red and golden autumn leaves swirls in around the product, then by two seconds the leaves blow away out of the frame. ${HOOK_END}` },
 ];
 /** Every hook effect clip is a 5 s vertical one. */
 export const HOOK_RATIO = '9:16';

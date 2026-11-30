@@ -11,8 +11,9 @@ import { currentUser } from '@/lib/current-user';
 import { customApp } from '@/lib/custom-apps-db';
 import { smartRemakeAppEnabled } from '@/lib/remake';
 import { exampleFrom, refillFrom } from '@/lib/reuse';
+import { packState } from '@/lib/seasons';
 
-export default async function AppRoute({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ reuse?: string; template?: string; example?: string; analysis?: string | string[]; product?: string | string[]; image?: string | string[] }> }) {
+export default async function AppRoute({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ reuse?: string; template?: string; example?: string; analysis?: string | string[]; product?: string | string[]; image?: string | string[]; pack?: string | string[] }> }) {
   const { slug } = await params;
   let app = appBySlug(slug);
   if (!app && isBatchId(slug)) {
@@ -38,7 +39,7 @@ export default async function AppRoute({ params, searchParams }: { params: Promi
   }
   if (app.slug === 'hook-effects') {
     const from = refillFrom(q); // History's or the Library's Dùng lại: the job's photo and effect back on the form
-    return <HookEffectsApp key={from} app={app} reuse={from} />;
+    return <HookEffectsApp key={from} app={app} reuse={from} packs={packState(new Date())} />; // the effects in season first, as of today in Vietnam
   }
   if (app.slug === 'video-edit') {
     const from = refillFrom(q) ?? exampleFrom(q); // History's, the Library's or an example's Dùng lại: the job's clip and edit back on the form
@@ -55,5 +56,7 @@ export default async function AppRoute({ params, searchParams }: { params: Promi
         )
       ).rows
     : [];
-  return <AppPage key={`${app.slug}/${from ?? image?.id ?? ''}`} app={app} reuse={from} image={image} />; // the key starts a fresh form when the app or the refill source changes
+  // The listing set's season and niche packs, as of today in Vietnam; ?pack= picks one on load.
+  const packs = app.shots ? packState(new Date(), q.pack) : undefined;
+  return <AppPage key={`${app.slug}/${from ?? image?.id ?? ''}`} app={app} reuse={from} image={image} packs={packs} />; // the key starts a fresh form when the app or the refill source changes
 }

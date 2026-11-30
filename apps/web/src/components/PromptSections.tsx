@@ -7,6 +7,7 @@ import { api, errorText } from '@/lib/api';
 import { cardSample } from '@/lib/examples';
 import { MAX_ENDING, MAX_HOOK, type ParamFormat } from '@/lib/marketing';
 import { MOTION_KINDS, type PromptTemplate, suits } from '@/lib/prompt-starters';
+import { byPacks, isPackId, type PackId, packById, type PackState } from '@/lib/seasons';
 import { useHydrated } from '@/lib/use-hydrated';
 import { NARROW, useMediaQuery } from '@/lib/use-media-query';
 import { reloadSamples, useSamples, versionedSample } from '@/lib/use-samples';
@@ -69,6 +70,8 @@ interface Props {
   /** The page has the end text box, which the Ending rule points to for words on the picture. */
   endText?: boolean;
   templates: PromptTemplate[];
+  /** Create's season and niche packs (lib/seasons.ts): the dialog lists the templates in season first, and its select filters by a pack. */
+  packs?: PackState;
   /** A product type (PRODUCT_TYPES key) the page is filtered by: the dialog opens on the type chip holding it. */
   productType?: string;
   /** Fills the sections (in free writing, the one box) from a template; `filled` says whether that replaces words, which the member confirms first. */
@@ -82,7 +85,7 @@ interface Props {
 /** How many recent hooks, and as many endings, the templates dialog lists. */
 const RECENT_MAX = 3;
 
-export function PromptSections({ feature, format, mode, onMode, hook, ending, endText, templates, productType, onTemplate, filled, onRun, children }: Props) {
+export function PromptSections({ feature, format, mode, onMode, hook, ending, endText, templates, packs, productType, onTemplate, filled, onRun, children }: Props) {
   const name = useId();
   const hookId = useId();
   const endingId = useId();
@@ -91,7 +94,8 @@ export function PromptSections({ feature, format, mode, onMode, hook, ending, en
   const kinds = MOTION_KINDS.filter((k) => templates.some((t) => t.types && suits(t, k.types)));
   const [kind, setKind] = useState(-1);
   const chip = kinds[kind];
-  const shown = chip ? templates.filter((t) => suits(t, chip.types)) : templates;
+  const [pack, setPack] = useState<PackId | null>(null);
+  const shown = byPacks(chip ? templates.filter((t) => suits(t, chip.types)) : templates, packs?.active ?? [], pack);
   /** The member's own last hooks and endings (GET /api/recent-prompts?field=), fetched each time the dialog opens; empty when there are none or the fetch fails. */
   const [recent, setRecent] = useState<{ hook: string[]; ending: string[] }>({ hook: [], ending: [] });
   const narrow = useMediaQuery(NARROW);
@@ -142,6 +146,16 @@ export function PromptSections({ feature, format, mode, onMode, hook, ending, en
             </button>
           ))}
         </div>
+      )}
+      {packs && (
+        <select className="pack-select prompt-template-pack" aria-label="Mùa / ngách" value={pack ?? ''} data-picked={pack ? true : undefined} onChange={(e) => setPack(isPackId(e.target.value) ? e.target.value : null)}>
+          <option value="">Tất cả mùa và ngách</option>
+          {[...packs.chips, ...packs.more].map((id) => (
+            <option key={id} value={id}>
+              {packById(id)!.label}
+            </option>
+          ))}
+        </select>
       )}
       <div className="choice-grid prompt-template-grid" role="group" aria-label="Khung prompt">
         {shown.map((t) => {
