@@ -66,8 +66,8 @@ export const EXTRA_INPUT_IMAGE_USD: Record<string, number> = { 'dola-seedream-5-
 /** What `images` input images add to an image job's price on this endpoint. */
 export const extraInputUsd = (endpoint: string, images: number): number => (Object.hasOwn(EXTRA_INPUT_IMAGE_USD, endpoint) ? Number((EXTRA_INPUT_IMAGE_USD[endpoint]! * Math.max(0, images - 1)).toFixed(4)) : 0);
 
-/** The images one job of `feature` is priced at: the seamless pattern at three (the owner's choice), though it makes one call, or two without a motif photo (apps/worker/src/seamless.ts). */
-export const callsPerJob = (feature: string): number => (feature === 'seamless_pattern' ? 3 : 1);
+/** The images one job of `feature` is priced at: the seamless pattern at two (owner's choice, 2026-11-30), the calls of a job without a motif photo; one with a photo makes one (apps/worker/src/seamless.ts). */
+export const callsPerJob = (feature: string): number => (feature === 'seamless_pattern' ? 2 : 1);
 
 /** The resolutions a seamless pattern is made at: at 4K each of the several RGB pictures a job holds at once is 50 MB, and five jobs may run together. */
 export const SEAMLESS_RESOLUTIONS = ['1K', '2K'];

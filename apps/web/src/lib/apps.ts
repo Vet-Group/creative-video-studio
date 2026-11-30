@@ -377,7 +377,7 @@ export const APPS: AppConfig[] = [
   },
   {
     // Ours too (owner-approved 2026-11-28): a square tile that repeats with no visible seam, for all-over print, from an optional motif photo and/or a description, at least one. A Run is
-    // one call (apps/worker/src/seamless.ts; two without a motif photo), priced as three (callsPerJob); the description is appended to the fixed instruction (FEATURE_PROMPTS.seamless_pattern).
+    // one call (apps/worker/src/seamless.ts; two without a motif photo), priced as two (callsPerJob); the description is appended to the fixed instruction (FEATURE_PROMPTS.seamless_pattern).
     slug: 'seamless-pattern',
     added: '2026-11-28',
     feature: 'seamless_pattern',

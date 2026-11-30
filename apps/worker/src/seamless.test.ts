@@ -169,14 +169,14 @@ describe('createSeamless', () => {
     expect([st.state, st.costSource]).toEqual(['succeeded', 'estimate']);
     expect(st.costUsd).toBeCloseTo(0.034, 10);
     expect(await sharp(Buffer.from(st.outputUrl.replace(/^data:image\/png;base64,/, ''), 'base64')).metadata()).toMatchObject({ format: 'png', width: N, height: N });
-    // Another worker finds it in the store after a restart; once released it is gone, and a status then reports it lost at the three calls the Run is priced at.
+    // Another worker finds it in the store after a restart; once released it is gone, and a status then reports it lost at the two images the Run is priced at.
     const next = createSeamless(store);
     expect(await statusOf(next, providerJobId)).toEqual(st);
     await next.release({ providerJobId, model, resolution: '1K' });
     expect(store.keys.size).toBe(0);
     const lost = await statusOf(createSeamless(store), providerJobId);
     expect(lost).toMatchObject({ state: 'failed', error: 'the seamless pattern was lost when the worker restarted', costSource: 'estimate', exactCost: true });
-    expect((lost as { costUsd: number }).costUsd).toBeCloseTo(0.102, 10);
+    expect((lost as { costUsd: number }).costUsd).toBeCloseTo(0.068, 10);
   });
 
   describe('without a motif photo', () => {

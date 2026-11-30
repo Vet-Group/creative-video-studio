@@ -7,7 +7,7 @@
 // cuts along its edges and through its middle.
 // A job with no motif photo first draws one (MOTIF), so it makes two calls: from a description alone, call 1 drew one arrangement 2 x 2 in all six 1K Runs on prod
 // (2026-11-29, PR #747 and #748), while from a photo it did not. A motif of one small group came back stamped in a grid in all three probes (PR #752), so MOTIF asks
-// for five to eight different motifs. The Run is still priced at three calls (owner's choice).
+// for five to eight different motifs. The Run is priced at two images (owner's choice, 2026-11-30).
 // The calls run inside the job's submit (worker.ts), never in its delivery, which is retried and would pay for them again.
 import { randomUUID } from 'node:crypto';
 import { callsPerJob, FEATURE_PROMPTS } from '@cvs/core/models';
@@ -151,7 +151,7 @@ export function createSeamless(store: OutcomeStore, retryMs = RETRY_MS, deadline
      * Makes the call (two without a motif photo) on `provider` (the job's model, ratio 1:1, its resolution), quilts the tile and keeps a PNG outcome for status.
      * What the first call's submit throws (an input it cannot read, a 4xx, a 429) is thrown unchanged: nothing was billed, so the worker releases the estimate or queues
      * the job again. A 429 on the second call is sent again after each of `retryMs` (within `deadlineMs`). Any other failure after the first call ends in a failed outcome,
-     * never a throw, whose cost is the exact sum of the calls the provider billed (`exactCost`), which settle books as it is rather than the three calls of the estimate.
+     * never a throw, whose cost is the exact sum of the calls the provider billed (`exactCost`), which settle books as it is rather than the estimate.
      */
     async submit(provider: ImageProvider, req: ImageSubmitRequest): Promise<{ providerJobId: string }> {
       const started = Date.now();
@@ -217,8 +217,8 @@ export function createSeamless(store: OutcomeStore, retryMs = RETRY_MS, deadline
     },
     async status(job: ImageProviderJob): Promise<ProviderStatus> {
       const kept = outcomes.get(job.providerJobId) ?? (await store.get(keyOf(job.providerJobId)).then((b) => JSON.parse(new TextDecoder().decode(b)) as ProviderStatus, () => undefined));
-      // The calls were made and billed; the job here does not say whether one or two, so the three the Run is priced at are booked.
-      // shortcut: that books more than the calls made; book the one or two if such restarts show up in the ledger.
+      // The calls were made and billed; the job here does not say whether one or two, so the two the Run is priced at are booked.
+      // shortcut: a job with a motif photo made one; book it at one if such restarts show up in the ledger.
       return kept ?? { state: 'failed', error: 'the seamless pattern was lost when the worker restarted', costUsd: imageEstimate(job).costUsd * callsPerJob('seamless_pattern'), costSource: 'estimate', exactCost: true };
     },
     async cancel(): Promise<{ supported: boolean }> {

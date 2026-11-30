@@ -1420,7 +1420,7 @@ export const APP_ABOUT: Record<string, AboutPage> = {
         title: 'Ảnh lặp liền mạch là gì?',
         blocks: [
           'Sản phẩm in tràn (áo AOP, vải, chăn, giấy gói, ốp lưng) cần một ô hoạ tiết vuông mà khi ghép cạnh nhau thì mép trái nối liền mép phải, mép trên nối liền mép dưới. Ứng dụng này vẽ ô hoạ tiết từ ảnh hoặc mô tả của bạn, rồi tự ghép các mép ở chỗ nền trống giữa các hoạ tiết để ô lặp kín, không lộ vết cắt.',
-          `Kết quả là một ảnh vuông PNG, cạnh 1024 px (1K) hoặc 2048 px (2K) theo ô Độ phân giải; in khổ lớn thì chọn 2K. Giá mỗi lần chạy bằng ba ảnh. ${APP_COST}`,
+          `Kết quả là một ảnh vuông PNG, cạnh 1024 px (1K) hoặc 2048 px (2K) theo ô Độ phân giải; in khổ lớn thì chọn 2K. Giá mỗi lần chạy bằng hai ảnh. ${APP_COST}`,
         ],
       },
       {
@@ -1453,7 +1453,7 @@ export const APP_ABOUT: Record<string, AboutPage> = {
         blocks: [
           {
             faq: [
-              ['Một lần chạy tốn bao nhiêu?', `${APP_COST} Mỗi lần chạy tạo một ô hoạ tiết và tính giá ba ảnh.`],
+              ['Một lần chạy tốn bao nhiêu?', `${APP_COST} Mỗi lần chạy tạo một ô hoạ tiết và tính giá hai ảnh.`],
               ['Ảnh ra có kích thước bao nhiêu?', 'Một ảnh vuông, thường 1024 × 1024 px. Nhà in lặp ô này cho kín cả tấm vải hay cả sản phẩm.'],
               ['Có thêm chữ vào hoạ tiết được không?', 'Không nên: câu lệnh dặn AI không vẽ chữ, vì chữ bị cắt ở đường nối rất dễ lộ.'],
             ],
