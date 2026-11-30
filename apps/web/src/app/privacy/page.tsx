@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { connection } from 'next/server';
 
-export const metadata: Metadata = { title: 'Chính sách quyền riêng tư - Creative Video Studio' };
+export const metadata: Metadata = { title: 'Chính sách quyền riêng tư' }; // the layout's title template adds the app name
 
 // Public: the Google consent screen links here, so it needs no session and lives outside the (app) group.
 export default async function PrivacyPage() {

@@ -3,9 +3,12 @@ import { cookies, headers } from 'next/headers';
 import { ImageGeneration } from '@/components/ImageGeneration';
 import { pool } from '@/lib/auth';
 import { currentUser } from '@/lib/current-user';
+import { LANDINGS } from '@/lib/landing';
 import { guessNarrow, NARROW_COOKIE } from '@/lib/narrow';
 import { exampleFrom, refillFrom } from '@/lib/reuse';
 import { packState } from '@/lib/seasons';
+
+export const metadata = { title: LANDINGS['/image-generation'] };
 
 export default async function ImageGenerationPage({ searchParams }: { searchParams: Promise<{ reuse?: string; template?: string; example?: string; model?: string; pack?: string | string[] }> }) {
   const q = await searchParams;

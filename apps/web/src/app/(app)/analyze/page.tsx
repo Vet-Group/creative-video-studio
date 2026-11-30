@@ -5,6 +5,8 @@ import { pool } from '@/lib/auth';
 import { currentUser } from '@/lib/current-user';
 import { reaRemakeEnabled, sharedVideos } from '@/lib/remake';
 
+export const metadata = { title: 'Phân tích' };
+
 export default async function AnalyzePage({ searchParams }: { searchParams: Promise<{ analysis?: string | string[] }> }) {
   if (!reaAnalyzeEnabled()) notFound();
   const { analysis } = await searchParams;

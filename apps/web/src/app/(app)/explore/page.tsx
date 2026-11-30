@@ -20,6 +20,7 @@ import { currentUser } from '@/lib/current-user';
 import { cardSample, EXAMPLES, exampleForPreset, sampleSrc } from '@/lib/examples';
 import { continueJobs, greeting, isRunning, jobNote, todayStat } from '@/lib/explore';
 import { featureLabel } from '@/lib/features';
+import { LANDINGS } from '@/lib/landing';
 import { MIN_MARKS } from '@/lib/model-marks';
 import { modelStats, rank, scoreOf } from '@/lib/model-scores';
 import { onePerPair } from '@/lib/model-twins';
@@ -29,6 +30,8 @@ import { pageOf } from '@/lib/reuse';
 import { listSamples } from '@/lib/samples';
 import { upcomingSeason } from '@/lib/seasons';
 import { startJobs, toolGuide } from '@/lib/tool-guide';
+
+export const metadata = { title: LANDINGS['/explore'] };
 
 // The tools the app has, in the live sidebar order; uploaded samples override these fallback posters.
 // `features` are the job features whose Runs the "most used" sort counts for a tool (the Library makes none).

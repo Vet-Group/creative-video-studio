@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-export const metadata: Metadata = { title: 'Không tìm thấy trang - Creative Video Studio' };
+export const metadata: Metadata = { title: 'Không tìm thấy trang' }; // the layout's title template adds the app name
 
 // Shown for any unknown address, in the app's language rather than Next's English default.
 export default function NotFound() {

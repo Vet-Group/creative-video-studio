@@ -503,8 +503,8 @@ export function JobsProvider({ userId, page, children }: { userId: string; page?
     const base = page ? `${page} · ${BASE_TITLE}` : BASE_TITLE;
     const want = news ? `Đã xong · ${base}` : active > 0 ? `Đang tạo (${active}) · ${base}` : base;
     document.title = want;
-    // The layout's metadata title can land after this (Next streams it in after the page): put the page's name back when it does.
-    const watch = new MutationObserver(() => document.title === BASE_TITLE && want !== BASE_TITLE && (document.title = want));
+    // The page's metadata title (the bare app name or the page's name) can land after this (Next streams it in after the page): put the wanted title back when it does.
+    const watch = new MutationObserver(() => (document.title === BASE_TITLE || document.title === base) && document.title !== want && (document.title = want));
     watch.observe(document.head, { childList: true, subtree: true, characterData: true });
     return () => watch.disconnect();
   }, [news, active, pathname, page]);
