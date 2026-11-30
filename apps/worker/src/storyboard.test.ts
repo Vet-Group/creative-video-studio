@@ -5,12 +5,12 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { StoryboardScene } from '@cvs/core/storyboard';
+import { effectiveClips, type StoryboardScene } from '@cvs/core/storyboard';
 import { createPool } from '@cvs/db/client';
 import { createTestDatabase } from '@cvs/db/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { requireFfmpeg } from './media';
-import { claimJoin, closeStoryboards, effectiveClips, fakeStoryboardWriter, joinDueAfter, runStoryboardJoin, runStoryboardWrite, type StoryboardWriter } from './storyboard';
+import { claimJoin, closeStoryboards, fakeStoryboardWriter, joinDueAfter, runStoryboardJoin, runStoryboardWrite, type StoryboardWriter } from './storyboard';
 
 const run = promisify(execFile);
 const testDb = await createTestDatabase();

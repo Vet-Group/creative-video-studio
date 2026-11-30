@@ -1,7 +1,8 @@
 // The storyboard video app: an LLM writes 3 to 5 scenes from the seller's idea; each scene becomes one image job, then one clip
 // job animated from that image, and the worker joins the clips into one MP4 (apps/worker/src/storyboard.ts). This file holds the pure parts: the
-// writer's prompt and parser, the scene image prompt, and the default clip model.
+// writer's prompt and parser, the scene image prompt, the default clip model, and the one read of each scene's effective clip the web and the worker share.
 import { type Chat, CJK, unfence } from './analysis/translate';
+import type { Queryable } from './ledger';
 import { ALWAYS_AUDIO, AUDIO_USD_PER_SECOND, type ModelConfig, type Ratio, usdPerSecondFor } from './models';
 
 export const STORYBOARD_MIN_SCENES = 3;
@@ -135,3 +136,34 @@ export function defaultVideoModel<T extends StoryboardModelRow>(rows: readonly T
   });
   return cheapest(sound) ?? cheapest(offering.map(({ m, seconds }) => ({ m, usd: Number(m.usdPerSecond) * seconds })));
 }
+
+/** A scene's effective clip: the newest job of the board's clip batch whose retry_of chain reaches the scene's `clipJobId` (a History retry is adopted, a rerun is not). */
+export interface EffectiveClip {
+  key: string;
+  jobId: string;
+  status: string;
+  outputAssetId: string | null;
+  /** Deleted or purged. */
+  gone: boolean;
+}
+
+/** Each scene's effective clip, in scene order; undefined for a scene with no clip job. */
+export async function effectiveClips(q: Queryable, id: string): Promise<{ scenes: StoryboardScene[]; clips: (EffectiveClip | undefined)[] }> {
+  const scenes = ((await q.query(`select scenes from storyboards where id = $1`, [id])).rows[0]?.scenes ?? []) as StoryboardScene[];
+  const { rows } = await q.query(
+    `with recursive chain(key, id) as (
+       select e->>'key', e->>'clipJobId' from jsonb_array_elements($2::jsonb) e where e->>'clipJobId' is not null
+       union all
+       select c.key, j.id from chain c join jobs j on j.retry_of = c.id and j.params->>'batch' = $1
+     )
+     select distinct on (c.key) c.key, j.id as job_id, j.status, j.output_asset_id, (j.deleted_at is not null or j.purged_at is not null) as gone
+       from chain c join jobs j on j.id = c.id
+      order by c.key, j.created_at desc, j.id`,
+    [id, JSON.stringify(scenes)],
+  );
+  const byKey = new Map(rows.map((r) => [r.key as string, { key: r.key, jobId: r.job_id, status: r.status, outputAssetId: r.output_asset_id, gone: r.gone } as EffectiveClip]));
+  return { scenes, clips: scenes.map((s) => byKey.get(s.key)) };
+}
+
+/** A clip the join can use: succeeded, with its output, and neither deleted nor purged. */
+export const clipReady = (c: EffectiveClip | undefined): c is EffectiveClip => c?.status === 'succeeded' && !!c.outputAssetId && !c.gone;

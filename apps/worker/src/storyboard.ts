@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Chat } from '@cvs/core/analysis/translate';
 import { bookLlm, withTransaction } from '@cvs/core/ledger';
-import { rewriteScene, type StoryboardScene, writeStoryboard } from '@cvs/core/storyboard';
+import { clipReady as ready, effectiveClips, rewriteScene, type StoryboardScene, writeStoryboard } from '@cvs/core/storyboard';
 import { COMPRESS_TIMEOUT_MS, concatClips, stillSlot } from './media';
 import { MOCK_FAIL } from './mock-provider';
 import { storeVideo } from './remake';
@@ -68,36 +68,6 @@ export async function runStoryboardWrite(pool: Pool, writer: StoryboardWriter | 
     throw e;
   }
 }
-
-/** A scene's effective clip: the newest job of the board's clip batch whose retry_of chain reaches the scene's `clipJobId` (a History retry is adopted, a rerun is not). */
-export interface EffectiveClip {
-  key: string;
-  jobId: string;
-  status: string;
-  outputAssetId: string | null;
-  /** Deleted or purged. */
-  gone: boolean;
-}
-
-/** Each scene's effective clip, in scene order; undefined for a scene with no clip job. */
-export async function effectiveClips(pool: Pool, id: string): Promise<{ scenes: StoryboardScene[]; clips: (EffectiveClip | undefined)[] }> {
-  const scenes = ((await pool.query(`select scenes from storyboards where id = $1`, [id])).rows[0]?.scenes ?? []) as StoryboardScene[];
-  const { rows } = await pool.query(
-    `with recursive chain(key, id) as (
-       select e->>'key', e->>'clipJobId' from jsonb_array_elements($2::jsonb) e where e->>'clipJobId' is not null
-       union all
-       select c.key, j.id from chain c join jobs j on j.retry_of = c.id and j.params->>'batch' = $1
-     )
-     select distinct on (c.key) c.key, j.id as job_id, j.status, j.output_asset_id, (j.deleted_at is not null or j.purged_at is not null) as gone
-       from chain c join jobs j on j.id = c.id
-      order by c.key, j.created_at desc, j.id`,
-    [id, JSON.stringify(scenes)],
-  );
-  const byKey = new Map(rows.map((r) => [r.key as string, { key: r.key, jobId: r.job_id, status: r.status, outputAssetId: r.output_asset_id, gone: r.gone } as EffectiveClip]));
-  return { scenes, clips: scenes.map((s) => byKey.get(s.key)) };
-}
-
-const ready = (c: EffectiveClip | undefined): c is EffectiveClip => c?.status === 'succeeded' && !!c.outputAssetId && !c.gone;
 
 /**
  * Moves a `rendering` board whose every scene's effective clip succeeded to `joining`; true when this call did, so the caller sends the one join. Called after a
