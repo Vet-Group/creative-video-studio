@@ -66,7 +66,7 @@ export const EXTRA_INPUT_IMAGE_USD: Record<string, number> = { 'dola-seedream-5-
 /** What `images` input images add to an image job's price on this endpoint. */
 export const extraInputUsd = (endpoint: string, images: number): number => (Object.hasOwn(EXTRA_INPUT_IMAGE_USD, endpoint) ? Number((EXTRA_INPUT_IMAGE_USD[endpoint]! * Math.max(0, images - 1)).toFixed(4)) : 0);
 
-/** The billed model calls one job of `feature` makes: the seamless pattern draws its tile, then repairs its seams twice (apps/worker/src/seamless.ts), so its estimate and shown prices are three images. */
+/** The images one job of `feature` is priced at: the seamless pattern at three (the owner's choice), though it makes one call, or two without a motif photo (apps/worker/src/seamless.ts). */
 export const callsPerJob = (feature: string): number => (feature === 'seamless_pattern' ? 3 : 1);
 
 /** The resolutions a seamless pattern is made at: at 4K each of the several RGB pictures a job holds at once is 50 MB, and five jobs may run together. */
@@ -106,7 +106,7 @@ export const FEATURE_PROMPTS: Record<string, string> = {
     "Replace only the printed graphic on the garment or product in the first image with the design from the second image. Match the original print's placement, size and perspective, following the curves, fabric folds and wrinkles, with the same lighting, shading and print texture, so it looks really printed on the material. " +
     'Use the design exactly as it is: the same colors, text and spelling, layout and proportions, not redrawn, cropped, mirrored or added to. Spell every word exactly as in the design. Print only its artwork: a transparent or plain white background around the design is not part of the print. ' +
     "Keep everything else in the first image exactly unchanged: the person, face, hair, body and pose, the garment's color and cut, the background, the framing and the aspect ratio. Do not add any other text, logos or watermarks",
-  // The first of the seamless pattern's three calls (apps/worker/src/seamless.ts makes the tile repeat). An optional motif photo and/or a description, at least one; no full stop at the end: the
+  // The seamless pattern's pattern call (apps/worker/src/seamless.ts makes the tile repeat). An optional motif photo and/or a description, at least one; no full stop at the end: the
   // member's description follows it (APPEND_TO_INSTRUCTION). The style words are the 2026-11-28 Vertex probe's, which tiled well. It does not ask for a seamless or repeating pattern
   // (the worker makes the tile repeat): with those words, and with a one-repeat sentence (#746), description-only 1K pictures on prod (2026-11-29) were one 512 px arrangement drawn
   // 2 x 2 (92-95% of untouched pixel pairs equal at a half shift), which prints as a repeat half the size. Dropping "even density, small to medium motifs" (#748) did not stop that

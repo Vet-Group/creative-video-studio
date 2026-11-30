@@ -4,7 +4,7 @@ import { expectOptions, png, select, selectValue, signIn } from './support.test'
 
 // The seamless pattern on the mock model of e2e/serve.ts: Run waits for a motif photo or a description, either alone is enough, and each Run asks for a 1:1 tile that succeeds,
 // at 1K unless the member picks 2K.
-// A mock job is one call (worker.ts); the three calls and the tile are covered by apps/worker/src/seamless.test.ts and worker.test.ts.
+// A mock job is one call (worker.ts); the seamless calls and the tile are covered by apps/worker/src/seamless.test.ts and worker.test.ts.
 const runButton = (page: Page) => page.getByRole('button', { name: /^Chạy(?! lại)/ }); // not a History card's rerun button
 const reason = (page: Page) => page.locator('.form-message p.help[role="status"]'); // not the sent-Run notice (FormNotice), which stays beside it after the first Run
 const motifSlot = (page: Page) => page.getByRole('group', { name: 'Hoạ tiết (tuỳ chọn)', exact: true });

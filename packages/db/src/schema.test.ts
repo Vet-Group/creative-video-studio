@@ -294,7 +294,7 @@ describe('migration 0017 GPT Image 2.5', () => {
 
 describe('migration 0031 Vertex models', () => {
   test('adds the Vertex image models disabled, the Nano Banana ones with the features and limits of their fal twins', async () => {
-    // But the seamless pattern, on the Vertex rows only (0130): its three calls need a model that answers at once.
+    // But the seamless pattern, on the Vertex rows only (0130): its calls need a model that answers at once.
     const { rows } = await pool.query(`select v.id, v.endpoint, v.label, v.kind, v.features, v.ratios, v.max_images, v.max_prompt_chars, v.image_prices, v.enabled,
       v.sources->'imagePrices'->>'readAt' as read_at, f.features = array_remove(v.features, 'seamless_pattern') and f.ratios = v.ratios and f.max_images = v.max_images and f.max_prompt_chars = v.max_prompt_chars as same_as_twin
       from model_configs v left join model_configs f on f.id = replace(v.id, '-vertex', '') and f.provider = 'fal' where v.provider = 'vertex' and v.kind = 'image' order by v.id`);

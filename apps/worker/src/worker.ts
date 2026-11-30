@@ -151,7 +151,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
   const draining = new AbortController();
   /** Jobs this process is submitting right now. */
   const submitting = new Set<string>();
-  /** A seamless pattern's three calls run at submit; its tile waits here (and in MinIO) for status, as a Vertex outcome does. */
+  /** A seamless pattern's calls run at submit; its tile waits here (and in MinIO) for status, as a Vertex outcome does. */
   const seamless = createSeamless({ put: putObject, get: getObject, delete: deleteObject });
 
   const boss = new PgBoss({ connectionString: deps.connectionString, max: 4 });

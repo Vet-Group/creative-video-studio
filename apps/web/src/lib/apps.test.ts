@@ -880,7 +880,7 @@ describe('Ảnh lặp liền mạch', () => {
     expect(JOB_APPS.map((a) => a.slug)).toContain('seamless-pattern');
     expect(BATCH_FEATURES).not.toContain('seamless_pattern'); // one job per Run
     expect(isNewApp(app, Date.parse('2026-11-28T22:00:00+07:00'))).toBe(true);
-    expect(APP_ABOUT['seamless-pattern']!.sections[0]!.blocks!.join(' ')).toMatch(/AI được gọi ba lần cho mỗi lần chạy: một lần vẽ hoạ tiết, hai lần sửa đường nối, nên giá bằng ba ảnh/);
+    expect(APP_ABOUT['seamless-pattern']!.sections[0]!.blocks!.join(' ')).toMatch(/tự ghép các mép ở chỗ nền trống giữa các hoạ tiết .* Giá mỗi lần chạy bằng ba ảnh/);
   });
 
   it('waits for a motif photo or a description, takes either or both, and sends the description trimmed', () => {

@@ -1,11 +1,13 @@
-// The seamless pattern app (feature `seamless_pattern`): three calls to one image model make a square tile that repeats with no visible seam, for all-over print.
-// Call 1 draws the pattern A. Rolled by half the side, A's borders meet in a cross through the middle (R1); call 2 redraws it, and only the cross is taken from that
-// picture, faded out near the borders (C1). The fade leaves two short pieces of seam by the middle of the edges; rolled by a quarter of the side (R2) they sit inside,
-// where call 3 redraws them (C2). Every pixel near C2's borders is then a pixel of a rolled image, so the tile wraps as smoothly as any inside line: the 2026-11-28
-// Vertex probe (Nano Banana 2.1, 1K) measured a mean difference of 6.6 across the wrap against 6.67 between neighbouring inside columns.
-// A job with no motif photo first draws one (MOTIF), so it makes four calls: from a description alone, call 1 drew one arrangement 2 x 2 in all six 1K Runs on prod
+// The seamless pattern app (feature `seamless_pattern`): one call to an image model draws the pattern, and the worker makes it a square tile that repeats with no
+// visible seam, for all-over print, by image quilting (Efros and Freeman, SIGGRAPH 2001). The picture's first rows overlap its last rows, and the cut through the
+// overlap where the two differ least (mostly the plain background between motifs) decides which of them shows; then the same across the columns. The tile loses
+// n/8 each way and is scaled back to n.
+// Until 2026-11-29 two more calls asked the model to redraw the seam, rolled into the middle. It sent the picture back as it was (a local 1K probe: the cross changed
+// by 3.6 levels against 3.1 elsewhere), so the tiles kept a straight cut a quarter of the way up; given the seam painted out grey, it filled the grey but left new
+// cuts along its edges and through its middle.
+// A job with no motif photo first draws one (MOTIF), so it makes two calls: from a description alone, call 1 drew one arrangement 2 x 2 in all six 1K Runs on prod
 // (2026-11-29, PR #747 and #748), while from a photo it did not. A motif of one small group came back stamped in a grid in all three probes (PR #752), so MOTIF asks
-// for five to eight different motifs. The Run is still priced at three calls (owner's choice); the ledger books the calls made.
+// for five to eight different motifs. The Run is still priced at three calls (owner's choice).
 // The calls run inside the job's submit (worker.ts), never in its delivery, which is retried and would pay for them again.
 import { randomUUID } from 'node:crypto';
 import { callsPerJob, FEATURE_PROMPTS } from '@cvs/core/models';
@@ -13,14 +15,6 @@ import type { CostSource, ImageProvider, ImageProviderJob, ImageSubmitRequest, P
 import { imageEstimate, ProviderHttpError } from '@cvs/core/providers/http';
 import sharp from 'sharp';
 import { fitForInline } from './real-providers';
-
-export const FIX1 =
-  'This square image is a repeating pattern tile. A hard seam runs through its middle: one vertical line and one horizontal line crossing at the centre, where motifs are cut off and do not line up. ' +
-  'Redraw only the area along those two centre lines so every motif there is whole and the pattern flows continuously across them, matching the style, colours, motif size and spacing of the rest. ' +
-  'Keep everything away from the centre lines exactly as it is. Same framing, no border, no text.';
-export const FIX2 =
-  'This square image is a repeating pattern tile with two short seams where motifs are cut off and do not line up: a short horizontal cut in the lower-left quarter and a short vertical cut in the upper-right quarter. ' +
-  'Redraw only those two small areas so the motifs are whole and the pattern flows, matching the style, colours, motif size and spacing of the rest. Keep everything else exactly as it is. Same framing, no border, no text.';
 
 /** The motif call of a job with no motif photo; the member's description follows it after ". ". */
 export const MOTIF =
@@ -42,74 +36,96 @@ export const SEAMLESS_JOB = 'seamless:';
 const RETRY_MS = [2_000, 5_000, 10_000];
 const RETRY_DEADLINE_MS = 300_000;
 
-/** The side of the working tile: the first picture's width as a multiple of 16, so the half, quarter and sixteenth rolls land on whole pixels. */
+/** The side of the working tile: the first picture's width as a multiple of 16, so the overlap (n/8) and the scale back (8/7) land on whole pixels. */
 export const tileSide = (width: number): number => Math.max(16, Math.round(width / 16) * 16);
 
-/** The n x n RGB picture moved right by dx and down by dy (either may be negative), wrapping round: what leaves one edge comes back at the opposite one. */
-export function roll(raw: Buffer, n: number, dx: number, dy: number): Buffer {
-  const out = Buffer.alloc(raw.length);
-  const sx = ((dx % n) + n) % n;
-  const sy = ((dy % n) + n) % n;
-  for (let y = 0; y < n; y++) {
-    const from = y * n * 3;
-    const to = ((y + sy) % n) * n * 3;
-    raw.copy(out, to + sx * 3, from, from + (n - sx) * 3);
-    raw.copy(out, to, from + (n - sx) * 3, from + n * 3);
-  }
-  return out;
-}
-
-/** 1 up to `inner`, 0 from `outer`, a smoothstep between. */
-export function ramp(d: number, inner: number, outer: number): number {
-  if (d <= inner) return 1;
-  if (d >= outer) return 0;
-  const t = (d - inner) / (outer - inner);
-  return 1 - t * t * (3 - 2 * t);
-}
-
-/** `top` laid over `base` (both n x n RGB) with the weight w(x, y); where it is 0 the pixel is `base`'s, byte for byte. */
-export function mix(base: Buffer, top: Buffer, n: number, w: (x: number, y: number) => number): Buffer {
-  const out = Buffer.from(base);
-  for (let y = 0; y < n; y++) {
-    for (let x = 0; x < n; x++) {
-      const a = w(x, y);
-      if (a <= 0) continue;
-      for (let c = 0; c < 3; c++) {
-        const i = (y * n + x) * 3 + c;
-        out[i] = Math.round(a * top[i]! + (1 - a) * base[i]!);
+/**
+ * The cheapest cut through an overlap o rows high and w columns wide, where `e` says how different the two overlapping pictures are at each pixel: for each column,
+ * the row (1 to o - 1) from which the lower picture shows instead of the upper one, moving at most one row from a column to the next. The path also ends within a
+ * row of where it starts, as the tile wraps round there.
+ */
+export function cut(e: Float64Array, o: number, w: number): Int32Array {
+  const cost = new Float64Array(o * w);
+  const from = new Int8Array(o * w);
+  const run = (start: number | undefined, end: (i: number) => boolean): Int32Array => {
+    for (let i = 1; i < o; i++) cost[i * w] = start === undefined || i === start ? e[i * w]! : Infinity;
+    for (let x = 1; x < w; x++) {
+      for (let i = 1; i < o; i++) {
+        let best = cost[i * w + x - 1]!;
+        let step = 0;
+        if (i > 1 && cost[(i - 1) * w + x - 1]! < best) {
+          best = cost[(i - 1) * w + x - 1]!;
+          step = -1;
+        }
+        if (i < o - 1 && cost[(i + 1) * w + x - 1]! < best) {
+          best = cost[(i + 1) * w + x - 1]!;
+          step = 1;
+        }
+        cost[i * w + x] = best + e[i * w + x]!;
+        from[i * w + x] = step;
       }
+    }
+    let last = 0;
+    for (let i = 1; i < o; i++) if (end(i) && (last === 0 || cost[i * w + w - 1]! < cost[last * w + w - 1]!)) last = i;
+    const path = new Int32Array(w);
+    path[w - 1] = last;
+    for (let x = w - 1; x > 0; x--) path[x - 1] = path[x]! + from[path[x]! * w + x]!;
+    return path;
+  };
+  // The cheapest path from any row, then the cheapest one that starts where that one ended and comes back to it.
+  const s = run(undefined, () => true)[w - 1]!;
+  return run(s, (i) => Math.abs(i - s) <= 1);
+}
+
+/** `px` (w x h RGB) made to wrap from its last row to its first: its first o rows overlap its last o along the cheapest cut, so it comes out o rows shorter. */
+function wrapRows(px: Buffer, w: number, h: number, o: number): Buffer {
+  const at = (x: number, y: number) => (y * w + x) * 3;
+  const e = new Float64Array(o * w);
+  for (let i = 0; i < o; i++) {
+    for (let x = 0; x < w; x++) {
+      const [b, t] = [at(x, h - o + i), at(x, i)];
+      e[i * w + x] = (px[b]! - px[t]!) ** 2 + (px[b + 1]! - px[t + 1]!) ** 2 + (px[b + 2]! - px[t + 2]!) ** 2;
+    }
+  }
+  const c = cut(e, o, w);
+  const out = Buffer.alloc(w * (h - o) * 3);
+  for (let y = 0; y < h - o; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = at(x, y < c[x]! ? h - o + y : y); // above the cut, the last rows; below it, the first
+      px.copy(out, (y * w + x) * 3, p, p + 3);
     }
   }
   return out;
 }
 
-// The probe's proportions: a repair band of half-width n/8, feathered over n/16, and n/16 at every border left exactly as it was.
-const sizes = (n: number) => ({ hw: n / 8, f: n / 16, m: n / 16 });
-/** f(v) for v = 0 .. n - 1, worked out once, so a pixel's weight is two lookups (mix runs it on every pixel: 4 million at 2K). */
-const table = (n: number, f: (v: number) => number) => Float64Array.from({ length: n }, (_, v) => f(v));
-
-/** Where call 2's picture is taken: the centre cross, faded to 0 within the margin of every border, so the borders stay R1's. */
-export function crossWeight(n: number): (x: number, y: number) => number {
-  const { hw, f, m } = sizes(n);
-  const arm = table(n, (v) => ramp(Math.abs(v - n / 2), hw, hw + f));
-  const edge = table(n, (v) => 1 - ramp(Math.min(v, n - 1 - v), m, m + f));
-  return (x, y) => Math.max(arm[x]! * edge[y]!, arm[y]! * edge[x]!);
+/** `px` (w x h RGB) turned about its diagonal: h wide and w high, its columns as rows. */
+function transpose(px: Buffer, w: number, h: number): Buffer {
+  const out = Buffer.alloc(px.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) px.copy(out, (x * h + y) * 3, (y * w + x) * 3, (y * w + x) * 3 + 3);
+  return out;
 }
 
-/** Where call 3's picture is taken: around the two seam pieces the cross's fade left, which the quarter roll moved to (n/4, 3n/4) and (3n/4, n/4). */
-export function boxWeight(n: number): (x: number, y: number) => number {
-  const { hw, f, m } = sizes(n);
-  const quarter = table(n, (v) => ramp(Math.abs(v - n / 4), m + f, m + 2 * f)); // the cut's length, along it
-  const band = table(n, (v) => ramp(Math.abs(v - (3 * n) / 4), hw, hw + f)); // the repair band, across it
-  return (x, y) => Math.max(Math.min(quarter[x]!, band[y]!), Math.min(band[x]!, quarter[y]!));
+/** Call 1's picture `a` (n x n RGB) made to wrap both ways: a tile n - n/8 square. */
+export function quilt(a: Buffer, n: number): Buffer {
+  const [o, m] = [n / 8, n - n / 8];
+  const rows = wrapRows(a, n, n, o); // n wide, m high
+  return transpose(wrapRows(transpose(rows, n, m), m, n, o), m, m);
 }
 
-/** The tile from call 1's picture `a` (n x n RGB): `redraw` sends a rolled picture to the model with an instruction and answers its picture at n x n. */
-export async function seamlessTile(a: Buffer, n: number, redraw: (prompt: string, raw: Buffer) => Promise<Buffer>): Promise<Buffer> {
-  const r1 = roll(a, n, n / 2, n / 2);
-  const c1 = mix(r1, await redraw(FIX1, r1), n, crossWeight(n));
-  const r2 = roll(c1, n, n / 4, n / 4);
-  return mix(r2, await redraw(FIX2, r2), n, boxWeight(n));
+/** The tile from call 1's picture `a` (n x n RGB), quilted and scaled back to n x n over a margin taken from the opposite side, so the edges resample as the repeat goes on. */
+export async function seamlessTile(a: Buffer, n: number): Promise<Buffer> {
+  const m = n - n / 8;
+  const q = 28; // scaled by n / m = 8/7, the margin becomes 32 whole pixels
+  const s = m + 2 * q;
+  const tile = quilt(a, n);
+  const padded = Buffer.alloc(s * s * 3);
+  for (let y = 0; y < s; y++) {
+    for (let x = 0; x < s; x++) {
+      const p = ((((y - q) % m) + m) % m) * m + ((((x - q) % m) + m) % m);
+      tile.copy(padded, (y * s + x) * 3, p * 3, p * 3 + 3);
+    }
+  }
+  return sharp(padded, { raw: { width: s, height: s, channels: 3 } }).resize(n + 64, n + 64).extract({ left: 32, top: 32, width: n, height: n }).raw().toBuffer();
 }
 
 /** A picture's bytes as n x n RGB, stretched to the square (the model may answer a size off by a few pixels), any transparency on white. */
@@ -132,14 +148,14 @@ export function createSeamless(store: OutcomeStore, retryMs = RETRY_MS, deadline
   const keyOf = (providerJobId: string) => `seamless-outcomes/${providerJobId.slice(SEAMLESS_JOB.length)}.json`;
   return {
     /**
-     * Makes the three calls (four without a motif photo) on `provider` (the job's model, ratio 1:1, its resolution), composes the tile and keeps a PNG outcome for status.
+     * Makes the call (two without a motif photo) on `provider` (the job's model, ratio 1:1, its resolution), quilts the tile and keeps a PNG outcome for status.
      * What the first call's submit throws (an input it cannot read, a 4xx, a 429) is thrown unchanged: nothing was billed, so the worker releases the estimate or queues
-     * the job again. A 429 on a later call is sent again after each of `retryMs` (within `deadlineMs`). Any other failure after the first call ends in a failed outcome,
+     * the job again. A 429 on the second call is sent again after each of `retryMs` (within `deadlineMs`). Any other failure after the first call ends in a failed outcome,
      * never a throw, whose cost is the exact sum of the calls the provider billed (`exactCost`), which settle books as it is rather than the three calls of the estimate.
      */
     async submit(provider: ImageProvider, req: ImageSubmitRequest): Promise<{ providerJobId: string }> {
       const started = Date.now();
-      const calls = req.imageUrls.length > 0 ? 3 : 4;
+      const calls = req.imageUrls.length > 0 ? 1 : 2;
       let made = 0; // calls the provider took
       let costUsd = 0;
       let costSource: CostSource = 'reported';
@@ -171,7 +187,7 @@ export function createSeamless(store: OutcomeStore, retryMs = RETRY_MS, deadline
         if (s.state !== 'succeeded') throw new Error(s.error);
         return Buffer.from(await (await fetch(s.outputUrl)).arrayBuffer());
       };
-      // Inlined as the adapters inline an asset (fitForInline may make it a JPEG: that is only the model's copy, the composite keeps the exact pixels).
+      // The drawn motif, inlined as the adapters inline an asset (fitForInline may make it a JPEG).
       const inline = async (raw: Buffer, n: number) => {
         const { bytes, contentType } = await fitForInline(await png(raw, n), 'image/png');
         return `data:${contentType};base64,${Buffer.from(bytes).toString('base64')}`;
@@ -187,7 +203,7 @@ export function createSeamless(store: OutcomeStore, retryMs = RETRY_MS, deadline
         }
         const first = await call(req.prompt, motif);
         const n = await side(first);
-        const tile = await seamlessTile(await decode(first, n), n, async (prompt, raw) => decode(await call(prompt, [await inline(raw, n)]), n));
+        const tile = await seamlessTile(await decode(first, n), n);
         outcome = { state: 'succeeded', outputUrl: `data:image/png;base64,${(await png(tile, n)).toString('base64')}`, costUsd, costSource };
       } catch (e) {
         if (made === 0) throw e;
@@ -201,8 +217,8 @@ export function createSeamless(store: OutcomeStore, retryMs = RETRY_MS, deadline
     },
     async status(job: ImageProviderJob): Promise<ProviderStatus> {
       const kept = outcomes.get(job.providerJobId) ?? (await store.get(keyOf(job.providerJobId)).then((b) => JSON.parse(new TextDecoder().decode(b)) as ProviderStatus, () => undefined));
-      // The calls were made and billed: the three of a job with a motif photo are booked.
-      // shortcut: a job without a motif photo made four, but the job here does not say which it was; book them too if such restarts show up in the ledger.
+      // The calls were made and billed; the job here does not say whether one or two, so the three the Run is priced at are booked.
+      // shortcut: that books more than the calls made; book the one or two if such restarts show up in the ledger.
       return kept ?? { state: 'failed', error: 'the seamless pattern was lost when the worker restarted', costUsd: imageEstimate(job).costUsd * callsPerJob('seamless_pattern'), costSource: 'estimate', exactCost: true };
     },
     async cancel(): Promise<{ supported: boolean }> {
