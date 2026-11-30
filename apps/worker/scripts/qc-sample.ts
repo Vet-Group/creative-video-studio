@@ -1,12 +1,13 @@
 // Calibration of the product check (plan S3) before CVS_QC_FEATURES lists a feature: runs the real checker on recent company results and on every job with a
 // Pass/Fail verdict, and writes qc-sample.json plus one contact sheet per feature (product | result | verdict) into --out. Read-only: SELECTs and S3 GETs, no
 // DB or ledger write; the fal calls stop once their summed usage.cost reaches --max-usd (the fal invoice carries it, invoice_diff reconciles it).
-// cd <repo>/apps/worker && node --import tsx scripts/qc-sample.ts [--dry-run] [--max-usd 2] [--per 30] [--out <dir>]   (reads <repo>/.env like the worker)
+// cd <repo>/apps/worker && node --import tsx scripts/qc-sample.ts [--dry-run] [--max-usd 2] [--per 30] [--out <dir>] [--core <file>]   (reads <repo>/.env like the worker)
+// --core takes the checker (createFalChecker, PaidQcError) from that file, e.g. a single-file bundle of a newer packages/core/src/qc.ts, leaving the deployed one alone.
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { createFalChecker, PaidQcError, QC_FEATURES, type JobQc, type QcFeature } from '@cvs/core/qc';
+import { QC_FEATURES, type JobQc, type QcFeature } from '@cvs/core/qc';
 import { COMPANY_WORKSPACE_ID } from '@cvs/db';
 import { createPool, databaseUrl } from '@cvs/db/client';
 import sharp from 'sharp';
@@ -76,6 +77,8 @@ export interface Result {
   issues?: JobQc['issues'];
   costUsd: number | null;
   error?: string;
+  /** The model's raw answer (its first 400 characters) when it could not be read. */
+  answer?: string;
 }
 
 /** The cost counted for an answer that reported none, so the cap still holds. */
@@ -144,14 +147,14 @@ function sheet(feature: string, rows: (Result & { thumbs?: { products: string[];
     .map((r) => {
       const imgs = r.thumbs ? `<td>${r.thumbs.products.map((p) => `<img src="${p}">`).join('')}</td><td><img src="${r.thumbs.output}"></td>` : '<td></td><td></td>';
       const notes = (r.issues ?? []).map((i) => `${i.type}: ${esc(i.note)}`).join('<br>');
-      return `<tr class="${r.status}">${imgs}<td><b>${r.status}</b> ${esc((r.reasons ?? []).join(', '))}<br>label: ${r.truth ?? '-'}<br>${notes}${r.error ? `<br>${esc(r.error)}` : ''}<br><small>${r.jobId} $${r.costUsd ?? '?'}</small></td></tr>`;
+      return `<tr class="${r.status}">${imgs}<td><b>${r.status}</b> ${esc((r.reasons ?? []).join(', '))}<br>label: ${r.truth ?? '-'}<br>${notes}${r.error ? `<br>${esc(r.error)}` : ''}${r.answer ? `<br><code>${esc(r.answer)}</code>` : ''}<br><small>${r.jobId} $${r.costUsd ?? '?'}</small></td></tr>`;
     });
   return `<!doctype html><meta charset="utf-8"><title>qc ${feature}</title><style>body{font:13px sans-serif}td{vertical-align:top;padding:4px;border-bottom:1px solid #ccc}img{max-width:256px;margin-right:4px}.flagged{background:#fde8e8}.error{background:#fff4d6}</style><h1>${feature}</h1><table><tr><th>product</th><th>result</th><th>verdict</th></tr>${tr.join('')}</table>`;
 }
 
 async function main() {
   const { values } = parseArgs({
-    options: { 'dry-run': { type: 'boolean', default: false }, 'max-usd': { type: 'string', default: '2' }, per: { type: 'string', default: '30' }, out: { type: 'string', default: 'qc-sample' } },
+    options: { 'dry-run': { type: 'boolean', default: false }, 'max-usd': { type: 'string', default: '2' }, per: { type: 'string', default: '30' }, out: { type: 'string', default: 'qc-sample' }, core: { type: 'string' } },
   });
   const maxUsd = Number(values['max-usd']);
   const per = Number(values.per);
@@ -173,7 +176,8 @@ async function main() {
       return;
     }
     if (!process.env.FAL_KEY) throw new Error('FAL_KEY is not set');
-    const checker = createFalChecker({ apiKey: process.env.FAL_KEY });
+    const core = (await import(values.core ? pathToFileURL(resolve(values.core)).href : '@cvs/core/qc')) as typeof import('@cvs/core/qc');
+    const checker = core.createFalChecker({ apiKey: process.env.FAL_KEY });
     const keys = new Map(
       (await pool.query(`select id, s3_key from assets where id = any($1)`, [[...new Set(picks.flatMap((p) => [p.outputAssetId, ...targets.get(p.jobId)!.products]))]])).rows.map((r) => [r.id, r.s3_key as string]),
     );
@@ -189,7 +193,8 @@ async function main() {
           const v = await checker(t.input, await Promise.all(productBytes.map(still)), await still(outputBytes), []);
           return { ...base, status: v.status, reasons: v.reasons, issues: v.issues, costUsd: v.costUsd, thumbs };
         } catch (e) {
-          return { ...base, status: 'error' as const, costUsd: e instanceof PaidQcError ? e.call.costUsd : 0, error: e instanceof Error ? e.message : String(e) };
+          const paid = e instanceof core.PaidQcError ? e : null;
+          return { ...base, status: 'error' as const, costUsd: paid ? paid.call.costUsd : 0, error: e instanceof Error ? e.message : String(e), ...(paid && { answer: paid.answer.slice(0, 400) }) };
         }
       },
       maxUsd,

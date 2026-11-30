@@ -52,6 +52,10 @@ function ignored(i: QcInput): QcIssue[] {
 }
 
 /** The user turn of the call: what the images are, what must be kept and what is not judged, by feature. A param goes into it only in the shape the jobs API keeps it (no free text). */
+/** A result shows the product from one angle: a print, text or detail on a side it does not show is hidden, not missing (try-on's back prints were flagged on front views). */
+export const VISIBLE_SIDES =
+  ' Judge only the sides visible in the result: never report a print, text or detail on a side the result does not show. Report "print" only when text or graphics visible in both images differ.';
+
 export function qcPrompt(i: QcInput): string {
   const result = 'The last image is the result.';
   const color = /^#[0-9a-f]{6}$/i.test(i.params.color ?? '') ? i.params.color : undefined;
@@ -61,42 +65,68 @@ export function qcPrompt(i: QcInput): string {
   switch (i.feature) {
     case 'listing_set':
     case 'image':
-      return `The first image is the product. ${result} The product must keep its colour, print and text, and shape, and appear once. Scene, props, light, angle and crop are not judged.`;
+      return `The first image is the product. ${result} The product must keep its colour, print and text, and shape, and appear once. Scene, props, light, angle and crop are not judged.${VISIBLE_SIDES}`;
     case 'background_changer':
       return `The first image is the product. ${result} The product must keep its colour, print and text, and shape, and still be there. Only the background and light were meant to change; they are not judged.`;
     case 'product_recolor':
       return `The first image is the product. ${result} The product was meant to change colour to ${color ? `${color} (hex)` : 'a new colour'}; that change is intended. Report "color" only when the result is clearly not that colour. The print and text, the shape, and a single product must be kept.`;
     case 'multi_angle': {
       const print = PRINT_VIEWS.includes(i.params.view ?? '');
-      return `The first image is the product. ${result} It shows the product from another angle (${view ?? 'another view'}). The product must keep its colour, material and silhouette, and appear once.${print ? ' Its print and text must be kept.' : ' The print and text are not judged on this view.'} Angle and background are not judged.`;
+      return `The first image is the product. ${result} It shows the product from another angle (${view ?? 'another view'}). The product must keep its colour, material and silhouette, and appear once.${print ? ' Its print and text must be kept.' : ' The print and text are not judged on this view.'} Angle and background are not judged.${VISIBLE_SIDES}`;
     }
     case 'mockup_pack':
       return i.blank
         ? `The first image is a design; the second is a blank product. ${result} The result must show that same product type and colour as the blank, with the design on it, unaltered and not duplicated. The scene is not judged.`
         : `The first image is a design. ${result} The result must show a ${product ?? 'product'} with the design on it, unaltered and not duplicated. The product colour and the scene are not judged.`;
     case 'try_on':
-      return `The first image(s) are garments. ${result} It shows a person wearing them. Each garment must keep its colour, print or pattern, and type. The person, pose, background and drape are not judged.`;
+      return (
+        `The first image(s) are garments. ${result} It shows a person wearing them, from one angle. Judge only the garments visibly worn in the result. ` +
+        'A garment photo may show several items: judge only the items that appear in the result and never report an item left out. ' +
+        'Hats, caps, glasses, jewellery and other accessories not in the garment photos come from the model photo and are not issues. ' +
+        `Each worn garment must keep its colour, print or pattern, and type. The person, pose, background and drape are not judged.${VISIBLE_SIDES}`
+      );
   }
 }
 
 const unfence = (answer: string): string => answer.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, '$1');
 
-/** The verdict of an answer (possibly in a code fence): `flagged` with its FAULTS reasons (at most 3, deduplicated) only when the product changed in a way this feature is judged on, else `ok`. Any other shape throws. */
-export function parseQc(answer: string, i: QcInput): Pick<JobQc, 'status' | 'reasons' | 'issues'> {
-  let v: { verdict?: unknown; issues?: unknown } | null;
-  try {
-    v = JSON.parse(unfence(answer));
-  } catch {
-    throw new Error('qc: the answer is not JSON');
+/** The JSON object of an answer: the whole answer, the inside of a code fence, or the outermost braces among some prose. */
+function objectOf(answer: string): unknown {
+  const text = unfence(answer);
+  const start = text.indexOf('{');
+  for (const candidate of [text, text.slice(start, text.lastIndexOf('}') + 1)]) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // Try the next reading.
+    }
   }
-  if (!v || !['same', 'changed', 'unsure'].includes(v.verdict as string)) throw new Error('qc: no verdict in the answer');
-  if (!Array.isArray(v.issues)) throw new Error('qc: no issues list in the answer');
-  const issues = v.issues.map((o: { type?: unknown; note?: unknown } | null) => {
-    if (!QC_ISSUES.includes(o?.type as QcIssue)) throw new Error(`qc: unknown issue type ${String(o?.type)}`);
-    return { type: o!.type as QcIssue, note: typeof o!.note === 'string' ? o!.note.slice(0, 200) : '' };
+  throw new Error('qc: the answer is not JSON');
+}
+
+/** An object with its keys in lower case (the model sometimes writes "Verdict"), else null. */
+const lowerKeys = (o: unknown): Record<string, unknown> | null =>
+  o !== null && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k.toLowerCase(), v])) : null;
+const word = (v: unknown): unknown => (typeof v === 'string' ? v.trim().toLowerCase() : v);
+
+/**
+ * The verdict of an answer (possibly fenced, after some prose, or with keys in another case): `flagged` with its FAULTS reasons (at most 3, deduplicated) only when the
+ * product changed in a way this feature is judged on, else `ok`. A verdict of no change may leave its issues out or null. Any other shape throws.
+ */
+export function parseQc(answer: string, i: QcInput): Pick<JobQc, 'status' | 'reasons' | 'issues'> {
+  const v = lowerKeys(objectOf(answer));
+  const verdict = word(v?.verdict);
+  if (!v || !['same', 'changed', 'unsure'].includes(verdict as string)) throw new Error('qc: no verdict in the answer');
+  const list = v.issues ?? (verdict === 'changed' ? undefined : []);
+  if (!Array.isArray(list)) throw new Error('qc: no issues list in the answer');
+  const issues = list.map((raw: unknown) => {
+    const o = lowerKeys(raw);
+    const type = word(o?.type);
+    if (!QC_ISSUES.includes(type as QcIssue)) throw new Error(`qc: unknown issue type ${String(type)}`);
+    return { type: type as QcIssue, note: typeof o!.note === 'string' ? o!.note.slice(0, 200) : '' };
   });
   const skip = ignored(i);
-  const counted = v.verdict === 'changed' ? issues.filter((x) => !skip.includes(x.type)) : [];
+  const counted = verdict === 'changed' ? issues.filter((x) => !skip.includes(x.type)) : [];
   if (counted.length === 0) return { status: 'ok', issues };
   return { status: 'flagged', reasons: [...new Set(counted.map((x) => ISSUE_FAULT[x.type]))].slice(0, 3), issues };
 }
@@ -107,11 +137,12 @@ export interface QcCall {
   model: string;
 }
 
-/** A check that failed after the call answered (an unreadable answer): `call` is what it cost, which the provider billed all the same. */
+/** A check that failed after the call answered (an unreadable answer): `call` is what it cost, which the provider billed all the same; `answer` is the model's raw text, for calibration. */
 export class PaidQcError extends Error {
   constructor(
     cause: unknown,
     readonly call: QcCall,
+    readonly answer = '',
   ) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
   }
@@ -135,10 +166,11 @@ export function createFalChecker({ apiKey, fetch: f = fetch, model = ENHANCE_MOD
     if (out.error) throw new Error(`fal qc: ${String(out.error)}`);
     const cost = Number(out.usage?.cost);
     const call = { costUsd: Number.isFinite(cost) ? cost : null, provider: 'fal', model };
+    const answer = typeof out.output === 'string' ? out.output : '';
     try {
-      return { ...parseQc(typeof out.output === 'string' ? out.output : '', input), ...call };
+      return { ...parseQc(answer, input), ...call };
     } catch (e) {
-      throw new PaidQcError(e, call);
+      throw new PaidQcError(e, call, answer || JSON.stringify(out.output ?? null));
     }
   };
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { ENHANCE_URL } from './enhance';
-import { createFalChecker, PaidQcError, parseQc, qcPrompt, type QcInput } from './qc';
+import { createFalChecker, PaidQcError, parseQc, qcPrompt, type QcInput, VISIBLE_SIDES } from './qc';
 
 const listing: QcInput = { feature: 'listing_set', params: {} };
 const json = (verdict: string, ...types: string[]) => JSON.stringify({ verdict, issues: types.map((type) => ({ type, note: `${type} differs` })) });
@@ -17,8 +17,26 @@ test('a fenced answer is read; garbage, a bad verdict or a bad issue type throws
   expect(parseQc('```json\n' + json('changed', 'duplicated') + '\n```', listing)).toMatchObject({ status: 'flagged', reasons: ['deformed'] });
   expect(() => parseQc('The product looks the same.', listing)).toThrow('not JSON');
   expect(() => parseQc(JSON.stringify({ verdict: 'different', issues: [] }), listing)).toThrow('no verdict');
-  expect(() => parseQc(JSON.stringify({ verdict: 'same' }), listing)).toThrow('no issues list');
+  expect(() => parseQc(JSON.stringify({ verdict: 'changed' }), listing)).toThrow('no issues list');
+  expect(() => parseQc(JSON.stringify({ verdict: 'changed', issues: null }), listing)).toThrow('no issues list');
   expect(() => parseQc(json('changed', 'texture'), listing)).toThrow('unknown issue type texture');
+  expect(() => parseQc(JSON.stringify({ verdict: 'changed', issues: [null] }), listing)).toThrow('unknown issue type undefined');
+  expect(() => parseQc('[]', listing)).toThrow('no verdict');
+});
+
+test('a verdict of no change may leave its issues out, empty or null', () => {
+  for (const verdict of ['same', 'unsure']) {
+    expect(parseQc(JSON.stringify({ verdict }), listing), verdict).toEqual({ status: 'ok', issues: [] });
+    expect(parseQc(JSON.stringify({ verdict, issues: null }), listing), verdict).toEqual({ status: 'ok', issues: [] });
+    expect(parseQc(JSON.stringify({ verdict, issues: [] }), listing), verdict).toEqual({ status: 'ok', issues: [] });
+  }
+});
+
+test('the JSON is read after some prose, inside a fence after prose, and with keys and words in another case', () => {
+  expect(parseQc(`Here is my answer: ${json('changed', 'color')} Hope it helps.`, listing)).toMatchObject({ status: 'flagged', reasons: ['off_colour'] });
+  expect(parseQc('Result:\n```json\n{"verdict":"same"}\n```', listing)).toEqual({ status: 'ok', issues: [] });
+  expect(parseQc('{"Verdict":"Changed","Issues":[{"Type":"Print","Note":"logo gone"}]}', listing)).toEqual({ status: 'flagged', reasons: ['print_changed'], issues: [{ type: 'print', note: 'logo gone' }] });
+  expect(() => parseQc('Same {not json}', listing)).toThrow('not JSON');
 });
 
 test('the recolor prompt names the chosen colour and says the change is intended; a wrong colour still flags', () => {
@@ -54,6 +72,21 @@ test('background changer never compares the reference scene and try-on names gar
   expect(qcPrompt({ feature: 'try_on', params: {} })).toMatch(/^The first image\(s\) are garments\./);
 });
 
+test('try-on judges only the worn garments and their visible sides, never an item left out or an accessory from the model photo', () => {
+  const p = qcPrompt({ feature: 'try_on', params: {} });
+  expect(p).toContain('Judge only the garments visibly worn in the result.');
+  expect(p).toContain('never report an item left out');
+  expect(p).toContain('accessories not in the garment photos come from the model photo and are not issues');
+  expect(p).toContain(VISIBLE_SIDES.trim());
+});
+
+test('the listing set, the generic image and multi-angle judge only the sides the result shows', () => {
+  for (const i of [listing, { feature: 'image', params: {} }, { feature: 'multi_angle', params: { view: 'three-quarter-left' } }] as QcInput[]) {
+    expect(qcPrompt(i), i.feature).toContain('never report a print, text or detail on a side the result does not show');
+    expect(qcPrompt(i), i.feature).toContain('Report "print" only when text or graphics visible in both images differ.');
+  }
+});
+
 test('the fal checker posts the product(s) then the result to the vision endpoint at temperature 0, with the call cost', async () => {
   const calls: { url: string; body: Record<string, unknown> }[] = [];
   const check = createFalChecker({
@@ -72,6 +105,9 @@ test('an unreadable answer is a PaidQcError carrying the cost; a fal error is a 
   const e = await answering({ output: 'no idea', usage: { cost: 0.002 } })(listing, ['a'], 'b', []).catch((x: unknown) => x);
   expect(e).toBeInstanceOf(PaidQcError);
   expect((e as PaidQcError).call).toMatchObject({ costUsd: 0.002, provider: 'fal' });
+  expect((e as PaidQcError).answer).toBe('no idea');
+  const odd = await answering({ output: { verdict: 'same' }, usage: { cost: 0.001 } })(listing, ['a'], 'b', []).catch((x: unknown) => x);
+  expect((odd as PaidQcError).answer).toBe('{"verdict":"same"}'); // not text: kept as JSON
   const plain = await answering({ error: 'rate limited' })(listing, ['a'], 'b', []).catch((x: unknown) => x);
   expect(plain).not.toBeInstanceOf(PaidQcError);
   expect(String(plain)).toContain('rate limited');
