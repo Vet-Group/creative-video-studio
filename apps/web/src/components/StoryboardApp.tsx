@@ -93,9 +93,9 @@ interface BoardItem {
 
 const RUNNING: JobStatus[] = ['queued', 'submitting', 'running'];
 const failed = (j: SceneJob | null) => !!j && (['failed', 'failed_unknown', 'timed_out'].includes(j.status) || j.gone);
-/** Polling: every 4 s while the AI writes or a still is being made (at most 45 reads), every 10 s while the clips are made or joined (30 minutes), else none. */
+/** Polling: every 4 s while the AI writes or a still is being made or sent (at most 45 reads), every 10 s while the clips are made or joined (30 minutes), else none. */
 export const pollPlan = (b: Board | null): { ms: number; tries: number } | null =>
-  !b ? null : b.status === 'writing' || (b.status === 'draft' && b.scenes.some((x) => x.imageJob && RUNNING.includes(x.imageJob.status))) ? { ms: 4000, tries: 45 } : b.status === 'rendering' || b.status === 'joining' ? { ms: 10_000, tries: 180 } : null;
+  !b ? null : b.status === 'writing' || (b.status === 'draft' && b.scenes.some((x) => x.submitting || (x.imageJob && RUNNING.includes(x.imageJob.status)))) ? { ms: 4000, tries: 45 } : b.status === 'rendering' || b.status === 'joining' ? { ms: 10_000, tries: 180 } : null;
 
 /** What a clip chip says. */
 export const clipLabel = (j: SceneJob | null): string => (!j ? 'Chưa có clip' : failed(j) ? 'Lỗi' : j.status === 'succeeded' ? 'Xong' : j.status === 'running' ? 'Đang làm' : 'Đang chờ');
@@ -116,6 +116,12 @@ export function boardError(e: unknown, fallback: string): string {
     if (/[\u00C0-\u1EF9]/.test(e.message)) return e.message;
   }
   return errorText(e, fallback);
+}
+
+/** Sends one change to board `b` at its rev: the board it answers with, or null once another board was opened meanwhile (that answer must not replace it). */
+export async function sendAction(b: Board, path: string, body: Record<string, unknown>, method: string, selected: () => string | null): Promise<Board | null> {
+  const answer = await api<Board>(`/api/storyboards/${encodeURIComponent(b.id)}${path}`, sendJson(method, { rev: b.rev, ...body }));
+  return selected() === b.id ? answer : null;
 }
 
 /** The board a poll read, unless the one shown is newer (an action answered while the read was on its way). */
@@ -150,11 +156,13 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
   const [aspect, setAspect] = useState('9:16');
   const [drafts, setDrafts] = useState<Record<string, Pick<Scene, 'vi' | 'image' | 'motion'>>>({});
   const latest = useRef<Board | null>(null);
+  const selected = useRef<string | null>(boardId);
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   const ideaId = useId();
   const aspectId = useId();
   const reasonId = useId();
   latest.current = board;
+  selected.current = boardId;
 
   // A board just answered keeps the edits it does not hold yet (a box typed in while another scene was saved).
   const show = useCallback((b: Board) => {
@@ -220,8 +228,10 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
     setBusy(true);
     setError('');
     try {
-      show(await api<Board>(`/api/storyboards/${encodeURIComponent(b.id)}${path}`, sendJson(method, { rev: b.rev, ...body })));
+      const answer = await sendAction(b, path, body, method, () => selected.current);
+      if (answer) show(answer);
     } catch (e) {
+      if (selected.current !== b.id) return; // a refusal for a board no longer open
       setError(boardError(e, 'Không thực hiện được, hãy thử lại.'));
       setReloads((n) => n + 1);
     } finally {

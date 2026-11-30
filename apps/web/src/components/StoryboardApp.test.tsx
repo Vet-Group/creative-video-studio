@@ -2,9 +2,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { appBySlug } from '@/lib/apps';
 import { ApiError } from '@/lib/api';
-import { type Board, BoardList, BoardView, boardError, clipLabel, fresher, pollPlan, renderReason, StoryboardApp } from './StoryboardApp';
+import { type Board, BoardList, BoardView, boardError, clipLabel, fresher, pollPlan, renderReason, StoryboardApp, sendAction } from './StoryboardApp';
 
 const samples = vi.hoisted(() => ({ have: new Set<string>() }));
+const fetched = vi.hoisted(() => ({ answer: null as unknown }));
+vi.mock('@/lib/api', async (orig) => ({ ...(await orig<typeof import('@/lib/api')>()), api: async () => fetched.answer }));
 vi.mock('@/lib/use-samples', async (orig) => ({ ...(await orig<typeof import('@/lib/use-samples')>()), useSamples: () => samples.have }));
 beforeEach(() => {
   samples.have = new Set();
@@ -145,5 +147,19 @@ describe('review fixes', () => {
     const list = (next: string | null) => renderToStaticMarkup(<BoardList openId={null} onOpen={() => {}} onRemove={async () => false} initial={{ boards: [item], next }} />);
     expect(list('b1')).toContain('>Xem thêm</button>');
     expect(list(null)).not.toContain('Xem thêm');
+  });
+});
+
+describe('second review fixes', () => {
+  test('a draft whose still is being sent (no job yet) keeps polling', () => {
+    expect(pollPlan(board({ scenes: [scene(1, { imageJob: null, submitting: true }), scene(2), scene(3)] }))).toEqual({ ms: 4000, tries: 45 });
+  });
+
+  test('an action’s answer is dropped once another board was opened, and applied while its board is still open', async () => {
+    const a = board({ id: 'A' });
+    fetched.answer = board({ id: 'A', rev: 2 });
+    expect(await sendAction(a, '/images', {}, 'POST', () => 'B')).toBeNull();
+    expect(await sendAction(a, '/images', {}, 'POST', () => null)).toBeNull();
+    expect(await sendAction(a, '/images', {}, 'POST', () => 'A')).toBe(fetched.answer);
   });
 });
