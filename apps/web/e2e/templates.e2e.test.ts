@@ -219,10 +219,10 @@ test("Dùng ví dụ này on a company result in Ví dụ gives Try On, Image Ge
   const notice = other.getByRole('region', { name: 'Thông báo' });
   /** The example is on the form with the maker's photos, each field holding them asks for the member's own product. */
   const withExamplePhotos = async (...photos: string[]) => {
-    await expect(notice.getByText('Đã dùng ví dụ, kể cả ảnh. Hãy thay ảnh của ví dụ bằng ảnh sản phẩm của bạn.')).toBeVisible();
+    await expect(notice.getByText('Đã dùng ví dụ, kể cả ảnh. Hãy thay ảnh của ví dụ bằng ảnh của bạn.')).toBeVisible();
     await expect(notice.getByText('Sẵn sàng tạo lại')).toHaveCount(0);
     for (const name of photos) await expect(other.getByRole('img', { name })).toBeVisible();
-    await expect(other.getByRole('note').filter({ hasText: 'Đang dùng ảnh của ví dụ. Thay bằng ảnh sản phẩm của bạn.' }).first()).toBeVisible();
+    await expect(other.getByRole('note').filter({ hasText: 'Đang dùng ảnh của ví dụ. Thay bằng ảnh của bạn.' }).first()).toBeVisible();
   };
 
   await other.goto('/try-on');
@@ -288,8 +288,8 @@ test("on Create, using a company example in Ví dụ fills its settings and the 
   await signIn(page, 'exuse');
   await selectText(page, 'Cửa hàng/Thương hiệu', 'E2E Brand Shop');
   const notice = page.getByRole('region', { name: 'Thông báo' });
-  const made = 'Đã dùng ví dụ, kể cả ảnh. Hãy thay ảnh của ví dụ bằng ảnh sản phẩm của bạn. Cửa hàng của bạn được giữ nguyên.';
-  const reminder = page.getByRole('note').filter({ hasText: 'Đang dùng ảnh của ví dụ. Thay bằng ảnh sản phẩm của bạn.' });
+  const made = 'Đã dùng ví dụ, kể cả ảnh. Hãy thay ảnh của ví dụ bằng ảnh của bạn. Cửa hàng của bạn được giữ nguyên.';
+  const reminder = page.getByRole('note').filter({ hasText: 'Đang dùng ảnh của ví dụ. Thay bằng ảnh của bạn.' });
   /** The example's settings and photo are on the form, the photo marked as the example's; its store is not, and the member's stays. */
   const asShown = async () => {
     await expect(notice.getByText(made)).toBeVisible();
