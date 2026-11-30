@@ -8,7 +8,7 @@ type Rule = { label: string; white: boolean; tolerance: number; coverage: number
 /** The published main-image rules as dlazy's table has them; a marketplace can change its own, so the panel says to check its page. */
 export const MARKETS: Record<Market, Rule> = {
   amazon: { label: 'Amazon', white: true, tolerance: 2, coverage: 0.98, minSide: 1000, goodSide: 1600, fill: 0.85, alpha: false, square: false, maxBytes: 10 * 1024 * 1024, formats: ['image/jpeg', 'image/png'] },
-  tiktok: { label: 'TikTok Shop', white: false, tolerance: 8, coverage: 0, minSide: 800, goodSide: 1600, fill: 0.6, alpha: false, square: 'square-or-3:4', maxBytes: 5 * 1024 * 1024, formats: ['image/jpeg', 'image/png'] },
+  tiktok: { label: 'TikTok Shop', white: true, tolerance: 8, coverage: 0.9, minSide: 800, goodSide: 1600, fill: 0.6, alpha: false, square: 'square-or-3:4', maxBytes: 5 * 1024 * 1024, formats: ['image/jpeg', 'image/png', 'image/webp'] }, // guides ask for a plain white or very light background (the looser tolerance and coverage); their sizes differ (600 or 800 px), so check Seller Center
   temu: { label: 'Temu', white: true, tolerance: 6, coverage: 0.95, minSide: 800, goodSide: 1350, fill: 0.7, alpha: false, square: true, maxBytes: 3 * 1024 * 1024, formats: ['image/jpeg', 'image/png'] },
   shopee: { label: 'Shopee', white: false, tolerance: 10, coverage: 0, minSide: 500, goodSide: 1024, fill: 0.55, alpha: false, square: true, maxBytes: 2 * 1024 * 1024, formats: ['image/jpeg', 'image/png'] },
   shopify: { label: 'Shopify', white: false, tolerance: 12, coverage: 0, minSide: 1024, goodSide: 2048, fill: 0, alpha: true, square: false, maxBytes: 20 * 1024 * 1024, formats: ['image/jpeg', 'image/png', 'image/webp'] },

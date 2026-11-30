@@ -80,9 +80,17 @@ describe('checkFor', () => {
     expect(checks.find((c) => c.text.startsWith('Sản phẩm'))).toEqual({ level: 'warn', text: 'Sản phẩm chỉ chiếm khoảng 60% khung, nên từ 85%' });
   });
 
+  it('asks TikTok Shop for a plain light background and takes a WebP', () => {
+    const light: Measure = { width: 1600, height: 1600, edge: Array(400).fill(6), fill: 0.7, alpha: false };
+    const checks = checkFor('tiktok', light, { type: 'image/webp', size: 1_000_000 });
+    expect(levels(checks)).toEqual(['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'look']);
+    expect([checks[0]!.text, checks[4]!.text]).toEqual(['Nền trắng tinh ở mép ảnh', 'Định dạng WEBP']);
+    expect(checkFor('tiktok', { ...light, edge: Array(400).fill(60) }, jpeg)[0]).toEqual({ level: 'fail', text: 'Nền chưa trắng tinh: 0% mép ảnh đạt, cần 90%' });
+  });
+
   it('reads the sides, the ratio, transparency, the format and the size by marketplace', () => {
     const portrait: Measure = { width: 1200, height: 1600, edge: Array(400).fill(30), fill: 0.7, alpha: true };
-    expect(checkFor('tiktok', portrait, { type: 'image/png', size: 1_000_000 }).map((c) => c.text)).toEqual(['Cạnh dài 1600 px', 'Tỉ lệ 1:1 hoặc 3:4', 'Sản phẩm chiếm khoảng 70% khung', 'Ảnh có vùng trong suốt: sàn có thể đổi thành nền đen', 'Định dạng PNG', 'Dung lượng dưới 5 MB', 'Tự xem lại: không chữ, logo thừa, hình mờ, viền hay ghép nhiều ảnh']);
+    expect(checkFor('tiktok', portrait, { type: 'image/png', size: 1_000_000 }).map((c) => c.text)).toEqual(['Nền chưa trắng tinh: 0% mép ảnh đạt, cần 90%', 'Cạnh dài 1600 px', 'Tỉ lệ 1:1 hoặc 3:4', 'Sản phẩm chiếm khoảng 70% khung', 'Ảnh có vùng trong suốt: sàn có thể đổi thành nền đen', 'Định dạng PNG', 'Dung lượng dưới 5 MB', 'Tự xem lại: không chữ, logo thừa, hình mờ, viền hay ghép nhiều ảnh']);
     expect(checkFor('shopee', portrait, { type: 'image/webp', size: 3_000_000 }).filter((c) => c.level === 'fail').map((c) => c.text)).toEqual(['Cần ảnh vuông 1:1', 'Ảnh có vùng trong suốt: sàn có thể đổi thành nền đen', 'Định dạng chưa đúng, hãy xuất JPG', 'Dung lượng quá 2 MB']);
     expect(checkFor('amazon', { ...amazonReady, width: 800, height: 800 }, jpeg)[1]).toEqual({ level: 'fail', text: 'Cạnh dài 800 px, cần ít nhất 1000 px' });
     expect(checkFor('shopify', { ...amazonReady, width: 1500, height: 1500, alpha: true }, { type: 'image/webp', size: 100 }).map((c) => c.level)).toEqual(['warn', 'ok', 'ok', 'look']);

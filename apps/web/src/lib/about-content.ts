@@ -198,7 +198,7 @@ const create: AboutPage = {
           cols: 3,
           cards: [
             { tag: 'Vòng lặp ngắn', title: '2–5 giây', text: 'Sản phẩm xoay, vải lay nhẹ và vòng lặp cho trang sản phẩm hay ảnh đại diện. Đủ rẻ để thử thoải mái.' },
-            { tag: 'Điểm cân bằng', title: '6–10 giây', text: 'Độ dài chuẩn cho quảng cáo, Reels và video trang sản phẩm. Đủ cho một chuyển động rõ ràng và một nhịp dừng.' },
+            { tag: 'Điểm cân bằng', title: '6–10 giây', text: 'Độ dài thử rẻ nhất cho quảng cáo, Reels và video trang sản phẩm, không phải độ dài chuẩn. Đủ cho một chuyển động rõ ràng và một nhịp dừng.' },
             { tag: 'Kể chuyện', title: '10–30 giây', text: 'Đi một vòng, chuyển máy, clip chiến dịch ngắn. Kling O3 Pro, Kling 3.0 Pro, Seedance 2.0, Wan 2.7, Grok Imagine 1.5 và MiniMax H3 Max tới 15 giây, FLUX 3 tới 20 và Seedance 2.5 Reference tới 30.' },
           ],
         },
@@ -226,7 +226,7 @@ const create: AboutPage = {
       kicker: 'Nền tảng',
       title: 'Video có tự đổi cỡ cho Reels và TikTok không?',
       blocks: [
-        'Không, và đó là chủ ý. Bạn chọn tỉ lệ trước khi chạy, và mọi mô hình đều có 9:16. Không có gì tự đổi cỡ sau đó, vì cắt một video đã xong là bỏ đi một phần chuyển động.',
+        'Không, và đó là chủ ý. Bạn chọn tỉ lệ trước khi chạy, và mọi mô hình đều có 9:16. Không có gì tự đổi cỡ sau đó, và ứng dụng không cắt video đã xong vì như vậy là bỏ đi một phần chuyển động. Khi cần thêm một khung khác, mục "Tải theo tỉ lệ khác" trong chi tiết video ở Thư viện cho bản 9:16 hoặc 4:5 miễn phí bằng cách thêm nền mờ hoặc nền đen quanh video thay vì cắt. Bản có nền thêm vẫn phải giữ chữ và sản phẩm trong vùng an toàn của nền tảng.',
         'Tạo bản thứ hai cho nền tảng thứ hai tốn thêm một lần chạy. Đổi lại, mỗi bản được dựng cho đúng khung của nó thay vì bị ép vào, điều quan trọng nhất với video dọc, nơi một bản cắt từ khung khác dễ cắt mất chân người mẫu.',
       ],
     },
@@ -238,13 +238,14 @@ const create: AboutPage = {
         {
           table: [
             ['Vị trí', 'Nên tạo gì', 'Tỉ lệ', 'Độ dài'],
-            ['Quảng cáo Reels và TikTok', 'Một chuyển động rõ, gây chú ý ngay giây đầu', '9:16', '6–10 giây'],
+            ['Quảng cáo Reels và TikTok', 'Mỗi clip là một nhịp: một chuyển động rõ, gây chú ý trong 3 giây đầu', '9:16', '15–30 giây (ghép 2–3 clip)'],
             ['Bảng tin Instagram, Facebook', 'Vòng lặp xem hiểu cả khi tắt tiếng', '1:1', '3–6 giây'],
             ['Trang sản phẩm', 'Chuyển động nhẹ, khoe chất vải và form dáng', '1:1', '2–5 giây'],
             ['Email marketing', 'Vòng lặp ngắn với khung hình đầu đẹp', '1:1', '2–5 giây'],
             ['Video sản phẩm trên sàn', 'Video dọc giới thiệu sản phẩm', '9:16', '6–15 giây'],
           ],
         },
+        'Một clip chỉ là một nhịp của quảng cáo: ghép 2–3 clip khi dựng để được khoảng 15–30 giây, còn 5–10 giây chỉ nên dùng để thử hook. TikTok là nền tảng bật tiếng, nên khi dựng hãy thêm âm thanh đang thịnh hành hoặc có bản quyền, vì clip tạo ra không có nhạc nền.',
         'Email là trường hợp khó. Nhiều ứng dụng email không phát video, nên khung hình đầu là thứ phần lớn người nhận sẽ thấy. Hãy chọn ảnh mở đầu đẹp cả khi đứng yên, và gắn đường dẫn tới clip thay vì trông vào việc video tự phát.',
       ],
     },
@@ -1133,17 +1134,18 @@ const marketing: AboutPage = {
     {
       kicker: 'Nơi chạy',
       title: 'Quảng cáo UGC Thử đồ hiệu quả nhất ở đâu?',
-      lead: 'Video quảng cáo kiểu UGC được làm trước hết cho quảng cáo mạng xã hội. Khung dọc, dáng quay cầm tay và nhịp nhanh đều nhắm vào những bảng tin nơi người xem quyết định trong chưa tới hai giây có xem tiếp hay không.',
+      lead: 'Video quảng cáo kiểu UGC được làm trước hết cho quảng cáo mạng xã hội. Khung dọc, dáng quay cầm tay và nhịp nhanh đều nhắm vào những bảng tin nơi người xem quyết định trong 3 giây đầu có xem tiếp hay không.',
       blocks: [
         {
           table: [
             ['Vị trí', 'Nên tạo gì', 'Tỉ lệ', 'Độ dài'],
-            ['Quảng cáo Meta và TikTok', 'Hook mạnh, khoảnh khắc thử đồ, một cảnh kết', '9:16', '8–10 giây'],
+            ['Quảng cáo Meta và TikTok', 'Mỗi clip là một nhịp: hook mạnh, khoảnh khắc thử đồ, một cảnh kết', '9:16', '15–30 giây (ghép 2–3 clip)'],
             ['Reels và Stories tự nhiên', 'Mở đầu nhẹ hơn, nhiều thời gian hơn cho trang phục', '9:16', '10 giây'],
             ['Thử A/B hook', 'Cùng người mẫu, sản phẩm và bối cảnh, chỉ đổi hook', '9:16', '5 giây'],
             ['Bài đăng bảng tin', 'Khung vuông không bị cắt khi lên lưới', '1:1', '6–10 giây'],
           ],
         },
+        'Ghép 2–3 clip khi dựng để quảng cáo dài khoảng 15–30 giây; 5–10 giây chỉ nên dùng để thử hook. TikTok là nền tảng bật tiếng, nên khi dựng hãy thêm âm thanh đang thịnh hành hoặc có bản quyền, vì clip tạo ra không có nhạc nền.',
         'Hãy coi đây là phương án thay cho một đợt nội dung của người ảnh hưởng chứ không thay người ảnh hưởng. Dùng clip tạo ra để tìm hook và góc nhìn hiệu quả, rồi đầu tư vào hợp tác thật khi đã biết điều gì bán được.',
       ],
     },
@@ -1191,7 +1193,7 @@ const marketing: AboutPage = {
           cols: 3,
           cards: [
             { tag: 'Một nhịp', title: '5 giây', text: 'Một cú chốt: hook xuất hiện và sản phẩm trả lời ngay. Cách rẻ nhất để thử.' },
-            { tag: 'Điểm cân bằng', title: '6–8 giây', text: 'Đủ chỗ cho hook, khoảnh khắc sản phẩm và một cảnh kết. Độ dài chuẩn cho quảng cáo trên bảng tin.' },
+            { tag: 'Điểm cân bằng', title: '6–8 giây', text: 'Đủ chỗ cho hook, khoảnh khắc sản phẩm và một cảnh kết. Độ dài thử rẻ nhất mà vẫn có đủ ba phần, không phải độ dài chuẩn của quảng cáo.' },
             { tag: 'Kể chuyện', title: '9–10 giây', text: 'Thêm một hai cảnh quay, cho clip kể trọn câu chuyện hơn.' },
           ],
         },
@@ -1344,7 +1346,7 @@ const advanced: AboutPage = {
           cols: 3,
           cards: [
             { tag: 'Một nhịp', title: 'Ngắn', text: 'Một cú chốt: hook xuất hiện và sản phẩm trả lời ngay. Cách rẻ nhất để thử.' },
-            { tag: 'Điểm cân bằng', title: 'Vừa', text: 'Đủ chỗ cho hook, khoảnh khắc sản phẩm và một cảnh kết. Độ dài chuẩn cho quảng cáo trên bảng tin.' },
+            { tag: 'Điểm cân bằng', title: 'Vừa', text: 'Đủ chỗ cho hook, khoảnh khắc sản phẩm và một cảnh kết. Độ dài thử rẻ nhất mà vẫn có đủ ba phần, không phải độ dài chuẩn của quảng cáo.' },
             { tag: 'Kể chuyện', title: 'Dài', text: 'Thêm một hai cảnh quay, cho clip kể trọn câu chuyện hơn.' },
           ],
         },
