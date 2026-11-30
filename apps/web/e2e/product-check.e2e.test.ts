@@ -36,6 +36,9 @@ async function runListing(page: Page, file: string, shot: keyof typeof SHOTS): P
 
 const qcOf = async (id: string) => ((await db.query('select qc from jobs where id = $1', [id])).rows[0] as { qc: { status: string; issues?: unknown } | null }).qc;
 const card = (page: Page, shot: keyof typeof SHOTS) => page.locator('.job-card').filter({ has: page.getByRole('heading', { name: `Bộ ảnh listing · ${SHOTS[shot]}`, level: 3 }) });
+/** Waits out the History panel's fade-in and the colours a theme switch fades, as apps.e2e does, so axe reads settled colours. */
+const settled = (page: Page) =>
+  page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition || (a instanceof CSSAnimation && a.animationName === 'panel-in')).map((a) => a.finished.catch(() => {}))));
 const openHistory = async (page: Page) => {
   await page.goto('/apps/listing-set');
   await openTab(page, 'Lịch sử');
@@ -131,6 +134,7 @@ test('the flagged card takes a 44 px tap on Làm lại and passes axe in light a
     expect([width, box.width >= 44, box.height >= 44]).toEqual([width, true, true]);
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
+      await settled(page);
       const found = (await new AxeBuilder({ page }).include('.job-card:has(.qc-flag)').analyze()).violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
       expect([width, scheme, found.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)]).toEqual([width, scheme, []]);
     }
@@ -139,6 +143,7 @@ test('the flagged card takes a 44 px tap on Làm lại and passes axe in light a
   await page.goto('/library');
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
+    await settled(page);
     await expect(page.locator(`article[data-clip-id="${flagged}"] .qc-flag`)).toBeVisible();
     const found = (await new AxeBuilder({ page }).include(`article[data-clip-id="${flagged}"]`).analyze()).violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect([scheme, found.map((v) => v.id)]).toEqual([scheme, []]);
