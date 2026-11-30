@@ -1,6 +1,7 @@
 // Browser-side helpers: the JSON fetch wrapper and the shapes of the API responses the pages read.
 
 import type { FailureReason } from './job-failure';
+import type { QcView } from './qc';
 import { loginFor } from './return-to';
 
 export class ApiError extends Error {
@@ -135,6 +136,8 @@ export interface TrayJob {
   poseRef: string | null;
   /** A pose generator result's face likeness to its model photo, set by the worker (the cosine of two faces, 2 decimals), or why there is none; null for any other job and while it is not scored. */
   faceMatch: { score: number } | { noFace: 'model' | 'result' } | null;
+  /** The product check of a succeeded image result (lib/qc.ts); null when it was not checked. */
+  qc: QcView | null;
   /** A product recolor or video edit job's colour (#RRGGBB) and a listing set job's shot (an id of LISTING_SHOTS); null for any other job. */
   color: string | null;
   shot: string | null;
@@ -161,6 +164,8 @@ export interface Clip {
   /** The clip's own length to 0.1 s once the worker recorded it (null before); durationSec is the length asked. */
   lengthSec?: number | null;
   feature: string;
+  /** The product check of an image result (lib/qc.ts); null when it was not checked. */
+  qc: QcView | null;
   mediaType: 'video' | 'image';
   resolution: string | null;
   isMock: boolean;

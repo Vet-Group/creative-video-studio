@@ -4,6 +4,7 @@ import { pool } from '@/lib/auth';
 import { downloadName, EXAMPLE_ORDER, extensionOf, ICT_DAY, LIBRARY_LISTED, LIVE_CLIP, OWN_PROMPT, SHAPE, SHAPE_JOIN } from '@/lib/clips';
 import { GALLERY_SAMPLES } from '@/lib/examples';
 import { BOARD_ID } from '@/lib/library-boards';
+import { qcView } from '@/lib/qc';
 import { guard } from '@/lib/session';
 
 const PAGE = 24;
@@ -85,7 +86,7 @@ export async function GET(request: Request) {
 
   const [clips, creators, stores, shapes, unmarked] = await Promise.all([
     pool.query(
-      `select j.id, j.user_id, u.name as creator_name, u.system as creator_system, j.created_at, ${ICT_DAY} as day, j.model, m.label as model_label, ${SHAPE} as shape, j.duration_s, o.duration_ms as output_ms, j.is_mock, j.feature, j.params, o.mime as output_mime, o.filename as output_filename,
+      `select j.id, j.user_id, u.name as creator_name, u.system as creator_system, j.created_at, ${ICT_DAY} as day, j.model, m.label as model_label, ${SHAPE} as shape, j.duration_s, o.duration_ms as output_ms, j.is_mock, j.feature, j.params, j.qc, o.mime as output_mime, o.filename as output_filename,
               j.output_asset_id, j.poster_asset_id, j.store_id, case when not s.hidden or $12::boolean then s.name end as store_name, coalesce(c.usd, 0)::numeric(12, 4)::text as cost_usd, coalesce(c.is_final, false) as cost_final, v.verdict, v.fault, v.featured, v.marked_by, ${OWN_PROMPT} as prompt,
               exists (select 1 from favorites f where f.job_id = j.id and f.user_id = $6) as favorite,
               array(select bi.board_id from library_board_items bi join library_boards b on b.id = bi.board_id where bi.job_id = j.id and b.user_id = $6 and b.workspace_id = $15) as board_ids,
@@ -157,6 +158,7 @@ export async function GET(request: Request) {
       // What the company paid is its own figure (docs/WORKSPACES.md §3): another workspace gets null.
       costUsd: company ? r.cost_usd : null,
       costFinal: r.cost_final,
+      qc: qcView({ status: 'succeeded', feature: r.feature, qc: r.qc }), // every Library clip succeeded (LIVE_CLIP)
       verdict: r.verdict ? { verdict: r.verdict, fault: r.fault, featured: r.featured, markedBy: r.marked_by } : null,
       favorite: r.favorite,
       boardIds: r.board_ids,

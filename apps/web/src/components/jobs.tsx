@@ -444,7 +444,8 @@ export function JobsProvider({ userId, page, children }: { userId: string; page?
       inFlight.current = true;
       return setData((cur) => (cur.failed ? cur : { ...cur, failed: true }));
     }
-    inFlight.current = r.jobs.some((j) => !FINISHED.includes(j.status));
+    // A product check still running keeps the 5 s poll too, so its flag shows on the card soon after the result.
+    inFlight.current = r.jobs.some((j) => !FINISHED.includes(j.status) || j.qc?.status === 'pending');
     const finished = r.jobs.filter((j) => FINISHED.includes(j.status) && j.finishedAt);
     const times = finished.map((j) => Date.parse(j.finishedAt!));
     setData({ jobs: r.jobs, workerOffline: r.workerOffline, clips: r.clips, queue: r.queue ?? null, loaded: true, failed: false, lastFinished: Math.max(0, ...times) });

@@ -1,3 +1,4 @@
+import { QC_FEATURES } from '@cvs/core/qc';
 import { expect, test } from 'vitest';
 import { appBySlug, splitImages } from './apps';
 import { alignInputs, asExample, exampleFrom, lostInputs, nothingNote, nothingRefilled, placesOf, queryOf, refillFrom, reuseHref, skippedNote, tryOnPlaces, tryOnSlots } from './reuse';
@@ -12,6 +13,10 @@ test('the reuse link opens the page that made the job, with the job to refill fr
   expect(reuseHref({ id: 'j 7', feature: 'video' })).toBe('/create?reuse=j%207');
   expect(reuseHref({ id: 'j8', feature: 'motion_control' })).toBe('/apps/motion-control?reuse=j8'); // its form refills since History saves it as a template
   expect(reuseHref({ id: 'j9', feature: 'media_optimizer' })).toBeNull(); // still to come
+});
+
+test("every feature the product check covers has a reuse link, so a flagged result's Làm lại always shows", () => {
+  for (const feature of QC_FEATURES) expect(reuseHref({ id: 'j', feature }), feature).not.toBeNull();
 });
 
 test('a page refills from a job (?reuse=) before a saved template (?template=), and from nothing otherwise', () => {

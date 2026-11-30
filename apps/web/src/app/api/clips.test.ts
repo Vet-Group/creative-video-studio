@@ -203,7 +203,7 @@ describe('GET /api/library', () => {
     expect(ids.indexOf(a)).toBeLessThan(ids.indexOf(b)); // newest first
     expect(body.clips.find((c) => c.id === a)).toEqual({
       id: a, creator: { id: alice.id, name: 'Nguyễn Văn Đạt', system: false }, createdAt: '2026-10-22T17:30:00.000Z', modelId: 'fal-test', modelLabel: 'Fal test', ratio: '1:1', durationSec: 8, lengthSec: null,
-      feature: 'video', mediaType: 'video', resolution: null, isMock: false, videoAssetId: 'lib-a-video', posterAssetId: 'lib-a-poster', storeId: null, storeName: null, costUsd: '1.6000', costFinal: true, verdict: { verdict: 'fail', fault: 'flicker', featured: false, markedBy: alice.id },
+      feature: 'video', mediaType: 'video', resolution: null, isMock: false, videoAssetId: 'lib-a-video', posterAssetId: 'lib-a-poster', storeId: null, storeName: null, costUsd: '1.6000', costFinal: true, qc: null, verdict: { verdict: 'fail', fault: 'flicker', featured: false, markedBy: alice.id },
       favorite: false, boardIds: [], example: false, productType: null, prompt: null, canEdit: false, mine: false, downloadName: expect.stringMatching(/^20261023-nguyen-van-dat-lib-a\.mp4$/),
     });
     expect(body.clips.find((c) => c.id === b)).toMatchObject({ isMock: true, costFinal: false, verdict: null, canEdit: true }); // bob is the creator
@@ -897,7 +897,7 @@ describe('GET /api/jobs/:id', () => {
     const res = await detail(bob.cookie, id);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      id, userId: alice.id, status: 'succeeded', error: null, isMock: false, feature: 'video', resolution: null, presetId: 'gentle-push-in', prompt: 'a prompt', enhance: false, enhancedPrompt: null, audio: null, orientation: null, view: null, breed: null, style: null, product: null, name: null, ratio: '1:1', garments: null, pose: null, poseText: null, poseRef: null, faceMatch: null, background: null, color: null, swap: null, shot: null, effect: null, format: null, hook: null, location: null, brief: null, script: null, roles: null, highlights: null, brand: false, hookText: null, ending: null, endText: null, endTextPos: null, traits: null, durationSec: 8, modelId: 'fal-test',
+      id, userId: alice.id, status: 'succeeded', error: null, isMock: false, feature: 'video', resolution: null, presetId: 'gentle-push-in', prompt: 'a prompt', enhance: false, enhancedPrompt: null, audio: null, orientation: null, view: null, breed: null, style: null, product: null, name: null, ratio: '1:1', garments: null, pose: null, poseText: null, poseRef: null, faceMatch: null, qc: null, background: null, color: null, swap: null, shot: null, effect: null, format: null, hook: null, location: null, brief: null, script: null, roles: null, highlights: null, brand: false, hookText: null, ending: null, endText: null, endTextPos: null, traits: null, durationSec: 8, modelId: 'fal-test',
       storeId: 'store-ok', storeLost: false, modelLabel: 'Fal test', inputCount: 3, inputIds: ['d-in-2', 'd-in-gone', 'd-in-1'], outputAssetId: `${id}-video`, posterAssetId: `${id}-poster`,
       images: [{ id: 'd-in-2', filename: 'in.png', width: null, height: null, mime: 'image/png', durationMs: null }, { id: 'd-in-1', filename: 'in.png', width: null, height: null, mime: 'image/png', durationMs: null }],
       endFrame: null, videoRef: null, clips: [], poseImages: [], batchItems: null,
@@ -979,6 +979,13 @@ describe('GET /api/jobs/:id', () => {
     const scored = await pose({});
     await pool.query(`update jobs set face_match = '{"score": 0.72}' where id = $1`, [scored]);
     expect(await (await detail(alice.cookie, scored)).json()).toMatchObject({ faceMatch: { score: 0.72 } });
+    // The product check comes as its Fail labels, in the detail and the Library alike, never with the model's notes.
+    await pool.query(`update jobs set qc = $2 where id = $1`, [scored, { status: 'flagged', pendingAt: new Date().toISOString(), reasons: ['deformed'], issues: [{ type: 'shape', note: 'secret note' }] }]);
+    const checked = await (await detail(alice.cookie, scored)).json();
+    expect(checked.qc).toEqual({ status: 'flagged', reasons: ['Sản phẩm biến dạng hoặc thêm chi tiết'] });
+    const listed = ((await (await GET_LIBRARY(req('/api/library', bob.cookie))).json()) as { clips: { id: string; qc: unknown }[] }).clips.find((c) => c.id === scored);
+    expect(listed?.qc).toEqual(checked.qc);
+    expect(JSON.stringify([checked, listed])).not.toContain('secret note');
   });
 
   test("gives Reuse a pose generator job's pose photo, and the pose photos of its Run that still exist, to the creator only", async () => {

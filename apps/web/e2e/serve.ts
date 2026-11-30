@@ -20,6 +20,9 @@ process.env.DATABASE_URL = db.url;
 process.env.S3_BUCKET = dbName.replaceAll('_', '-'); // bucket names take no underscores
 process.env.CVS_MOCK_RUN_MS = '4000';
 process.env.CVS_FAKE_SUGGEST = '1'; // the worker's suggestions come from a stand-in (apps/worker/src/suggest.ts), never fal
+// The product check of the listing set's mock results comes from a stand-in too (apps/worker/src/qc.ts fakeChecker): a product photo named qc-flag* is flagged.
+process.env.CVS_FAKE_QC = '1';
+process.env.CVS_QC_FEATURES = 'listing_set';
 // The specs run with no social login (no login buttons), whatever the developer's .env holds, and with a known support email on /privacy.
 // They never reach a paid provider either: without these keys the e2e worker has only the mock adapters.
 // Empty, not deleted: scripts/next.ts and the worker's storage load .env, which fills in a missing variable but leaves a set one.

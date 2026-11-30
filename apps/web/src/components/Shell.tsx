@@ -12,6 +12,7 @@ import { downloadCompressed, downloadCompressedVideo } from '@/lib/compress-down
 import { hdHref, hdOf } from '@/lib/draft-hd';
 import { typicalLabel, waitProgress } from '@/lib/explore';
 import { faceMatchLabel } from '@/lib/face-match';
+import { qcNote } from '@/lib/qc';
 import { featureLabel } from '@/lib/features';
 import { cardTitleOfFormat } from '@/lib/marketing';
 import { canReuse, refillFrom, reuseHref } from '@/lib/reuse';
@@ -29,6 +30,7 @@ import { CompareSlider } from './CompareSlider';
 import { ConfirmHost, confirmDialog } from './Confirm';
 import { FalLowNotice } from './FalLowNotice';
 import { ImageViewer } from './ImageViewer';
+import { QcFlag } from './QcFlag';
 import { ImpersonationBanner } from './ImpersonationBanner';
 import { EmptyArt } from './EmptyArt';
 import { Icon, type IconName } from './Icon';
@@ -340,6 +342,14 @@ function HistoryCard({ job, isAdmin, select, selectBatch, onView }: { job: TrayJ
           {typical && ` · ${typical}`}
         </p>
         {faceMatchLabel(job.faceMatch) && <p className="muted">{faceMatchLabel(job.faceMatch)}</p>}
+        {/* A flagged result's one paid action is Làm lại, the same rerun as Chạy lại, by the reasons. */}
+        <QcFlag qc={job.qc}>
+          {job.status === 'succeeded' && reuseHref(job) && (
+            <button type="button" className="job-reuse" title="Làm lại: gửi ngay với cùng cài đặt" disabled={sending} onClick={() => void rerun()}>
+              <Icon name="arrow" /> Làm lại
+            </button>
+          )}
+        </QcFlag>
         {/* As on Fash, the words, each input and the result can go on the form beside the History. */}
         {job.text && <JobPrompt text={job.text} onUse={form?.prompt && (() => form.prompt!(job.text!))} />}
         {/* A Motion Control job's inputs are a character image and a reference video: they go back together through Dùng lại, not one by one. */}
@@ -405,7 +415,7 @@ function HistoryCard({ job, isAdmin, select, selectBatch, onView }: { job: TrayJ
               <Icon name="arrow" /> {twinRetryText(job).button}
             </button>
           )}
-          {job.status === 'succeeded' && reuseHref(job) && (
+          {job.status === 'succeeded' && reuseHref(job) && job.qc?.status !== 'flagged' && (
             <button type="button" className="job-reuse" title="Chạy lại: gửi ngay với cùng cài đặt" disabled={sending} onClick={() => void rerun()}>
               <Icon name="arrow" /> Chạy lại
             </button>
@@ -636,6 +646,7 @@ export function Tray({ feature, format }: { feature?: string; format?: string })
           alt={cardTitle(viewed)}
           placeholder={`/api/assets/${viewed.posterAssetId ?? viewed.outputAssetId}/content`}
           downloadId={viewed.outputAssetId!}
+          note={qcNote(viewed.qc)}
           onPrev={at > 0 ? () => setViewing(shown[at - 1]!.id) : undefined}
           onNext={at < shown.length - 1 ? () => setViewing(shown[at + 1]!.id) : undefined}
           onClose={() => setViewing(null)}

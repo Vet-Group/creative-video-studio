@@ -18,7 +18,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) })); //
 
 const clip = (mediaType: Clip['mediaType']): Clip => ({
   id: 'c1', creator: { id: 'u1', name: 'An' }, createdAt: '2026-11-14T00:00:00Z', modelId: 'm', modelLabel: 'Model', ratio: '9:16', durationSec: 5, feature: 'video', mediaType, resolution: null, isMock: false,
-  videoAssetId: 'a1', posterAssetId: null, storeId: null, storeName: null, costUsd: '1.00', costFinal: true, verdict: null, favorite: false, example: false, productType: null, prompt: null, canEdit: false, mine: false, downloadName: 'out',
+  videoAssetId: 'a1', posterAssetId: null, storeId: null, storeName: null, costUsd: '1.00', costFinal: true, qc: null, verdict: null, favorite: false, example: false, productType: null, prompt: null, canEdit: false, mine: false, downloadName: 'out',
 });
 const detail = (c: Clip) => renderToStaticMarkup(<ClipDetail clips={[c]} index={0} admin={false} onIndex={() => undefined} onChange={() => undefined} />);
 
@@ -76,6 +76,29 @@ test('the marks and Reuse sit in the pinned footer, and Chạy lại is the quie
   expect(detail({ ...own, mine: false })).not.toContain('Chạy lại');
 });
 
+test('a flagged result shows its reasons to everyone, and its creator one paid action, Làm lại, where Chạy lại was', () => {
+  const qc = { status: 'flagged' as const, reasons: ['Sai màu'] };
+  const own: Clip = { ...clip('image'), feature: 'listing_set', mine: true, canEdit: true, qc };
+  const html = detail(own);
+  expect(html).toContain('Sản phẩm có thể đã bị đổi');
+  expect(html).toContain('<li>Sai màu</li>');
+  expect(html).toContain('<button type="button" class="lightbox-reuse lightbox-rerun">Làm lại · $1.00</button>');
+  expect(html).not.toContain('Chạy lại');
+  const other = detail({ ...own, mine: false, canEdit: false });
+  expect(other).toContain('Sản phẩm có thể đã bị đổi');
+  expect(other).not.toContain('Làm lại');
+  // A check still running, or one that passed, shows nothing; the rerun keeps its own name.
+  for (const status of ['pending', 'ok', 'error'] as const) expect(detail({ ...own, qc: { status, reasons: [] } })).not.toMatch(/Sản phẩm có thể|Đang kiểm|Làm lại/);
+});
+
+test('a flagged result shows the flag on its Library card', () => {
+  const card = (c: Clip) => renderToStaticMarkup(<ClipCard clip={c} view="grid" onChange={() => undefined} onDeleted={() => undefined} onOpen={() => undefined} />);
+  const flagged: Clip = { ...clip('image'), qc: { status: 'flagged', reasons: ['Sai màu'] } };
+  expect(card(flagged)).toContain('Sản phẩm có thể đã bị đổi');
+  expect(card(flagged)).not.toContain('Làm lại');
+  expect(card(clip('image'))).not.toContain('Sản phẩm có thể đã bị đổi');
+});
+
 test('a long recipe text shows its first lines and Xem thêm; a short one shows whole', () => {
   const long = renderToStaticMarkup(<RecipeText label="Mô tả" text={'một ý dài '.repeat(30)} />);
   expect(long).toContain('<p data-clamped="">');
@@ -107,7 +130,7 @@ test("an image's detail opens the picture in the image tools (Xoá nền, Tăng 
 
 const sample: Clip = {
   id: 'job-1', creator: { id: 'u1', name: 'Mai' }, createdAt: '2026-11-14T01:04:00.000Z', modelId: 'seedance', modelLabel: 'Seedance 1.5 Pro', ratio: '9:16', durationSec: 5,
-  feature: 'video', mediaType: 'video', resolution: null, isMock: false, videoAssetId: 'vid-1', posterAssetId: 'poster-1', storeId: null, storeName: null, costUsd: '0.1000', costFinal: true,
+  feature: 'video', mediaType: 'video', resolution: null, isMock: false, videoAssetId: 'vid-1', posterAssetId: 'poster-1', storeId: null, storeName: null, costUsd: '0.1000', costFinal: true, qc: null,
   verdict: null, favorite: false, example: false, productType: null, prompt: null, canEdit: true, mine: true, downloadName: '20261114-mai-job-1.mp4',
 };
 const card = (c: Clip, view: 'grid' | 'list' = 'grid') => renderToStaticMarkup(<ClipCard clip={c} view={view} onChange={() => undefined} onDeleted={() => undefined} onOpen={() => undefined} />);

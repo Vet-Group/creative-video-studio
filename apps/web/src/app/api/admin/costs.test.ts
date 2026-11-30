@@ -688,6 +688,24 @@ describe('LLM calls on the Costs page', () => {
     expect(p.capUsage.usd).toBe('0.0000');
   });
 
+  test("shows the product check on a line of its own, booked on its job's member, and counts it toward no cap", async () => {
+    const { bookLlm } = await import('@cvs/core/ledger');
+    const QM = '2031-12';
+    await open('qj1', 'alice', 't3', 's1', 'fal', '2031-12-10T03:00:00Z', '0.1500');
+    expect(await bookLlm(pool, { qc: 'qj1' }, { costUsd: 0.002, provider: 'fal', model: 'google/gemini-2.5-flash' })).toBe(true);
+    expect(await bookLlm(pool, { enhance: 'qj1' }, { costUsd: 0.0004, provider: 'fal', model: 'google/gemini-2.5-flash' })).toBe(true);
+    const p = (await page(QM)) as Page & { byFeature: { id: string; name: string; usd: string }[] };
+    expect(p.byFeature.map((f) => [f.id, f.name, f.usd])).toEqual([
+      ['video', 'Tạo video', '0.1500'],
+      ['qc', 'Kiểm sản phẩm (AI)', '0.0020'],
+      ['llm', 'LLM (Dịch/Gợi ý/Cải thiện) và Smart Remake', '0.0004'],
+    ]);
+    expect(p.byStore.map((s) => [s.id, s.usd])).toEqual([['s1', '0.1524']]);
+    expect(p.capUsage.usd).toBe('0.1500');
+    const line = await (await jobsRoute.GET(call(admin.cookie, `/api/admin/costs/jobs?month=${QM}&by=feature&id=qc`))).json();
+    expect(line).toMatchObject({ jobs: [{ jobId: 'qj1', usd: '0.0020' }], more: 0, llm: null });
+  });
+
   test('a Smart Remake’s fal calls show on the LLM line but count in the video budget, as the caps count them', async () => {
     const { bookLlm } = await import('@cvs/core/ledger');
     await pool.query(`insert into analyses (id, user_id, team_id, store_id, source_key, status, created_at, workspace_id) values ('ra1', 'alice', 't3', 's1', 's', 'succeeded', '2031-11-10T03:00:00Z', 'ws_vet')`);

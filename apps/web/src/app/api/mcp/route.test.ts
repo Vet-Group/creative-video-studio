@@ -216,7 +216,10 @@ describe('/api/mcp', () => {
     expect(await count('jobs')).toBe(jobsNow);
 
     const got = await out(legacyCall(a.token, 'job_get', { id: jobId }));
-    expect(got.structuredContent).toMatchObject({ id: jobId, status: 'queued', url: 'http://localhost/create' });
+    expect(got.structuredContent).toMatchObject({ id: jobId, status: 'queued', url: 'http://localhost/create', qc: null });
+    // A succeeded image result's product check, as the History card shows it.
+    await pool.query(`update jobs set status = 'succeeded', qc = $2 where id = $1`, [jobId, { status: 'flagged', pendingAt: new Date().toISOString(), reasons: ['off_colour'], issues: [{ type: 'color', note: 'red' }] }]);
+    expect((await out(legacyCall(a.token, 'job_get', { id: jobId }))).structuredContent).toMatchObject({ status: 'succeeded', qc: { status: 'flagged', reasons: ['Sai màu'] } });
   });
 
   test('job_create with dryRun true and a confirmToken is refused and charges nothing', async () => {

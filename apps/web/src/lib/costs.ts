@@ -13,10 +13,15 @@ const NO_TEAM = 'Chưa có nhóm';
 const SHARED = 'Chi phí chung';
 // shortcut: a Smart Remake's fal calls are llm rows (bookLlm), so they share this line; give them their own line if their spend needs reading apart.
 const LLM = 'LLM (Dịch/Gợi ý/Cải thiện) và Smart Remake';
+/** The product check of image results (bookLlm { qc }, ref llm:qc:<job>): an llm row on its job, on a line of its own. */
+const QC = 'Kiểm sản phẩm (AI)';
+const isQc = (r: Row) => r.kind === 'llm' && (r.ref ?? '').startsWith('llm:qc:');
 
 interface Row {
   id: number;
   kind: string;
+  /** The row's ledger ref (an llm row's names its source, e.g. llm:qc:<job>). */
+  ref: string | null;
   usd: string;
   vnd: string | null;
   month: string;
@@ -121,7 +126,7 @@ const periodParams = (p: Period) => [p.months, p.from, p.to, p.wholeMonths];
 const readRows = async (tx: Queryable, p: Period, asOf: number): Promise<Row[]> =>
   (
     await tx.query(
-      `select ce.id::int as id, ce.kind, ce.usd::text as usd, round_half_even(ce.usd * r.vnd_per_usd)::text as vnd, ce.month, ce.day::text as day,
+      `select ce.id::int as id, ce.kind, ce.ref, ce.usd::text as usd, round_half_even(ce.usd * r.vnd_per_usd)::text as vnd, ce.month, ce.day::text as day,
               ce.job_id, j.feature, ce.provider, ce.model, mc.label as model_label, case when j.status = 'failed' and j.error = '${CANCELED_ERROR}' then 'canceled' else j.status end as job_status, to_char(j.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as job_created_at, ce.user_id, u.name as user_name, u.email, ce.team_id, t.name as team_name, t.cost_centre_code,
               ce.store_id, s.name as store_name, s.code as store_code, j.user_id as job_user, j.team_id as job_team, j.store_id as job_store,
               u.team_id as team_now_id, rt.name as team_now_name, coalesce(${realUserSql('u', 'rt')}, false) as real,
@@ -314,8 +319,8 @@ export const GROUP_KEYS = {
   /** The user's team now, which owners read the page by. */
   teamNow: (r: Row) => r.team_now_id ?? '',
   store: (r: Row) => r.store_id ?? '',
-  // Every LLM call (Enhance on a job too) is one line.
-  feature: (r: Row) => (r.kind === 'llm' ? 'llm' : (r.feature ?? '')),
+  // Every LLM call (Enhance on a job too) is one line, but the product check's, which is its own.
+  feature: (r: Row) => (isQc(r) ? 'qc' : r.kind === 'llm' ? 'llm' : (r.feature ?? '')),
   model: (r: Row) => `${r.provider ?? ''}:${r.model ?? ''}`,
 } as const;
 export type GroupBy = keyof typeof GROUP_KEYS;
@@ -402,7 +407,7 @@ export function costsPage(snap: Snapshot, realOnly = true) {
     byTeam: groups(s, GROUP_KEYS.team, (r) => r.job_team ?? '', (r) => ({ name: r.team_name, costCentreCode: r.cost_centre_code })),
     byTeamNow: groups(s, GROUP_KEYS.teamNow, (r) => r.team_now_id ?? '', (r) => ({ name: r.team_now_name ?? NO_TEAM })),
     byStore: groups(s, GROUP_KEYS.store, (r) => r.job_store ?? '', (r) => ({ name: r.store_name ?? NO_STORE, code: r.store_code })),
-    byFeature: groups(s, GROUP_KEYS.feature, (r) => r.feature ?? '', (r) => ({ name: r.kind === 'llm' ? LLM : featureLabel(r.feature) })),
+    byFeature: groups(s, GROUP_KEYS.feature, (r) => r.feature ?? '', (r) => ({ name: isQc(r) ? QC : r.kind === 'llm' ? LLM : featureLabel(r.feature) })),
     byModel: byModel(s),
     byDay: byDay(s),
     capUsage: { usd: s.capUsageUsd, monthlyCapUsd: s.monthlyCapUsd },

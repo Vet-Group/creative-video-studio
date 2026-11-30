@@ -15,6 +15,7 @@ import { cardTitleOfFormat, HOOKS, LOCATIONS } from '@/lib/marketing';
 import { PRODUCT_TYPES } from '@/lib/product-types';
 import { activeFilterChips, activeFilters, type ChipKey, dayGroups, filtersFromParams, type LibraryFilters, type LibraryView, libraryQuery, matchesVerdict, mergeFresh, NO_FILTERS, NO_STORE, readView, saveView, type VerdictFilter } from '@/lib/library-view';
 import { usePreviewsPaused } from '@/lib/preview-pause';
+import { qcNote } from '@/lib/qc';
 import { alignInputs, reuseHref } from '@/lib/reuse';
 import { SWIPE_START_PX, swipeStep } from '@/lib/swipe';
 import { useMediaQuery } from '@/lib/use-media-query';
@@ -32,6 +33,7 @@ import boardStyles from './LibraryBoards.module.css';
 import { LoadError } from './LoadError';
 import { Modal } from './Modal';
 import { ProductShelf } from './ProductShelf';
+import { QcFlag } from './QcFlag';
 import { SafeZone, SafeZoneRow, type SafePlatform } from './SafeZone';
 import { UndoNotice, type UndoNote } from './UndoNotice';
 import { VerdictGuide } from './VerdictGuide';
@@ -231,6 +233,7 @@ export function ClipCard({ clip, view, index, lead = false, select, selecting = 
   const image = clip.mediaType === 'image';
   const noun = image ? 'ảnh' : 'clip';
   const mark = verdictText(clip.verdict);
+  const flag = clip.qc?.status === 'flagged' ? clip.qc : null; // the Library does not poll, so a pending check is not shown
   const video = useRef<HTMLVideoElement>(null);
   const stilled = usePreviewsPaused();
   const labelId = useId();
@@ -328,6 +331,7 @@ export function ClipCard({ clip, view, index, lead = false, select, selecting = 
             </button>
           )}
         </div>
+        <QcFlag qc={flag} />
         {clip.canEdit && <VerdictMarks clip={clip} onChange={onChange} describedBy={labelId} />}
         {problem && <p className="error">{problem}</p>}
       </article>
@@ -408,6 +412,7 @@ export function ClipCard({ clip, view, index, lead = false, select, selecting = 
           )}
         </p>
       </div>
+      <QcFlag qc={flag} />
       {clip.canEdit && <VerdictMarks clip={clip} onChange={onChange} describedBy={labelId} />}
       {problem && <p className="error">{problem}</p>}
     </article>
@@ -915,12 +920,14 @@ export function ClipDetail({ clips, index, stores, admin, boards, makeApp = fals
             </p>
           )}
           {clip.canEdit && <VerdictMarks key={clip.id} clip={clip} onChange={onChange} keys />}
+          <QcFlag qc={clip.qc?.status === 'flagged' ? clip.qc : null} />
           {reuseHref(clip) && (
             <div className="lightbox-foot-actions">
-              {/* A new paid job: the quieter button, its price on it, beside Reuse. */}
+              {/* A new paid job: the quieter button, its price on it, beside Reuse; on a flagged result it reads Làm lại. */}
               {clip.mine && (
                 <button type="button" className="lightbox-reuse lightbox-rerun" disabled={rerunning} onClick={() => void rerun()}>
-                  Chạy lại{clip.costUsd !== null && ` · ${usd(clip.costUsd)}`}
+                  {clip.qc?.status === 'flagged' ? 'Làm lại' : 'Chạy lại'}
+                  {clip.costUsd !== null && ` · ${usd(clip.costUsd)}`}
                 </button>
               )}
               {onUse ? (
@@ -946,7 +953,7 @@ export function ClipDetail({ clips, index, stores, admin, boards, makeApp = fals
           <Icon name="right" size={20} />
         </button>
       )}
-      {full && <ImageViewer src={content(full)} alt={shown ? `Ảnh đầu vào ${shown.filename}` : clip.downloadName} placeholder={thumbUrl(full, PREVIEW_W)} downloadId={full} onPrev={prevImage >= 0 ? () => stepTo(prevImage) : undefined} onNext={nextImage >= 0 ? () => stepTo(nextImage) : undefined} onClose={() => setFull(null)} />}
+      {full && <ImageViewer src={content(full)} alt={shown ? `Ảnh đầu vào ${shown.filename}` : clip.downloadName} placeholder={thumbUrl(full, PREVIEW_W)} downloadId={full} note={shown ? null : qcNote(clip.qc)} onPrev={prevImage >= 0 ? () => stepTo(prevImage) : undefined} onNext={nextImage >= 0 ? () => stepTo(nextImage) : undefined} onClose={() => setFull(null)} />}
     </Modal>
   );
 }

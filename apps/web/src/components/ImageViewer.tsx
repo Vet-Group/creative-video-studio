@@ -10,8 +10,8 @@ const REST: View = { s: 1, x: 0, y: 0 };
 const MOVED_PX = 10; // less than this is a tap, not a drag
 const DOUBLE_TAP_MS = 300;
 
-/** A picture over the whole screen with a close button. Element full screen on a picture has no way out on an iPad, and an iPhone opened a new tab. `placeholder`, already loaded, stands in while `src` comes. `downloadId` is the asset the download button saves; `onPrev`/`onNext` show the step arrows. */
-export function ImageViewer({ src, alt, placeholder, downloadId, onPrev, onNext, onClose }: { src: string; alt: string; placeholder?: string; downloadId?: string; onPrev?: () => void; onNext?: () => void; onClose: () => void }) {
+/** A picture over the whole screen with a close button. Element full screen on a picture has no way out on an iPad, and an iPhone opened a new tab. `placeholder`, already loaded, stands in while `src` comes. `downloadId` is the asset the download button saves; `onPrev`/`onNext` show the step arrows; `note` is a line shown over the picture (the product check's flag). */
+export function ImageViewer({ src, alt, placeholder, downloadId, note, onPrev, onNext, onClose }: { src: string; alt: string; placeholder?: string; downloadId?: string; note?: string | null; onPrev?: () => void; onNext?: () => void; onClose: () => void }) {
   const stage = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
   const view = useRef<View>(REST);
@@ -160,10 +160,12 @@ export function ImageViewer({ src, alt, placeholder, downloadId, onPrev, onNext,
           </button>
         </>
       )}
-      {download === 'failed' && (
+      {download === 'failed' ? (
         <p className="image-viewer-note" role="alert">
           Không tải xuống được.
         </p>
+      ) : (
+        note && <p className="image-viewer-note image-viewer-qc">{note}</p>
       )}
     </Modal>
   );

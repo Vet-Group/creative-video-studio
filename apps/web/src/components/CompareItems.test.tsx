@@ -5,7 +5,7 @@ import { CompareButton } from './CompareItems';
 
 const clip = (id: string, mediaType: Clip['mediaType']): Clip => ({
   id, creator: { id: 'u1', name: 'An' }, createdAt: '2026-11-14T00:00:00Z', modelId: 'm', modelLabel: 'Model', ratio: '9:16', durationSec: 5, feature: 'video', mediaType, resolution: null, isMock: false,
-  videoAssetId: `a-${id}`, posterAssetId: null, storeId: null, storeName: null, costUsd: null, costFinal: true, verdict: null, favorite: false, example: false, productType: null, prompt: null, canEdit: false, mine: false, downloadName: 'out',
+  videoAssetId: `a-${id}`, posterAssetId: null, storeId: null, storeName: null, costUsd: null, costFinal: true, qc: null, verdict: null, favorite: false, example: false, productType: null, prompt: null, canEdit: false, mine: false, downloadName: 'out',
 });
 const button = (n: number) => renderToStaticMarkup(<CompareButton clips={Array.from({ length: n }, (_, i) => clip(`c${i}`, 'video'))} />);
 
