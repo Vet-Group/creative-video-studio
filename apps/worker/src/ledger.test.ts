@@ -350,6 +350,22 @@ describe('bookLlm', () => {
     ]);
   });
 
+  test("books each scene write of a storyboard once, on the board's member, team and store and ICT day, final and with no connection", async () => {
+    await pool.query(
+      `insert into storyboards (id, image_batch, user_id, team_id, store_id, workspace_id, idea, aspect, model_id, duration_s, created_at) values ('sb-1', 'sb-1-img', 'u1', 'team-b', 'store-a', 'ws_vet', 'An idea', '9:16', 'veo-3.1-lite', 6, '2026-10-31T18:30:00Z')`,
+    );
+    expect(await bookLlm(pool, { storyboard: 'sb-1', step: 'write:0' }, { costUsd: 0.0012, provider: 'openai', model: 'gpt-6-luna' })).toBe(true);
+    expect(await bookLlm(pool, { storyboard: 'sb-1', step: 'write:0' }, { costUsd: 0.0012, provider: 'openai', model: 'gpt-6-luna' })).toBe(false); // a repeat books nothing
+    expect(await bookLlm(pool, { storyboard: 'sb-1', step: 'write:2' }, { costUsd: 0.0009, provider: 'openai', model: 'gpt-6-luna' })).toBe(true); // a later rewrite is its own row
+    expect(await llmRows('llm:storyboard:sb-1:write:0')).toEqual([
+      { usd: '0.0012', month: '2026-11', day: '2026-11-01', user_id: 'u1', team_id: 'team-b', store_id: 'store-a', job_id: null, provider: 'openai', model: 'gpt-6-luna', is_final: true },
+    ]);
+    expect((await pool.query(`select api_token_id, workspace_id from cost_entries where ref like 'llm:storyboard:sb-1:%'`)).rows).toEqual([
+      { api_token_id: null, workspace_id: 'ws_vet' },
+      { api_token_id: null, workspace_id: 'ws_vet' },
+    ]);
+  });
+
   test('books nothing for a null cost, a 0 cost or one that rounds to 0 USD', async () => {
     const id = await reservedJob('1.0000', { status: 'running' });
     for (const cost of [null, 0, 0.00004]) expect(await bookLlm(pool, { enhance: id }, { costUsd: cost, provider: 'fal', model: 'm' })).toBe(false);

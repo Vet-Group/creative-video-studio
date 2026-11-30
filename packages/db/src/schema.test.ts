@@ -1385,3 +1385,27 @@ describe('migration 0132 job qc', () => {
     expect((await pool.query(`select qc from jobs where id = $1`, [id])).rows[0].qc).toEqual(value);
   });
 });
+
+describe('migration 0133 storyboards', () => {
+  const board = (id: string, scenes: unknown[], o: { workspace?: string; aspect?: string; status?: string } = {}) =>
+    pool.query(
+      `insert into storyboards (id, image_batch, user_id, team_id, workspace_id, idea, aspect, model_id, duration_s, scenes, status) values ($1, $1 || '-img', $2, 'team-unassigned', $3, 'An idea', $4, 'veo-3.1-lite', 6, $5, $6)`,
+      [id, userId, o.workspace ?? 'ws_vet', o.aspect ?? '9:16', JSON.stringify(scenes), o.status ?? 'writing'],
+    );
+  const scene = (key: string) => ({ key, vi: 'Cảnh', image: 'An image', motion: 'A motion', redos: 0 });
+
+  test('a board starts writing with no scenes, rev 0 and no join attempt, in a workspace that must exist', async () => {
+    await pool.query(`insert into storyboards (id, image_batch, user_id, team_id, workspace_id, idea, aspect, model_id, duration_s) values ('sb-new', 'sb-new-img', $1, 'team-unassigned', 'ws_vet', 'An idea', '16:9', 'veo-3.1-lite', 6)`, [userId]);
+    expect((await pool.query(`select status, scenes, rev, attempts, output_clip_ids, status_at is not null as timed from storyboards where id = 'sb-new'`)).rows[0]).toEqual({ status: 'writing', scenes: [], rev: 0, attempts: 0, output_clip_ids: null, timed: true });
+    await expect(board('sb-ws', [], { workspace: 'nope' })).rejects.toThrow(/storyboards_workspace_id_workspaces_id_fk/);
+  });
+
+  test('holds at most 5 scenes in an array, one of three aspects and a known status', async () => {
+    await board('sb-5', ['a', 'b', 'c', 'd', 'e'].map(scene));
+    await expect(board('sb-6', ['a', 'b', 'c', 'd', 'e', 'f'].map(scene))).rejects.toThrow(/storyboards_scenes_check/);
+    await expect(pool.query(`update storyboards set scenes = '{"key":"a"}' where id = 'sb-5'`)).rejects.toThrow(/storyboards_scenes_check/);
+    await expect(board('sb-21', [], { aspect: '21:9' })).rejects.toThrow(/storyboards_aspect_check/);
+    await expect(board('sb-st', [], { status: 'partial' })).rejects.toThrow(/storyboards_status_check/);
+    await expect(pool.query(`update storyboards set idea = $1 where id = 'sb-5'`, ['x'.repeat(501)])).rejects.toThrow(/storyboards_idea_check/);
+  });
+});

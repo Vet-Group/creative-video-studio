@@ -14,7 +14,8 @@ import { ImageReadError, ProviderHttpError } from '@cvs/core/providers/http';
 import { createVertexImageProvider } from '@cvs/core/providers/vertex';
 import type { ImageProvider, ImageSubmitRequest, ProviderStatus, SubmitRequest, VideoProvider } from '@cvs/core/providers';
 import { QC_TIMEOUT_MS, type QcChecker } from '@cvs/core/qc';
-import { QC_QUEUE_OPTIONS, TURNTABLE_QUEUE, turntableKey, VIDEO_QUEUE, VIDEO_QUEUE_OPTIONS, videoSendOptions } from '@cvs/core/queue';
+import { QC_QUEUE_OPTIONS, STORYBOARD_QUEUE, storyboardSendOptions, TURNTABLE_QUEUE, turntableKey, VIDEO_QUEUE, VIDEO_QUEUE_OPTIONS, videoSendOptions } from '@cvs/core/queue';
+import type { StoryboardScene } from '@cvs/core/storyboard';
 import { createDb, createPool } from '@cvs/db/client';
 import { createTestDatabase } from '@cvs/db/testing';
 import ffprobe from 'ffprobe-static';
@@ -27,6 +28,7 @@ import { closestRatio, ensureH264, requireFfmpeg } from './media';
 import { createMockImageProvider, createMockProvider, MOCK_FAIL } from './mock-provider';
 import { backfillPreviews } from './preview';
 import { bucketName, deleteObject, ensureBucket, getObject, hasObject, putObject, s3 } from './storage';
+import { fakeStoryboardWriter } from './storyboard';
 import { DEFAULT_OPTIONS, type RunningWorker, startWorker, type WorkerOptions } from './worker';
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 90_000 });
@@ -1786,5 +1788,66 @@ describe('the duration backfill', () => {
     for (let run = 0; run < 2; run++) await backfillDurations(pool, { apply: true, applyCost: true }, () => undefined);
     expect(await adjustments()).toEqual([{ usd: '-0.2520', note: expect.stringContaining('bf-job'.slice(0, 8)) }]);
     expect((await pool.query(`select usd::text from job_costs where job_id = 'bf-job'`)).rows[0].usd).toBe('0.7560'); // the job's own rows are untouched
+  });
+});
+
+describe('storyboard', () => {
+  /** A clip job of the board's batch, sent like a render sends it. */
+  async function clipJob(boardId: string, prompt: string, retryOf?: string): Promise<string> {
+    const id = randomUUID();
+    await pool.query(
+      `insert into jobs (id, user_id, team_id, model, provider, prompt, aspect, duration_s, params, input_asset_ids, retry_of, workspace_id) values ($1, 'u1', 'team-unassigned', 'mock-sample', 'mock', $2, '9:16', 5, $3, '{}', $4, 'ws_vet')`,
+      [id, prompt, JSON.stringify({ batch: boardId }), retryOf ?? null],
+    );
+    await withTransaction(pool, (tx) => reserve(tx, id, '0.5000'));
+    await send(id, 'u1');
+    return id;
+  }
+  const board = async (id: string) => (await pool.query('select * from storyboards where id = $1', [id])).rows[0];
+
+  test('idea -> draft -> render -> one clip fails -> its History retry -> one joined MP4, and a restarted worker joins a board whose clips finished meanwhile', async () => {
+    const id = randomUUID();
+    await pool.query(
+      `insert into storyboards (id, image_batch, user_id, team_id, workspace_id, idea, aspect, model_id, duration_s) values ($1, $2, 'u1', 'team-unassigned', 'ws_vet', 'A hoodie [e2e-fail-clip]', '9:16', 'mock-sample', 5)`,
+      [id, randomUUID()],
+    );
+    const worker = await startWorker({ pool, connectionString: testDb.url, providers: { mock: counting(300) }, storyboard: fakeStoryboardWriter, options: FAST });
+    workers.push(worker);
+    await boss.send(STORYBOARD_QUEUE, { id, step: 'write' }, storyboardSendOptions({ id, step: 'write' }));
+    await waitFor('the scenes', async () => (await board(id)).status === 'draft');
+    const scenes = (await board(id)).scenes as StoryboardScene[];
+    expect(scenes).toHaveLength(3);
+    expect((await pool.query(`select count(*)::int as n from cost_entries where ref like $1`, [`llm:storyboard:${id}:%`])).rows[0].n).toBe(1);
+
+    // The render (PR2's route) claims the board and makes one clip job per scene; scene 2's motion fails on the mock provider.
+    await pool.query(`update storyboards set status = 'rendering', rev = rev + 1 where id = $1`, [id]);
+    const clips: string[] = [];
+    for (const s of scenes) clips.push(await clipJob(id, s.motion));
+    await pool.query(`update storyboards set scenes = $2 where id = $1`, [id, JSON.stringify(scenes.map((s, i) => ({ ...s, clipJobId: clips[i] })))]);
+    await waitFor('the clips to end', async () => (await pool.query(`select count(*)::int as n from jobs where id = any($1) and status in ('succeeded', 'failed')`, [clips])).rows[0].n === 3);
+    expect(await status(clips[1]!)).toBe('failed');
+    await worker.reconcile();
+    expect((await board(id)).status).toBe('rendering'); // never joins with a failed clip
+
+    const retry = await clipJob(id, 'Slow push-in on the product.', clips[1]);
+    await waitFor('the join', async () => (await board(id)).status === 'succeeded');
+    const b = await board(id);
+    expect(b.output_clip_ids).toEqual([clips[0], retry, clips[2]]);
+    const out = (await pool.query(`select s3_key, mime, owner_id, workspace_id from assets where id = $1`, [b.output_asset_id])).rows[0];
+    expect([out.mime, out.owner_id, out.workspace_id]).toEqual(['video/mp4', 'u1', 'ws_vet']);
+    expect(await hasObject(out.s3_key)).toBe(true);
+    expect(Number((await pool.query(`select count(*) from cost_entries where ref like $1`, [`llm:storyboard:${id}:%`])).rows[0].count)).toBe(1); // the join is free
+
+    // A board whose clips finished while no worker was running is joined by the next worker's reconcile.
+    await worker.stop();
+    workers.splice(workers.indexOf(worker), 1);
+    const later = randomUUID();
+    await pool.query(
+      `insert into storyboards (id, image_batch, user_id, team_id, workspace_id, idea, aspect, model_id, duration_s, status, scenes) values ($1, $2, 'u1', 'team-unassigned', 'ws_vet', 'An idea', '9:16', 'mock-sample', 5, 'rendering', $3)`,
+      [later, randomUUID(), JSON.stringify([clips[0], retry, clips[2]].map((clipJobId, i) => ({ key: `k${i}`, vi: 'v', image: 'i', motion: 'm', redos: 0, clipJobId })))],
+    );
+    await pool.query(`update jobs set params = jsonb_set(params, '{batch}', to_jsonb($2::text)) where id = any($1)`, [[clips[0], retry, clips[2]], later]);
+    await start(counting(300));
+    await waitFor('the restarted join', async () => (await board(later)).status === 'succeeded');
   });
 });

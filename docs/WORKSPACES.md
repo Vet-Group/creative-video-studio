@@ -40,7 +40,7 @@ Root rows carry it; children are reached through their parent.
 
 | Table | `workspace_id` | Notes |
 |---|---|---|
-| `jobs`, `assets`, `analyses`, `remakes`, `suggestion_runs` | NOT NULL, FK | A worker output takes its job's (or remake's) workspace. |
+| `jobs`, `assets`, `analyses`, `remakes`, `storyboards`, `suggestion_runs` | NOT NULL, FK | A worker output takes its job's (or remake's or storyboard's) workspace. |
 | `user_templates`, `user_choices` | NOT NULL, FK | "Company" templates and hooks (`is_company`) become the workspace's. |
 | `fashion_models` | NOT NULL, FK | `shared` means shared inside the workspace. |
 | `products` | NOT NULL, FK | A member's saved product (a name and 2 to 4 of their own photos): private to its owner, no sharing and no Admin bypass. |

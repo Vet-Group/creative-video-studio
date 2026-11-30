@@ -64,6 +64,42 @@ describe('Smart Remake cuts and joins', () => {
     expect(p.streams.map((s) => s.codec_type)).toEqual(['video']); // the source's tone is dropped
   });
 
+  test('joins with sound when asked: silent clips get silence, each track cut or padded to its own clip, so the sound stays in step', async () => {
+    const clip = async (name: string, video: number, tone?: number) => {
+      const file = join(dir, name);
+      const sound = tone === undefined ? [] : ['-f', 'lavfi', '-t', String(tone), '-i', 'sine=frequency=440:sample_rate=44100'];
+      await run(requireFfmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-t', String(video), '-i', 'testsrc=size=180x320:rate=24', ...sound, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', ...(tone === undefined ? [] : ['-c:a', 'aac']), file]);
+      return file;
+    };
+    // Silent 1.5 s, then a tone longer than its 1 s clip, then a tone shorter than its 2 s clip, last, where ffmpeg's concat would not pad it.
+    const clips = [await clip('quiet.mp4', 1.5), await clip('long-tone.mp4', 1, 3), await clip('short-tone.mp4', 2, 1)];
+    const joined = join(dir, 'with-sound.mp4');
+    await concatClips(clips, joined, { audio: true, timeoutMs: 60_000 });
+    const streams = JSON.parse((await run(ffprobe.path, ['-v', 'error', '-show_entries', 'stream=codec_type,duration,sample_rate,channels', '-of', 'json', joined])).stdout).streams as { codec_type: string; duration: string; sample_rate?: string; channels?: number }[];
+    const v = streams.find((s) => s.codec_type === 'video')!;
+    const a = streams.find((s) => s.codec_type === 'audio')!;
+    expect(Math.abs(Number(v.duration) - 4.5)).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(Number(a.duration) - Number(v.duration))).toBeLessThanOrEqual(1 / 24); // within one frame
+    expect([a.sample_rate, a.channels]).toEqual(['48000', 2]);
+    // The tone plays where its clip plays: silence over the first clip, sound over the second and the third's first second, silence over its padded end.
+    const loudness = async (from: number, seconds: number) => {
+      const { stderr } = await run(requireFfmpeg(), ['-v', 'info', '-ss', String(from), '-t', String(seconds), '-i', joined, '-map', '0:a', '-af', 'volumedetect', '-f', 'null', '-']);
+      return Number(/mean_volume: (-?[\d.]+) dB/.exec(stderr)?.[1] ?? '-inf');
+    };
+    expect(await loudness(0.2, 1)).toBeLessThan(-80);
+    expect(await loudness(1.7, 0.6)).toBeGreaterThan(-40);
+    expect(await loudness(2.7, 0.6)).toBeGreaterThan(-40);
+    expect(await loudness(3.7, 0.6)).toBeLessThan(-80);
+
+    const silent = join(dir, 'all-silent.mp4');
+    await concatClips([clips[0]!, clips[0]!], silent, { audio: true });
+    expect((await probe(silent)).streams.map((s) => s.codec_type)).toEqual(['video']); // no sound in, no track out
+  });
+
+  test('kills the join at its timeout', async () => {
+    await expect(concatClips([source, source], join(dir, 'late.mp4'), { audio: true, timeoutMs: 1 })).rejects.toThrow();
+  });
+
   test('lays remade parts over their spans of the source, at its size and length, and keeps its sound', async () => {
     const red = join(dir, 'red.mp4'); // a remade part: silent, at another rate and shorter than its span; its size is the cut's
     await run(requireFfmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:size=360x640:rate=30', '-t', '0.8', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', red]);

@@ -174,12 +174,35 @@ export async function sideBySide(left: string, right: string, out: string): Prom
   await run(requireFfmpeg(), ['-y', '-v', 'error', '-i', left, '-i', right, '-filter_complex', `${fit(0)};${fit(1)};[v0][v1]hstack=inputs=2:shortest=1[out]`, '-map', '[out]', ...H264, out]);
 }
 
-/** Clips joined end to end into one silent H.264 MP4 at the first clip's size, each fitted inside it, so clips of another size or rate still join. */
-export async function concatClips(clips: string[], out: string): Promise<void> {
+/** Whether a file has an audio stream. */
+async function hasAudio(file: string, o: { signal?: AbortSignal; timeout?: number }): Promise<boolean> {
+  const { stdout } = await run(ffprobe.path, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', file], o);
+  return stdout.trim() !== '';
+}
+
+/**
+ * Clips joined end to end into one H.264 MP4 at the first clip's size, each fitted inside it, so clips of another size or rate still join. Silent unless
+ * `audio` is set and a clip has sound: then each clip's sound (or silence for a silent clip) is cut or padded to its own video length, so the sound stays
+ * in step clip after clip. Smart Remake passes no options and keeps its silent, untimed join; `timeoutMs` and `signal` kill ffmpeg.
+ */
+export async function concatClips(clips: string[], out: string, { audio = false, signal, timeoutMs }: { audio?: boolean; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<void> {
+  const o = { signal, timeout: timeoutMs };
   const { width, height } = await probeSize(clips[0]!);
   const fit = clips.map((_, i) => `[${i}:v:0]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24[v${i}]`);
-  const join = `${clips.map((_, i) => `[v${i}]`).join('')}concat=n=${clips.length}:v=1:a=0[out]`;
-  await run(requireFfmpeg(), ['-y', '-v', 'error', ...clips.flatMap((c) => ['-i', c]), '-filter_complex', [...fit, join].join(';'), '-map', '[out]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out]);
+  const sound = audio ? await Promise.all(clips.map((c) => hasAudio(c, o))) : [];
+  if (!sound.some(Boolean)) {
+    const join = `${clips.map((_, i) => `[v${i}]`).join('')}concat=n=${clips.length}:v=1:a=0[out]`;
+    await run(requireFfmpeg(), ['-y', '-v', 'error', ...clips.flatMap((c) => ['-i', c]), '-filter_complex', [...fit, join].join(';'), '-map', '[out]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], o);
+    return;
+  }
+  const seconds = await Promise.all(clips.map((c) => probeVideoSeconds(c)));
+  const tracks = clips.map((_, i) =>
+    sound[i]
+      ? `[${i}:a:0]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:${seconds[i]!.toFixed(3)},asetpts=PTS-STARTPTS[a${i}]`
+      : `anullsrc=r=48000:cl=stereo,atrim=0:${seconds[i]!.toFixed(3)}[a${i}]`,
+  );
+  const join = `${clips.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${clips.length}:v=1:a=1[out][aout]`;
+  await run(requireFfmpeg(), ['-y', '-v', 'error', ...clips.flatMap((c) => ['-i', c]), '-filter_complex', [...fit, ...tracks, join].join(';'), '-map', '[out]', '-map', '[aout]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out], o);
 }
 
 /**

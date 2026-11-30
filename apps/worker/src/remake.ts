@@ -168,8 +168,8 @@ interface ShotResult {
   error?: string;
 }
 
-/** Stores an MP4 as the member's output asset in the remake's workspace, as a job's clip is stored. */
-async function storeVideo(pool: Pool, write: Write, remake: { user_id: string; workspace_id: string }, file: string, filename: string): Promise<string> {
+/** Stores an MP4 as the member's output asset in the remake's workspace, as a job's clip is stored. Also the storyboard join's (storyboard.ts). */
+export async function storeVideo(pool: Pool, write: Write, remake: { user_id: string; workspace_id: string }, file: string, filename: string): Promise<string> {
   const bytes = await readFile(file);
   const { width, height } = await probeSize(file);
   const id = randomUUID();

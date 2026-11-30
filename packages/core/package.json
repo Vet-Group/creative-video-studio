@@ -29,6 +29,7 @@
     "./limits": "./src/limits.ts",
     "./qc": "./src/qc.ts",
     "./queue": "./src/queue.ts",
+    "./storyboard": "./src/storyboard.ts",
     "./turntable": "./src/turntable.ts",
     "./suggest": "./src/suggest.ts"
   },
