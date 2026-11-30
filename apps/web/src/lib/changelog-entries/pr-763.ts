@@ -1,7 +1,7 @@
 import type { ChangeEntry } from '../changelog';
 
 export default {
-  at: '2026-12-01T09:00:00+07:00',
+  at: '2026-11-30T19:00:00+07:00',
   kind: 'new',
   title: 'Bộ mẫu theo mùa và ngách',
   details: [
