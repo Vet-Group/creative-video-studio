@@ -142,9 +142,10 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
   const reasonId = useId();
   latest.current = board;
 
+  // A board just answered keeps the edits it does not hold yet (a box typed in while another scene was saved).
   const show = useCallback((b: Board) => {
     setBoard(b);
-    setDrafts({});
+    setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([key, t]) => b.scenes.some((x) => x.key === key && (x.vi !== t.vi || x.image !== t.image || x.motion !== t.motion)))));
   }, []);
 
   // Opens the board in the address, or the one just made or picked.
