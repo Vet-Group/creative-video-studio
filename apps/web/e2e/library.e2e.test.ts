@@ -501,11 +501,11 @@ test('Dùng khung hình này in a video’s detail opens Create video with the f
     await page.locator(`article[data-clip-id="${id}"]`).getByRole('button', { name: 'Xem chi tiết' }).click();
     const detail = page.getByRole('dialog');
     await expect.poll(() => detail.locator('video').evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2); // a frame is decoded
-    // Vùng an toàn: one platform at a time; the covered areas over the 9:16 picture, the safe frame centred on it (TikTok 900 × 1492 of 1080 × 1920), and clicks still reach the player.
+    // Vùng an toàn: one platform at a time; the covered areas over the 9:16 picture, the safe frame centred on it (TikTok 840 × 1020 of 1080 × 1920), and clicks still reach the player.
     const safe = detail.getByRole('group', { name: 'Vùng an toàn', exact: true });
     await expect(safe.getByRole('button', { pressed: true })).toHaveText('Tắt');
     const near = (actual: number, expected: number, what: string) => expect(Math.abs(actual - expected), `${what}: ${actual}, expected ${expected}`).toBeLessThanOrEqual(2);
-    for (const [name, top, right, bottom, left] of [['TikTok', 108, 120, 320, 60], ['Reels', 270, 120, 670, 65], ['Shorts', 288, 192, 672, 48]] as const) {
+    for (const [name, top, right, bottom, left] of [['TikTok', 240, 120, 660, 120], ['Reels', 270, 120, 670, 65], ['Shorts', 288, 192, 672, 48]] as const) {
       await safe.getByRole('button', { name, exact: true }).click();
       await expect(safe.getByRole('button', { pressed: true })).toHaveText(name);
       const zone = detail.getByRole('img', { name: new RegExp(`^Vùng an toàn ${name}`) });

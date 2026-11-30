@@ -9,6 +9,10 @@ test.each(Object.entries(SAFE_ZONES) as [SafePlatform, (typeof SAFE_ZONES)[SafeP
   expect(html).toContain('viewBox="0 0 1080 1920"');
 });
 
+test("TikTok's safe frame keeps 240 px at the top, 660 at the foot and 120 on each side", () => {
+  expect(renderToStaticMarkup(<SafeZone platform="tiktok" />)).toContain('<rect x="120" y="240" width="840" height="1020"');
+});
+
 test('the row offers off and each platform, one pressed', () => {
   const html = renderToStaticMarkup(<SafeZoneRow value="reels" onChange={() => {}} />);
   expect(html.match(/<button[^>]*>[^<]*<\/button>/g)?.map((b) => [b.includes('aria-pressed="true"'), b.replace(/<[^>]*>/g, '')])).toEqual([[false, 'Tắt'], [false, 'TikTok'], [true, 'Reels'], [false, 'Shorts']]);
