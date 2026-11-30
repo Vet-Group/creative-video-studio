@@ -26,10 +26,13 @@ async function stills(page: Page): Promise<void> {
   for (const n of [1, 2, 3]) await expect(page.getByRole('img', { name: `Ảnh cảnh ${n}` })).toBeVisible({ timeout: 90_000 });
 }
 
-const blocking = async (page: Page) =>
-  (await new AxeBuilder({ page }).exclude('nextjs-portal').analyze()).violations
+/** The serious axe findings once the colours a theme switch fades and the tab panel's fade-in have settled, as apps.e2e waits. */
+const blocking = async (page: Page) => {
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition || (a instanceof CSSAnimation && a.animationName === 'panel-in')).map((a) => a.finished.catch(() => {}))));
+  return (await new AxeBuilder({ page }).exclude('nextjs-portal').analyze()).violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`);
+};
 
 /** The board's buttons, links and summaries whose tap is less than 44 px tall: a control drawn smaller takes its tap through its ::after (globals.css, phones). */
 const small = (page: Page) =>
