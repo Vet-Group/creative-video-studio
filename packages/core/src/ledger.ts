@@ -236,6 +236,7 @@ export async function bookLlm(
 ): Promise<boolean> {
   const usd = call.costUsd === null ? 0 : units(call.costUsd);
   if (usd === 0) return false;
+  // A job's rows take its Run month: a product check that answers after that month was closed (a job run just before midnight on its last day) lands in the closed month; rare.
   const [from, id, ref] = 'enhance' in source || 'qc' in source
     ? [`select created_at, workspace_id, user_id, team_id, store_id, id as job_id, false as is_final, api_token_id from jobs where id = $4`, 'enhance' in source ? source.enhance : source.qc, 'enhance' in source ? `llm:enhance:${source.enhance}` : `llm:qc:${source.qc}`]
     : 'suggestion' in source

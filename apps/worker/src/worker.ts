@@ -510,7 +510,8 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       await insertAssets(db, [{ id: outputId, ownerId: job.user_id, workspaceId: job.workspace_id, kind: 'output', s3Key: key, filename: `image-${job.id.slice(0, 8)}.${type.ext}`, mime: type.mime, bytes: bytes.length, width, height }]);
       previewId = await storePreview(db, job.user_id, job.workspace_id, job.id, bytes).catch((err) => (log(`preview ${job.id}`, err), null));
       if (job.feature === 'pose_generator') await scoreFace(job.id, bytes);
-      const check = !late && (await markQc(job.id));
+      // A late delivery is not checked, and drops a pending check an earlier attempt left (a worker that died between marking and settling).
+      const check = late ? (await clearQc(job.id), false) : await markQc(job.id);
       if (await settle(pool, job.id, { status: 'succeeded', costUsd, outputAssetId: outputId, posterAssetId: previewId })) {
         await queueTurntable(job.id).catch((err) => log(`turntable ${job.id}`, err)); // the picture is delivered either way
         if (check) await boss.send(QC_QUEUE, { jobId: job.id }, { singletonKey: job.id }).catch((err) => log(`qc ${job.id}`, err));
@@ -521,6 +522,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       await pool.query('delete from assets where id = $1', [outputId]).catch((err) => log('cleanup', err));
       await deleteObject(key).catch((err) => log('cleanup', err));
       if (previewId) await dropPreview(pool, previewId).catch((err) => log('cleanup', err));
+      await clearQc(job.id);
       throw e;
     } finally {
       await rm(dir, { recursive: true, force: true });
@@ -563,6 +565,11 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       log(`qc ${jobId}`, e);
       return false;
     }
+  }
+
+  /** Drops the pending check of a job that did not settle succeeded (it lost the settle, or its delivery failed), so no pending outlives it; best effort. */
+  async function clearQc(jobId: string): Promise<void> {
+    await pool.query(`update jobs set qc = null where id = $1 and status <> 'succeeded' and qc->>'status' = 'pending'`, [jobId]).catch((err) => log(`qc ${jobId}`, err));
   }
 
   /** A multi-angle job that just completed its Run's 7 horizontal views has the Run's turntable stitched (free); the stored key as singletonKey makes it once. */

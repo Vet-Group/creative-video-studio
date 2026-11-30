@@ -1378,7 +1378,19 @@ describe('image jobs', () => {
   });
 
   describe('the product check', () => {
-    beforeAll(() => pool.query(`insert into workspaces (id, name) values ('ws_qc_partner', 'QC Partner Co') on conflict do nothing`));
+    beforeAll(async () => {
+      await pool.query(`insert into workspaces (id, name) values ('ws_qc_partner', 'QC Partner Co') on conflict do nothing`);
+      // Test-only: what a job's qc was at the moment it turned succeeded, and a way to make one named job lose the settle the moment its check is marked.
+      await pool.query(`create table qc_at_settle (job_id text primary key, qc jsonb); create table qc_lose_settle (job_id text primary key)`);
+      await pool.query(`create function qc_test_hook() returns trigger language plpgsql as $$
+        begin
+          if new.status = 'succeeded' and old.status <> 'succeeded' then insert into qc_at_settle values (new.id, new.qc); end if;
+          if new.qc->>'status' = 'pending' and old.qc is null and exists (select 1 from qc_lose_settle where job_id = new.id) then new.status := 'failed'; end if;
+          return new;
+        end $$`);
+      await pool.query(`create trigger qc_test_hook before update on jobs for each row execute function qc_test_hook()`);
+    });
+    afterAll(() => pool.query(`drop trigger qc_test_hook on jobs; drop function qc_test_hook(); drop table qc_at_settle, qc_lose_settle`));
     afterEach(() => vi.unstubAllEnvs());
 
     /** A queued job of this feature whose first input is a product photo in the bucket, with its estimate booked. */
@@ -1422,8 +1434,12 @@ describe('image jobs', () => {
       const id = await productJob('listing_set');
       await startChecked(c.check);
       await send(id, 'u1');
-      await waitFor('the job to succeed', async () => (await status(id)) === 'succeeded');
-      const settled = await job(id);
+      const settled = await waitFor('the job to succeed', async () => {
+        const j = await job(id);
+        return j.status === 'succeeded' && j;
+      });
+      // The row as settle wrote it (recorded by the trigger below) already had its pending check: it was written before settle.
+      expect((await pool.query(`select qc from qc_at_settle where job_id = $1`, [id])).rows).toEqual([{ qc: expect.objectContaining({ status: 'pending' }) }]);
       expect(settled.output_asset_id).not.toBeNull();
       expect(settled.qc).toMatchObject({ status: 'pending', pendingAt: expect.any(String) });
       release();
@@ -1450,6 +1466,19 @@ describe('image jobs', () => {
       expect(await costs(id)).toEqual(rows);
     });
 
+    test('a job that loses the settle after its check was marked keeps no pending check and is never checked', async () => {
+      vi.stubEnv('CVS_QC_FEATURES', 'listing_set');
+      const c = checking(async () => ({ status: 'ok', issues: [], costUsd: 0.002, provider: 'fal', model: 'm' }));
+      const id = await productJob('listing_set');
+      await pool.query(`insert into qc_lose_settle values ($1)`, [id]);
+      await startChecked(c.check);
+      await send(id, 'u1');
+      await waitFor('the job to lose its settle', async () => (await status(id)) === 'failed');
+      await waitFor('the pending check to be dropped', async () => (await job(id)).qc === null);
+      await new Promise((r) => setTimeout(r, 500));
+      expect(c.calls).toBe(0);
+    });
+
     test('no check is sent for a feature not listed, a mock job with the real checker, a partner workspace or a late delivery', async () => {
       vi.stubEnv('CVS_QC_FEATURES', 'listing_set');
       const c = checking(async () => ({ status: 'ok', issues: [], costUsd: 0.002, provider: 'fal', model: 'm' }));
@@ -1464,7 +1493,9 @@ describe('image jobs', () => {
       const partner = await productJob('listing_set', { workspace: 'ws_qc_partner' });
       const late = await productJob('listing_set');
       await pool.query(
-        `update jobs set status = 'timed_out', error = 'timed out', provider_job_id = 'mock:late', started_at = now() - interval '1 hour', finished_at = now(), claimed_by = 'gone' where id = $1`,
+        // With the pending check a worker that died between marking and settling left behind.
+        `update jobs set status = 'timed_out', error = 'timed out', provider_job_id = 'mock:late', started_at = now() - interval '1 hour', finished_at = now(), claimed_by = 'gone',
+                qc = '{"status": "pending", "pendingAt": "2026-11-30T08:00:00.000Z"}' where id = $1`,
         [late],
       );
       await startChecked(c.check, image);

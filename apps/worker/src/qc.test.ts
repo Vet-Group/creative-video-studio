@@ -132,6 +132,37 @@ describe('runQc', () => {
     ]);
   });
 
+  test('the deadline covers the call only: slow image reads do not count, and an answer after it is still booked', async () => {
+    const slowRead = await job('listing_set', [await asset()], { qc: pending });
+    const quick = answer({ status: 'ok', issues: [], costUsd: 0.002, provider: 'fal', model: 'm' });
+    await runQc(pool, quick, slowRead, opts, async () => (await new Promise((r) => setTimeout(r, 150)), new Uint8Array(png)), 100);
+    expect((await qcOf(slowRead)).status).toBe('ok');
+    const late = await job('listing_set', [await asset()], { qc: pending });
+    const slow: QcChecker = async () => (await new Promise((r) => setTimeout(r, 150)), { status: 'ok', issues: [], costUsd: 0.003, provider: 'fal', model: 'm' });
+    await expect(runQc(pool, slow, late, opts, read, 50)).rejects.toThrow('no verdict within 50 ms');
+    expect((await qcOf(late)).status).toBe('error');
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await pool.query(`select usd::text from cost_entries where ref = $1`, [`llm:qc:${late}`])).rows).toEqual([{ usd: '0.0030' }]);
+  });
+
+  test('a paid answer whose verdict cannot be written writes error and is booked all the same', async () => {
+    const id = await job('listing_set', [await asset()], { qc: pending });
+    // The result transaction fails on its verdict write; plain pool queries (the error write, the booking after it) go through.
+    const failing = {
+      query: pool.query.bind(pool),
+      connect: async () => {
+        const client = await pool.connect();
+        return {
+          query: (sql: string, values?: unknown[]) => (sql.startsWith('update jobs set qc = qc ||') ? Promise.reject(new Error('write failed')) : client.query(sql, values)),
+          release: () => client.release(),
+        };
+      },
+    } as unknown as typeof pool;
+    await expect(runQc(failing, answer({ status: 'flagged', reasons: ['deformed'], issues: [], costUsd: 0.0025, provider: 'fal', model: 'm' }), id, opts, read)).rejects.toThrow('write failed');
+    expect(await qcOf(id)).toMatchObject({ status: 'error', costUsd: 0.0025, model: 'm' });
+    expect((await pool.query(`select usd::text from cost_entries where ref = $1`, [`llm:qc:${id}`])).rows).toEqual([{ usd: '0.0025' }]);
+  });
+
   test('a job no longer listed goes back to unchecked', async () => {
     const id = await job('listing_set', [await asset()], { qc: pending });
     await runQc(pool, answer({ status: 'ok', issues: [], costUsd: 0, provider: 'fal', model: 'm' }), id, { features: [], mock: false }, read);

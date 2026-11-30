@@ -1,6 +1,7 @@
 // The product check of an image result: one vision LLM call compares the member's product photo(s) with the result and says whether the product
 // itself changed. Best effort and conservative: an unsure answer passes, and only the issue types a feature is judged on can flag it.
 import { ENHANCE_MODEL, ENHANCE_URL } from './enhance';
+import { PRODUCT_VIEWS } from './models';
 import { sendJson, timeout, type Fetch } from './providers/http';
 
 /** The image features the check knows how to judge; CVS_QC_FEATURES picks which of them are checked. */
@@ -50,9 +51,13 @@ function ignored(i: QcInput): QcIssue[] {
   return [];
 }
 
-/** The user turn of the call: what the images are, what must be kept and what is not judged, by feature. */
+/** The user turn of the call: what the images are, what must be kept and what is not judged, by feature. A param goes into it only in the shape the jobs API keeps it (no free text). */
 export function qcPrompt(i: QcInput): string {
   const result = 'The last image is the result.';
+  const color = /^#[0-9a-f]{6}$/i.test(i.params.color ?? '') ? i.params.color : undefined;
+  const view = PRODUCT_VIEWS.some((v) => v.id === i.params.view) ? i.params.view : undefined;
+  // A MOCKUP_PRODUCTS id (apps/web/src/lib/apps.ts, which core cannot import): lower-case words joined by hyphens.
+  const product = /^[a-z]+(?:-[a-z]+)*$/.test(i.params.product ?? '') ? i.params.product!.replace(/-/g, ' ') : undefined;
   switch (i.feature) {
     case 'listing_set':
     case 'image':
@@ -60,15 +65,15 @@ export function qcPrompt(i: QcInput): string {
     case 'background_changer':
       return `The first image is the product. ${result} The product must keep its colour, print and text, and shape, and still be there. Only the background and light were meant to change; they are not judged.`;
     case 'product_recolor':
-      return `The first image is the product. ${result} The product was meant to change colour to ${i.params.color ?? 'a new colour'} (hex); that change is intended. Report "color" only when the result is clearly not that colour. The print and text, the shape, and a single product must be kept.`;
+      return `The first image is the product. ${result} The product was meant to change colour to ${color ? `${color} (hex)` : 'a new colour'}; that change is intended. Report "color" only when the result is clearly not that colour. The print and text, the shape, and a single product must be kept.`;
     case 'multi_angle': {
       const print = PRINT_VIEWS.includes(i.params.view ?? '');
-      return `The first image is the product. ${result} It shows the product from another angle (${i.params.view ?? 'another view'}). The product must keep its colour, material and silhouette, and appear once.${print ? ' Its print and text must be kept.' : ' The print and text are not judged on this view.'} Angle and background are not judged.`;
+      return `The first image is the product. ${result} It shows the product from another angle (${view ?? 'another view'}). The product must keep its colour, material and silhouette, and appear once.${print ? ' Its print and text must be kept.' : ' The print and text are not judged on this view.'} Angle and background are not judged.`;
     }
     case 'mockup_pack':
       return i.blank
         ? `The first image is a design; the second is a blank product. ${result} The result must show that same product type and colour as the blank, with the design on it, unaltered and not duplicated. The scene is not judged.`
-        : `The first image is a design. ${result} The result must show a ${(i.params.product ?? 'product').replace(/-/g, ' ')} with the design on it, unaltered and not duplicated. The product colour and the scene are not judged.`;
+        : `The first image is a design. ${result} The result must show a ${product ?? 'product'} with the design on it, unaltered and not duplicated. The product colour and the scene are not judged.`;
     case 'try_on':
       return `The first image(s) are garments. ${result} It shows a person wearing them. Each garment must keep its colour, print or pattern, and type. The person, pose, background and drape are not judged.`;
   }

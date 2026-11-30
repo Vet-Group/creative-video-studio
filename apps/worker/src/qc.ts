@@ -1,7 +1,7 @@
 // The product check of an image result (packages/core/src/qc.ts): after a checked job settles, one queued check compares the member's product photo(s) with the
 // result and writes jobs.qc. Best effort: it never fails, delays or re-bills the job, and its call is booked on the job (bookLlm { qc }).
 import { bookLlm, type Queryable, withTransaction } from '@cvs/core/ledger';
-import { PaidQcError, QC_FEATURES, QC_TIMEOUT_MS, type QcChecker, type QcFeature, type QcInput } from '@cvs/core/qc';
+import { PaidQcError, QC_FEATURES, QC_TIMEOUT_MS, type QcCall, type QcChecker, type QcFeature, type QcInput } from '@cvs/core/qc';
 import { COMPANY_WORKSPACE_ID } from '@cvs/db';
 import sharp from 'sharp';
 import { getObject } from './storage';
@@ -28,8 +28,8 @@ export async function qcTarget(pool: WorkerDeps['pool'], jobId: string, o: { fea
   const j = (
     await pool.query(
       `select j.feature, j.params, j.input_asset_ids, j.is_mock, j.workspace_id,
-              (select u.a from unnest(j.input_asset_ids) with ordinality u(a, n)
-                where exists (select 1 from products p where p.workspace_id = j.workspace_id and u.a = any(p.asset_ids)) order by u.n limit 1) as shelf
+              case when j.feature = 'image' then (select u.a from unnest(j.input_asset_ids) with ordinality u(a, n)
+                where exists (select 1 from products p where p.workspace_id = j.workspace_id and u.a = any(p.asset_ids)) order by u.n limit 1) end as shelf
          from jobs j where j.id = $1`,
       [jobId],
     )
@@ -73,6 +73,7 @@ export async function runQc(
   const write = (db: Queryable, qc: Record<string, unknown>) =>
     db.query(`update jobs set qc = qc || $2::jsonb where id = $1 and qc->>'status' = 'pending'`, [jobId, JSON.stringify({ ...qc, checkedAt: new Date().toISOString() })]);
   let timer: NodeJS.Timeout | undefined;
+  let paid: QcCall | undefined; // a call that answered, booked even when writing its verdict fails
   try {
     const target = await qcTarget(pool, jobId, o);
     if (!target) {
@@ -83,17 +84,23 @@ export async function runQc(
     const keys = (await pool.query(`select id, s3_key, filename from assets where id = any($1)`, [target.products])).rows as { id: string; s3_key: string; filename: string }[];
     const photos = target.products.map((id) => keys.find((k) => k.id === id)).filter((k) => k !== undefined);
     if (photos.length === 0 || !job.output_key) throw new Error('the product photo or the result is gone');
-    const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`no verdict within ${timeoutMs} ms`)), timeoutMs)));
-    const check = (async () => checker(target.input, await Promise.all(photos.map(async (p) => still(await read(p.s3_key)))), await still(await read(job.output_key)), photos.map((p) => p.filename)))();
-    // shortcut: a call that answers after the deadline is not booked (invoice_diff carries it); book it late if the timeouts start to cost.
-    check.catch(() => undefined);
+    const products = await Promise.all(photos.map(async (p) => still(await read(p.s3_key))));
+    const output = await still(await read(job.output_key));
+    // The deadline covers the call only, not the image reads above.
+    const check = checker(target.input, products, output, photos.map((p) => p.filename));
+    const late = new Promise<never>((_, reject) => (timer = setTimeout(() => {
+      // An answer after the deadline was billed all the same: booked when it comes (bookLlm keeps one row per job).
+      check.then((v) => bookLlm(pool, { qc: jobId }, v), (e) => (e instanceof PaidQcError ? bookLlm(pool, { qc: jobId }, e.call) : undefined)).catch((err) => console.error(`worker: qc ${jobId}: could not book a late answer:`, err));
+      reject(new Error(`no verdict within ${timeoutMs} ms`));
+    }, timeoutMs)));
     const v = await Promise.race([check, late]);
+    paid = v;
     await withTransaction(pool, async (tx) => {
       await write(tx, { status: v.status, ...(v.reasons && { reasons: v.reasons }), issues: v.issues, model: v.model, costUsd: v.costUsd });
       await bookLlm(tx, { qc: jobId }, v);
     });
   } catch (e) {
-    const call = e instanceof PaidQcError ? e.call : undefined;
+    const call = e instanceof PaidQcError ? e.call : paid;
     await write(pool, { status: 'error', ...(call && { model: call.model, costUsd: call.costUsd }) });
     // The call that answered was billed all the same; a booking that fails is logged, and the monthly invoice (invoice_diff) carries it.
     if (call) await bookLlm(pool, { qc: jobId }, call).catch((err) => console.error(`worker: qc ${jobId}: could not book ${call.costUsd} USD:`, err));
