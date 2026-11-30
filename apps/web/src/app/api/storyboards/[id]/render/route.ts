@@ -7,7 +7,7 @@ import { CAP_MESSAGES } from '@/lib/caps';
 import { copyResult, runJob } from '@/lib/in-process';
 import { guard } from '@/lib/session';
 import { falBalance } from '@/lib/provider-credit';
-import { BOARD_COLUMNS, type BoardRow, boardView, clearSubmitting, clipAudio, clipModels, clipsShort, MODEL_OFF, notFound, ownBoard, patchScene, refuse, STALE } from '@/lib/storyboard';
+import { BOARD_COLUMNS, type BoardRow, boardView, clearSubmitting, clipAudio, clipModels, clipsShort, MODEL_OFF, notFound, ownBoard, patchScene, refuse, STALE, SUBMIT_MS, submittingNow } from '@/lib/storyboard';
 
 /**
  * The make-video button: one clip per scene of a draft at `rev`, from that scene's still, then the worker joins them. `{ rev, maxUsd }`, `maxUsd` the total the seller was shown.
@@ -25,16 +25,23 @@ export async function POST(request: Request, { params }: RouteContext) {
   if (!Number.isInteger(body?.rev) || typeof body!.maxUsd !== 'number' || !Number.isFinite(body!.maxUsd) || body!.maxUsd < 0) return refuse('Gửi rev và maxUsd (tổng giá bạn đã thấy).', 400);
   const userId = g.session.user.id;
   const fal = await falBalance();
-  // Every scene is marked as being submitted until its clip's id is stored, so a retry from another tab waits for this render (clip route).
+  // Every scene is marked as being submitted until its clip's id is stored, so a retry from another tab waits for this render (clip route); a scene whose still another
+  // request is still making (its fresh mark) holds the claim in the same statement, so no clip is made from the still it replaces.
   const b = (
     await pool.query(
       `update storyboards set status = 'rendering', rev = rev + 1, status_at = now(), rendered_at = now(), error = null,
               scenes = (select coalesce(jsonb_agg(e || jsonb_build_object('submitting', $5::text) order by o), '[]'::jsonb) from jsonb_array_elements(scenes) with ordinality t(e, o))
-        where id = $1 and user_id = $2 and workspace_id = $3 and deleted_at is null and status = 'draft' and rev = $4 returning ${BOARD_COLUMNS}`,
-      [id, userId, g.workspaceId, body!.rev, new Date().toISOString()],
+        where id = $1 and user_id = $2 and workspace_id = $3 and deleted_at is null and status = 'draft' and rev = $4
+          and not exists (select 1 from jsonb_array_elements(scenes) e where (e->>'submitting')::timestamptz > $6::timestamptz) returning ${BOARD_COLUMNS}`,
+      [id, userId, g.workspaceId, body!.rev, new Date().toISOString(), new Date(Date.now() - SUBMIT_MS).toISOString()],
     )
   ).rows[0] as BoardRow | undefined;
-  if (!b) return (await pool.query('select 1 from storyboards where id = $1 and user_id = $2 and workspace_id = $3 and deleted_at is null', [id, userId, g.workspaceId])).rowCount ? refuse(STALE) : notFound();
+  if (!b) {
+    const cur = await ownBoard(pool, id, userId, g.workspaceId);
+    if (!cur) return notFound();
+    const i = cur.status === 'draft' && cur.rev === body!.rev ? cur.scenes.findIndex((s) => submittingNow(s)) : -1;
+    return refuse(i >= 0 ? `Ảnh cảnh ${i + 1} đang được tạo. Hãy đợi xong rồi làm video.` : STALE);
+  }
   const back = async (res: Response) => {
     await pool.query(`update storyboards set status = 'draft', rendered_at = null, status_at = now() where id = $1 and status = 'rendering' and rev = $2`, [id, b.rev]);
     await clearSubmitting(pool, id);

@@ -5,7 +5,7 @@ import { type RouteContext, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { falBalance } from '@/lib/provider-credit';
 import { guard } from '@/lib/session';
-import { boardView, clipModels, MODEL_OFF, notFound, ownBoard, refuse, STALE } from '@/lib/storyboard';
+import { boardView, clipModels, MODEL_OFF, notFound, ownBoard, refuse, STALE, submittingNow } from '@/lib/storyboard';
 
 /** One of the caller's boards as the page reads it (lib/storyboard.ts boardView), polled while it writes, makes images or renders. */
 export async function GET(request: Request, { params }: RouteContext) {
@@ -21,7 +21,8 @@ const text = (v: unknown, max: number): string | null => (typeof v === 'string' 
 /**
  * The seller's edits to a draft: `{ rev, scenes?, modelId? }`. `scenes` is the whole list, STORYBOARD_MIN_SCENES to STORYBOARD_MAX_SCENES of `{ key?, vi, image, motion }`:
  * a known key keeps its image, redo count and jobs (an image whose prompt changed is marked stale), a missing or unknown one is a new scene. `modelId` is one of the
- * board's clip models, whose clip length comes with it. 409 unless the board is a draft at `rev`; the answer is the board with its new rev.
+ * board's clip models, whose clip length comes with it. 409 unless the board is a draft at `rev`, and while a scene whose still is still being made (images route) would
+ * lose it or change its prompt, so the new still is never stored as up to date for a prompt it was not made from; the answer is the board with its new rev.
  */
 export async function PATCH(request: Request, { params }: RouteContext) {
   const g = await guard(request, 'member');
@@ -49,6 +50,8 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     const b = await ownBoard(tx, id, g.session.user.id, g.workspaceId, true);
     if (!b) return notFound();
     if (b.status !== 'draft' || b.rev !== body!.rev) return refuse(b.status === 'writing' ? 'AI đang viết kịch bản. Hãy đợi xong rồi sửa.' : STALE);
+    const held = scenes ? b.scenes.findIndex((o) => submittingNow(o) && scenes.find((s) => s.key === o.key)?.image !== o.image) : -1;
+    if (held >= 0) return refuse(`Ảnh cảnh ${held + 1} đang được tạo. Hãy đợi xong rồi sửa.`);
     const next: StoryboardScene[] = scenes
       ? scenes.map((s) => {
           const old = b.scenes.find((o) => o.key === s.key);

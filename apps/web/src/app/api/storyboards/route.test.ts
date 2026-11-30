@@ -511,3 +511,28 @@ describe('review fixes: a made job always keeps its scene, and a scene being sub
     }
   });
 });
+
+describe('second review: a still being made holds the render and the edits that would lose it', () => {
+  test('a render while a scene’s still is still being made is 409 with the reason and makes nothing; a lapsed mark does not hold it', async () => {
+    const { id, keys } = await board();
+    await patchScene(pool, id, keys[1]!, { submitting: new Date().toISOString() });
+    const held = await doRender(id, { rev: 0, maxUsd: 1 });
+    expect([held.status, await errorOf(held)]).toEqual([409, 'Ảnh cảnh 2 đang được tạo. Hãy đợi xong rồi làm video.']);
+    expect(await jobsOf(id)).toHaveLength(0);
+    expect([(await boardOf(id)).status, (await boardOf(id)).scenes[1].submitting]).toEqual(['draft', expect.any(String)]); // the mark is not overwritten
+    await patchScene(pool, id, keys[1]!, { submitting: ago(10 * 60_000) });
+    expect((await doRender(id, { rev: 0, maxUsd: 1 })).status).toBe(201);
+  });
+
+  test('an edit that changes or drops the prompt of a scene whose still is being made is 409; other edits pass', async () => {
+    const { id, keys } = await board();
+    await patchScene(pool, id, keys[0]!, { submitting: new Date().toISOString() });
+    const scenes = (await boardOf(id)).scenes as { key: string; vi: string; image: string; motion: string }[];
+    const texts = scenes.map(({ key, vi, image, motion }) => ({ key, vi, image, motion }));
+    const changed = await doPatch(id, { rev: 0, scenes: texts.map((t, i) => (i === 0 ? { ...t, image: `${t.image} at dusk` } : t)) });
+    expect([changed.status, await errorOf(changed)]).toEqual([409, 'Ảnh cảnh 1 đang được tạo. Hãy đợi xong rồi sửa.']);
+    expect((await doPatch(id, { rev: 0, scenes: [...texts.slice(1), { vi: 'more', image: 'more', motion: 'more' }] })).status).toBe(409);
+    const other = await doPatch(id, { rev: 0, scenes: texts.map((t, i) => (i === 1 ? { ...t, image: `${t.image} at dusk` } : i === 0 ? { ...t, vi: 'new words' } : t)) });
+    expect(other.status).toBe(200);
+  });
+});
