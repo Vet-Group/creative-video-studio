@@ -910,6 +910,62 @@ export const remakes = pgTable(
   (t) => [index('remakes_user_id_created_at_idx').on(t.userId, t.createdAt)],
 );
 
+export const STORYBOARD_STATUSES = ['writing', 'draft', 'rendering', 'joining', 'succeeded', 'failed'] as const;
+export type StoryboardStatus = (typeof STORYBOARD_STATUSES)[number];
+
+// The storyboard video app (packages/core/src/storyboard.ts): ordered scenes and their jobs' ids; the scene images and clips are normal jobs, joined by the worker
+// (apps/worker/src/storyboard.ts) into `output_asset_id`, which is free and has no ledger row. Only the scene writes are booked (`llm:storyboard:<id>:<step>`).
+export const storyboards = pgTable(
+  'storyboards',
+  {
+    /** Also the clips' `params.batch`. */
+    id: text('id').primaryKey(),
+    /** The scene images' `params.batch`. */
+    imageBatch: text('image_batch').notNull(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    teamId: text('team_id')
+      .notNull()
+      .references(() => teams.id, { onDelete: 'restrict' }),
+    storeId: text('store_id').references(() => stores.id, { onDelete: 'set null' }),
+    workspaceId: workspaceId(),
+    productAssetId: text('product_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    /** The shelf product's name, or null for an upload. */
+    productName: text('product_name'),
+    idea: text('idea').notNull(),
+    aspect: text('aspect').notNull(),
+    modelId: text('model_id').notNull(),
+    durationS: integer('duration_s').notNull(),
+    status: text('status', { enum: STORYBOARD_STATUSES }).notNull().default('writing'),
+    /** The key of the one scene being rewritten while `writing`; null when the whole board is. */
+    writingScene: text('writing_scene'),
+    /** When `status` last changed: the reconcile loop closes or re-drives a board stuck in `writing` or `joining`. */
+    statusAt: tstz('status_at').notNull().defaultNow(),
+    /** Joins sent again by the reconcile loop. */
+    attempts: integer('attempts').notNull().default(0),
+    /** StoryboardScene[] in order. */
+    scenes: jsonb('scenes').notNull().default([]),
+    /** Bumped by every change of the scenes or status that a page could race. */
+    rev: integer('rev').notNull().default(0),
+    outputAssetId: text('output_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    /** The clip jobs the output was joined from, in scene order: a join with the same clips does nothing. */
+    outputClipIds: text('output_clip_ids').array(),
+    error: text('error'),
+    createdAt: tstz('created_at').notNull().defaultNow(),
+    renderedAt: tstz('rendered_at'),
+    finishedAt: tstz('finished_at'),
+    deletedAt: tstz('deleted_at'),
+  },
+  (t) => [
+    index('storyboards_user_id_created_at_idx').on(t.userId, t.createdAt),
+    check('storyboards_idea_check', sql`char_length(${t.idea}) between 1 and 500`),
+    check('storyboards_aspect_check', sql`${t.aspect} in ('9:16', '1:1', '16:9')`),
+    check('storyboards_status_check', sql`${t.status} in ('writing', 'draft', 'rendering', 'joining', 'succeeded', 'failed')`),
+    check('storyboards_scenes_check', sql`jsonb_typeof(${t.scenes}) = 'array' and jsonb_array_length(${t.scenes}) <= 5`),
+  ],
+);
+
 // Each user's own favourites in the Library. They mark nothing on the job itself and go with the user or the job.
 export const favorites = pgTable(
   'favorites',

@@ -1,0 +1,137 @@
+// The storyboard video app: an LLM writes 3 to 5 scenes from the seller's idea; each scene becomes one image job, then one clip
+// job animated from that image, and the worker joins the clips into one MP4 (apps/worker/src/storyboard.ts). This file holds the pure parts: the
+// writer's prompt and parser, the scene image prompt, and the default clip model.
+import { type Chat, CJK, unfence } from './analysis/translate';
+import { ALWAYS_AUDIO, AUDIO_USD_PER_SECOND, type ModelConfig, type Ratio, usdPerSecondFor } from './models';
+
+export const STORYBOARD_MIN_SCENES = 3;
+export const STORYBOARD_MAX_SCENES = 5;
+export const STORYBOARD_IDEA_MAX = 500;
+export const STORYBOARD_VI_MAX = 200;
+/** The longest image or motion prompt kept from the writer; the render checks each against its model's own limit. */
+export const STORYBOARD_PROMPT_MAX = 1000;
+/** Image jobs per scene after its first (redo, re-image after a rewrite, retry of a failed image). */
+export const STORYBOARD_MAX_REDOS = 3;
+/** Scene writes (whole board or one scene) a member may make per ICT day, counted from the `llm:storyboard:%` ledger rows. */
+export const STORYBOARD_WRITES_PER_DAY = 30;
+/** The clip length the app asks for: each model's supported duration nearest this. */
+export const STORYBOARD_TARGET_SECONDS = 5;
+
+/** Appended by code to every scene image prompt, so the writer cannot drop it. Not PRODUCT_KEEP, which says "No faces". */
+export const STORYBOARD_KEEP =
+  'Keep the product exactly as in the reference photo: the same shape, colours, print and text. If a person appears, keep their natural body proportions. Add no text, captions or logos.';
+
+/** What the writer answers per scene: the seller's Vietnamese reading, the English image prompt and the English motion prompt. */
+export interface StoryboardSceneText {
+  vi: string;
+  image: string;
+  motion: string;
+}
+
+/** One scene as the board keeps it (storyboards.scenes). Job states are always read from `jobs`. */
+export interface StoryboardScene extends StoryboardSceneText {
+  key: string;
+  /** The image no longer matches a rewritten prompt. */
+  stale?: boolean;
+  imageJobId?: string;
+  redos: number;
+  clipJobId?: string;
+}
+
+export interface StoryboardInput {
+  idea: string;
+  aspect: string;
+  /** Each clip's length. */
+  seconds: number;
+  /** The shelf product's name, or null for "the product". */
+  product: string | null;
+}
+
+const RULES =
+  'You write a short storyboard for a product video for social media. Each scene becomes one still image, made by an image model from the seller\'s product photo, ' +
+  'then one clip animated from that still. The scenes play one after another: open with a hook, show the product in use or its benefit, end on the product. ' +
+  'Per scene give "vi": one or two plain Vietnamese sentences (at most 200 characters) telling the seller what the scene shows; ' +
+  '"image": an English prompt for the still (setting, people if any, framing, lighting) that names the product generically, never describing its colours, print or text, which the photo carries; ' +
+  '"motion": one short English paragraph on how the camera and the subject move during the clip, with no cuts. ' +
+  'No on-screen text, captions, logos or brand names. Never write Chinese or Japanese.';
+
+const WRITE_SYSTEM = `${RULES} You get a JSON object {"idea","aspect","seconds","product"}. Reply with only a JSON object {"scenes":[{"vi","image","motion"}]} of ${STORYBOARD_MIN_SCENES} to ${STORYBOARD_MAX_SCENES} scenes.`;
+
+const REWRITE_SYSTEM = `${RULES} You get a JSON object {"idea","aspect","seconds","product","scenes","rewrite"}: rewrite only the scene at index "rewrite" (0-based) so it fits between its neighbours. Reply with only a JSON object {"scenes":[{"vi","image","motion"}]} holding that one scene.`;
+
+const MAX_TOKENS = 2000;
+
+const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+
+/** The writer's answer as scene texts; throws when it is not JSON, has another number of scenes than `min`..`max`, an empty field or Chinese/Japanese script. */
+export function parseStoryboard(text: string, min = STORYBOARD_MIN_SCENES, max = STORYBOARD_MAX_SCENES): StoryboardSceneText[] {
+  let v: { scenes?: unknown };
+  try {
+    v = JSON.parse(unfence(text));
+  } catch {
+    throw new Error('storyboard: the answer is not JSON');
+  }
+  if (!Array.isArray(v?.scenes)) throw new Error('storyboard: the answer has no scenes');
+  if (v.scenes.length < min || v.scenes.length > max) throw new Error(`storyboard: ${v.scenes.length} scenes, expected ${min === max ? min : `${min} to ${max}`}`);
+  const scenes = v.scenes.map((s: { vi?: unknown; image?: unknown; motion?: unknown }) => ({
+    vi: str(s?.vi).slice(0, STORYBOARD_VI_MAX),
+    image: str(s?.image).slice(0, STORYBOARD_PROMPT_MAX),
+    motion: str(s?.motion).slice(0, STORYBOARD_PROMPT_MAX),
+  }));
+  if (scenes.some((s) => !s.vi || !s.image || !s.motion)) throw new Error('storyboard: a scene has an empty field');
+  if (CJK.test(scenes.map((s) => `${s.vi}\n${s.image}\n${s.motion}`).join('\n'))) throw new Error('storyboard: the answer is not Vietnamese and English');
+  return scenes;
+}
+
+const userJson = (input: StoryboardInput, extra: object = {}) =>
+  JSON.stringify({ idea: input.idea, aspect: input.aspect, seconds: input.seconds, product: input.product ?? 'the product', ...extra });
+
+/** A whole new board: fresh scene keys, no images or clips yet. Throws on a bad answer (the chat's cost is the caller's to book either way). */
+export async function writeStoryboard(input: StoryboardInput, chat: Chat): Promise<StoryboardScene[]> {
+  const { text } = await chat(WRITE_SYSTEM, userJson(input), MAX_TOKENS);
+  return parseStoryboard(text).map((s) => ({ ...s, key: crypto.randomUUID().slice(0, 8), redos: 0 }));
+}
+
+/** The board with scene `index` rewritten: it keeps its key, jobs and redo count, and an image made from the old prompt is marked stale. */
+export async function rewriteScene(input: StoryboardInput, scenes: StoryboardScene[], index: number, chat: Chat): Promise<StoryboardScene[]> {
+  if (!scenes[index]) throw new Error(`storyboard: no scene ${index}`);
+  const current = scenes.map(({ vi, image, motion }) => ({ vi, image, motion }));
+  const { text } = await chat(REWRITE_SYSTEM, userJson(input, { scenes: current, rewrite: index }), MAX_TOKENS);
+  const [next] = parseStoryboard(text, 1, 1);
+  return scenes.map((s, i) => (i === index ? { ...s, ...next!, ...(s.imageJobId ? { stale: true } : {}) } : s));
+}
+
+/** The prompt a scene's image job is sent with. */
+export const storyboardImagePrompt = (scene: Pick<StoryboardSceneText, 'image'>): string => `${scene.image.trim()} ${STORYBOARD_KEEP}`;
+
+/** The supported duration nearest `target`, ties to the longer; undefined when there is none. */
+export function nearestDuration(durations: readonly number[], target = STORYBOARD_TARGET_SECONDS): number | undefined {
+  let best: number | undefined;
+  for (const d of durations) {
+    if (best === undefined || Math.abs(d - target) < Math.abs(best - target) || (Math.abs(d - target) === Math.abs(best - target) && d > best)) best = d;
+  }
+  return best;
+}
+
+/** A video model row as the default needs it (model_configs, enabled rows only). */
+export type StoryboardModelRow = Pick<ModelConfig, 'id' | 'provider' | 'endpoint' | 'ratios' | 'durationsSec' | 'maxImages'> & { usdPerSecond: number | string };
+
+const makesSound = (endpoint: string) => ALWAYS_AUDIO.has(endpoint) || Object.hasOwn(AUDIO_USD_PER_SECOND, endpoint);
+
+/**
+ * The clip model a new board starts on, from the enabled video rows: the cheapest per clip, with sound priced in, of the rows that take an image, offer
+ * `aspect` and make sound, skipping a row `locked` says cannot take the clip now (the web passes its fal credit gate, as offeredNow does); with none, the cheapest
+ * row that takes an image and offers `aspect`, silent or not. Undefined when no row offers the aspect.
+ */
+export function defaultVideoModel<T extends StoryboardModelRow>(rows: readonly T[], aspect: Ratio, locked: (row: T, estimateUsd: string) => boolean = () => false): T | undefined {
+  const offering = rows.flatMap((m) => {
+    const seconds = nearestDuration(m.durationsSec);
+    return m.maxImages >= 1 && m.ratios.includes(aspect) && seconds !== undefined ? [{ m, seconds }] : [];
+  });
+  const cheapest = (list: { m: T; usd: number }[]) => list.sort((a, b) => a.usd - b.usd)[0]?.m;
+  const sound = offering.flatMap(({ m, seconds }) => {
+    const usd = Number(usdPerSecondFor(m, 'on') ?? Number.NaN) * seconds;
+    return makesSound(m.endpoint) && Number.isFinite(usd) && !locked(m, usd.toFixed(4)) ? [{ m, usd }] : [];
+  });
+  return cheapest(sound) ?? cheapest(offering.map(({ m, seconds }) => ({ m, usd: Number(m.usdPerSecond) * seconds })));
+}

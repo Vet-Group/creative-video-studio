@@ -103,6 +103,22 @@ export interface QcJobData {
   jobId: string;
 }
 
+/**
+ * The storyboard app's background steps (apps/worker/src/storyboard.ts): `write` asks the LLM for the scenes, `join` joins the board's clips. Each step is guarded
+ * by the board's status, so a repeat does nothing; `exclusive` with `storyboard-<step>:<id>` as singletonKey keeps one queued or active per board, and the
+ * reconcile loop (closeStoryboards) sends a lost join again once. The expiry covers a join's ffmpeg timeout (COMPRESS_TIMEOUT_MS) and its downloads.
+ */
+export const STORYBOARD_QUEUE = 'storyboard';
+export const STORYBOARD_QUEUE_OPTIONS = { policy: 'exclusive', retryLimit: 0, expireInSeconds: 600 } as const;
+
+export interface StoryboardJobData {
+  id: string;
+  step: 'write' | 'join';
+}
+
+/** One send per board and step. */
+export const storyboardSendOptions = (data: StoryboardJobData) => ({ singletonKey: `storyboard-${data.step}:${data.id}` });
+
 export interface RemakeJobData {
   remakeId: string;
 }

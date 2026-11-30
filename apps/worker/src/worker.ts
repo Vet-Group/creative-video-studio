@@ -17,7 +17,7 @@ import { videoInputs } from '@cvs/core/providers/fal';
 import { ImageReadError, ProviderHttpError } from '@cvs/core/providers/http';
 import type { ImageProvider, ImageProviderJob, ImageSubmitRequest, ProviderJob, ProviderStatus, SubmitRequest, VideoProvider } from '@cvs/core/providers';
 import type { QcChecker } from '@cvs/core/qc';
-import { ANALYZE_QUEUE, ANALYZE_QUEUE_OPTIONS, type AnalyzeJobData, COMPRESS_QUEUE, COMPRESS_QUEUE_OPTIONS, type CompressJobData, PURGE_CRON, PURGE_QUEUE, QC_QUEUE, QC_QUEUE_OPTIONS, type QcJobData, REFRAME_QUEUE, REFRAME_QUEUE_OPTIONS, type ReframeJobData, REMAKE_QUEUE, REMAKE_QUEUE_OPTIONS, type RemakeJobData, SUGGEST_QUEUE, SUGGEST_QUEUE_OPTIONS, type SuggestJobData, TURNTABLE_QUEUE, TURNTABLE_QUEUE_OPTIONS, type TurntableJobData, turntableKey, VIDEO_QUEUE, VIDEO_QUEUE_OPTIONS, type VideoJobData, videoSendOptions } from '@cvs/core/queue';
+import { ANALYZE_QUEUE, ANALYZE_QUEUE_OPTIONS, type AnalyzeJobData, COMPRESS_QUEUE, COMPRESS_QUEUE_OPTIONS, type CompressJobData, PURGE_CRON, PURGE_QUEUE, QC_QUEUE, QC_QUEUE_OPTIONS, type QcJobData, REFRAME_QUEUE, REFRAME_QUEUE_OPTIONS, type ReframeJobData, REMAKE_QUEUE, REMAKE_QUEUE_OPTIONS, type RemakeJobData, STORYBOARD_QUEUE, STORYBOARD_QUEUE_OPTIONS, type StoryboardJobData, storyboardSendOptions, SUGGEST_QUEUE, SUGGEST_QUEUE_OPTIONS, type SuggestJobData, TURNTABLE_QUEUE, TURNTABLE_QUEUE_OPTIONS, type TurntableJobData, turntableKey, VIDEO_QUEUE, VIDEO_QUEUE_OPTIONS, type VideoJobData, videoSendOptions } from '@cvs/core/queue';
 import type { Suggester } from '@cvs/core/suggest';
 import { insertAssets } from '@cvs/db/assets';
 import { createDb, type createPool } from '@cvs/db/client';
@@ -33,6 +33,7 @@ import { deleteObject, getObject, putObject } from './storage';
 import { closeStaleAnalyses, reaAnalyzeEnabled, runReaAnalyze } from './analyze';
 import { closeStaleRemakes, reaRemakeEnabled, runRemake, takeOverRemakes } from './remake';
 import { createSeamless, SEAMLESS_JOB } from './seamless';
+import { closeStoryboards, joinDueAfter, runStoryboardJoin, runStoryboardWrite, type StoryboardWriter } from './storyboard';
 import { runSuggestion } from './suggest';
 import { stitchTurntable, turntableDue } from './turntable';
 
@@ -96,6 +97,8 @@ export interface WorkerDeps {
   suggest?: Suggester;
   /** Checks the product in the image results of the features CVS_QC_FEATURES lists (qc.ts); without it (no fal key) no job is checked. */
   qc?: QcChecker;
+  /** Writes storyboard scenes (storyboard.ts); without it (no OpenAI or fal key) every write fails. */
+  storyboard?: StoryboardWriter;
   options?: Partial<WorkerOptions>;
 }
 
@@ -476,7 +479,10 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       ]);
       // Before settle, so the warning is there the moment the job reads succeeded (settle leaves error alone).
       if (warnings.length) await pool.query(`update jobs set error = $2 where id = $1 and status = 'running'`, [job.id, warnings.join('; ').slice(0, 1000)]).catch((err) => log(`warning ${job.id}`, err));
-      if (await settle(pool, job.id, { status: 'succeeded', costUsd, outputAssetId: outputId, posterAssetId: posterId, tokens })) return;
+      if (await settle(pool, job.id, { status: 'succeeded', costUsd, outputAssetId: outputId, posterAssetId: posterId, tokens })) {
+        await queueStoryboardJoin(job.id).catch((err) => log(`storyboard join ${job.id}`, err)); // the clip is delivered either way
+        return;
+      }
       throw new Error('the job was settled by someone else');
     } catch (e) {
       await pool.query('delete from assets where id = any($1::text[])', [[outputId, posterId]]).catch((err) => log('cleanup', err));
@@ -577,6 +583,13 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     const due = await turntableDue(pool, jobId);
     if (due) await boss.send(TURNTABLE_QUEUE, due, { singletonKey: turntableKey(due.batch, due.inputAssetId) });
   }
+
+  /** A storyboard clip that completed its board has the board's clips joined (free); the board's status makes it once. */
+  async function queueStoryboardJoin(jobId: string): Promise<void> {
+    const board = await joinDueAfter(pool, jobId);
+    if (board) await sendStoryboard({ id: board, step: 'join' });
+  }
+  const sendStoryboard = (data: StoryboardJobData) => boss.send(STORYBOARD_QUEUE, data, storyboardSendOptions(data));
 
   async function resendQueued(): Promise<void> {
     const { rows } = await pool.query(`select id, user_id from jobs where status = 'queued' and created_at < now() - ($1::float8 * interval '1 millisecond')`, [o.resendAfterMs]);
@@ -727,11 +740,12 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
   };
   // An analysis whose worker stopped would stay running for good; swept even with the flag off, for the rows an earlier worker left.
   const closeAnalyses = async () => void (await closeStaleAnalyses(pool));
+  const closeBoards = () => closeStoryboards(pool, (board) => sendStoryboard({ id: board, step: 'join' }));
 
   let reconciling: Promise<void> | undefined;
   const reconcile = () =>
     (reconciling ??= (async () => {
-      for (const [what, step] of [['resend queued jobs', resendQueued], ['fail lost submits', failLostSubmits], ['poll running jobs', pollRunning], ['poll unresolved jobs', pollUnresolved], ['resume or close stale remakes', closeRemakes], ['close stale analyses', closeAnalyses]] as const) {
+      for (const [what, step] of [['resend queued jobs', resendQueued], ['fail lost submits', failLostSubmits], ['poll running jobs', pollRunning], ['poll unresolved jobs', pollUnresolved], ['resume or close stale remakes', closeRemakes], ['close stale analyses', closeAnalyses], ['close or re-drive stale storyboards', closeBoards]] as const) {
         await step().catch((e) => log(what, e));
       }
     })().finally(() => {
@@ -784,6 +798,15 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
   await boss.createQueue(QC_QUEUE, QC_QUEUE_OPTIONS);
   await boss.work<QcJobData>(QC_QUEUE, { localConcurrency: 4, pollingIntervalSeconds: o.pollingIntervalSeconds }, async (jobs) => {
     await Promise.all(jobs.map((job) => runQc(pool, deps.qc, job.data.jobId, qcOptions()).catch((e) => log(`qc ${job.data.jobId}`, e))));
+  });
+  // Storyboard scene writes and clip joins: four at a time, the joins' ffmpeg within the shared slots; a failure is written on the board, never retried.
+  await boss.createQueue(STORYBOARD_QUEUE, STORYBOARD_QUEUE_OPTIONS);
+  await boss.work<StoryboardJobData>(STORYBOARD_QUEUE, { localConcurrency: 4, pollingIntervalSeconds: o.pollingIntervalSeconds }, async (jobs) => {
+    await Promise.all(
+      jobs.map((job) =>
+        (job.data.step === 'write' ? runStoryboardWrite(pool, deps.storyboard, job.data.id) : runStoryboardJoin(pool, job.data.id, job.signal)).catch((e) => log(`storyboard ${job.data.step} ${job.data.id}`, e)),
+      ),
+    );
   });
   // Reference-video analysis runs only where the rea-video binary is installed and the flag is set; off by default.
   if (reaAnalyzeEnabled()) {

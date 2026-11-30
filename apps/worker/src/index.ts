@@ -1,4 +1,5 @@
 // The worker process: `pnpm --filter @cvs/worker start`. The mock provider always runs; fal and BytePlus run when FAL_KEY and BYTEPLUS_ARK_API_KEY are set (M.6).
+import { analysisChat } from '@cvs/core/analysis/translate';
 import { larkApp, larkRecipients, larkSender } from '@cvs/core/lark';
 import { readFalBalances } from '@cvs/core/providers/balances';
 import { createFalChecker } from '@cvs/core/qc';
@@ -11,6 +12,7 @@ import { falActive } from './fal-next';
 import { createMockImageProvider, createMockProvider } from './mock-provider';
 import { fakeChecker } from './qc';
 import { realProviders } from './real-providers';
+import { fakeStoryboardWriter } from './storyboard';
 import { fakeSuggester } from './suggest';
 import { ensureBucket } from './storage';
 import { VERTEX_TICK_MS, vertexTick, vertexTicker } from './vertex-accounts';
@@ -39,6 +41,8 @@ const worker = await startWorker({
   suggest: real.suggest ?? (process.env.CVS_FAKE_SUGGEST === '1' ? fakeSuggester : undefined),
   // The product check calls fal; the e2e server's stand-in (CVS_FAKE_QC) runs only without a fal key. Neither checks a job unless CVS_QC_FEATURES lists its feature.
   qc: process.env.FAL_KEY ? createFalChecker({ apiKey: process.env.FAL_KEY }) : process.env.CVS_FAKE_QC === '1' ? fakeChecker : undefined,
+  // Storyboard scenes on the analysis chat (gpt-6-luna, else fal); the e2e server's stand-in under CVS_FAKE_SUGGEST, as for suggestions.
+  storyboard: analysisChat({ openAiKey: process.env.OPENAI_API_KEY, falKey: process.env.FAL_KEY }, 'storyboard') ?? (process.env.CVS_FAKE_SUGGEST === '1' ? fakeStoryboardWriter : undefined),
 });
 console.log(`worker ${worker.id} is running`);
 
