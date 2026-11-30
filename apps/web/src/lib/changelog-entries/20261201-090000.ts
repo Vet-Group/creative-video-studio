@@ -10,6 +10,6 @@ export default {
     'Trang Khám phá có thẻ dịp sắp tới, bấm vào mở Tạo ảnh với bộ mẫu của dịp đó.',
   ],
   href: '/image-generation',
-  prs: [761],
+  prs: [763],
   audience: 'all',
 } satisfies ChangeEntry;
