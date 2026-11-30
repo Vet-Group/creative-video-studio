@@ -360,6 +360,19 @@ export const APPS: AppConfig[] = [
     slots: [],
   },
   {
+    // Ours too (owner decisions 2026-11-30): the AI writes 3 to 5 scenes from the seller's idea and product photo, the seller edits them and checks each scene's still,
+    // then one clip per scene is joined into one video. Its own page, components/StoryboardApp.tsx; like Smart Remake it borrows the `video` feature, as its clips are
+    // ordinary Create video jobs (api/storyboards).
+    slug: 'storyboard-video',
+    added: '2026-12-01',
+    feature: 'video',
+    name: 'Video theo kịch bản',
+    description: 'Viết vài dòng ý tưởng, AI chia thành 3–5 cảnh. Bạn sửa kịch bản, xem ảnh từng cảnh rồi ghép thành một video hoàn chỉnh cho sản phẩm.',
+    keywords: 'storyboard, kịch bản, video kể chuyện, scenes, cảnh',
+    category: 'video',
+    slots: [],
+  },
+  {
     // Ours too (owner pick 2026-11-27): a result whose print came out garbled or wrong, redone with the seller's own design file, the rest of the photo kept. History and the Library open it
     // on an image result or a clip's first frame (ImageToolButtons). The note is appended to the fixed instruction (FEATURE_PROMPTS.print_fix).
     slug: 'print-fix',

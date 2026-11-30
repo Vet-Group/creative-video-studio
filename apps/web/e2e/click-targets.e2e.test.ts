@@ -56,6 +56,13 @@ test('the whole dashed upload slot opens the file picker, its pictures too, and 
   await expect(page.getByRole('dialog', { name: 'Chọn định dạng' })).toBeVisible();
 });
 
+test('the storyboard app: the whole dashed product slot opens the file picker', async ({ page }) => {
+  await signIn(page, 'clicka');
+  await page.goto('/apps/storyboard-video');
+  await expect(page.getByLabel('Ảnh sản phẩm', { exact: true })).toBeEnabled(); // hydrated
+  await opensFilePicker(page, await at(page.getByRole('group', { name: 'Sản phẩm', exact: true }), 6, 6)); // the slot's corner, outside its inner tile
+});
+
 test('Create: a picked photo in the drop zone adds more like the rest of it, a whole detail pill applies its setting, and the Model and Audio labels work their controls', async ({ page }) => {
   const details = { prompt: 'A slow orbit around the bottle.', images: [], presetId: null, enhance: false, audio: 'off', ratio: '1:1', aspect: '1:1', resolution: '720p', durationSec: 8, modelId: 'mock-e2e', storeId: null, date: '2026-08-18' };
   await withSamples(page, [['example-2.json', Buffer.from(JSON.stringify(details)), 'application/json']], 'clickb', async () => {

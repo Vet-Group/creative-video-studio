@@ -302,6 +302,9 @@ export const USERS = {
   // product-check.e2e: a listing set result the product check flags, its creator's redo, and another member who sees the flag only.
   qcflaga: { email: 'qcflaga@e2e.test', name: 'E2E Product Check A', role: 'member' },
   qcflagb: { email: 'qcflagb@e2e.test', name: 'E2E Product Check B', role: 'member' },
+  // storyboard.e2e: a board that joins into one video, and one whose scene 2 clip fails every time.
+  storya: { email: 'storya@e2e.test', name: 'E2E Storyboard A', role: 'member' },
+  storyb: { email: 'storyb@e2e.test', name: 'E2E Storyboard B', role: 'member' },
 } as const;
 
 export type UserKey = keyof typeof USERS;

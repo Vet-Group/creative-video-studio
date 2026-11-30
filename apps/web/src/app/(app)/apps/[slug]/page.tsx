@@ -4,6 +4,7 @@ import { FashionModelApp } from '@/components/FashionModelApp';
 import { HookEffectsApp } from '@/components/HookEffectsApp';
 import { MediaOptimizer } from '@/components/MediaOptimizer';
 import { SmartRemakeApp } from '@/components/SmartRemakeApp';
+import { StoryboardApp } from '@/components/StoryboardApp';
 import { VideoEditApp } from '@/components/VideoEditApp';
 import { appBySlug, isBatchId } from '@/lib/apps';
 import { pool } from '@/lib/auth';
@@ -13,7 +14,7 @@ import { smartRemakeAppEnabled } from '@/lib/remake';
 import { exampleFrom, refillFrom } from '@/lib/reuse';
 import { packState } from '@/lib/seasons';
 
-export default async function AppRoute({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ reuse?: string; template?: string; example?: string; analysis?: string | string[]; product?: string | string[]; image?: string | string[]; pack?: string | string[] }> }) {
+export default async function AppRoute({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ reuse?: string; template?: string; example?: string; analysis?: string | string[]; product?: string | string[]; image?: string | string[]; pack?: string | string[]; board?: string | string[] }> }) {
   const { slug } = await params;
   let app = appBySlug(slug);
   if (!app && isBatchId(slug)) {
@@ -32,6 +33,12 @@ export default async function AppRoute({ params, searchParams }: { params: Promi
     return <SmartRemakeApp key={`${initialId ?? ''}:${initialProductId ?? ''}`} app={app} initialId={initialId} initialProductId={initialProductId} />;
   }
   if (app.slug === 'media-optimizer') return <MediaOptimizer app={app} />;
+  if (app.slug === 'storyboard-video') {
+    // A board to open again (?board=): an id-shaped value only, which the API still checks is the member's. The key starts the app afresh for another board.
+    const { board } = await searchParams;
+    const initialBoard = typeof board === 'string' && /^[\w-]{1,64}$/.test(board) ? board : undefined;
+    return <StoryboardApp key={initialBoard ?? ''} app={app} initialBoard={initialBoard} isAdmin={(await currentUser())?.role === 'admin'} />;
+  }
   const q = await searchParams;
   if (app.slug === 'ai-fashion-model') {
     const from = refillFrom(q); // History's or the Library's Dùng lại: the job's traits back on the form
