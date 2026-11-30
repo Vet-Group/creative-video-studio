@@ -385,7 +385,7 @@ export const APPS: AppConfig[] = [
     description: 'Từ một ảnh hoạ tiết hoặc vài dòng mô tả, tạo một ô vuông lặp kín không lộ đường nối, để in tràn lên áo, vải, giấy gói hay ốp lưng.',
     keywords: 'seamless pattern, pattern, all-over print, AOP, tile, hoạ tiết, in tràn, POD',
     category: 'photo',
-    slots: [{ label: 'Hoạ tiết (tuỳ chọn)', inputLabel: 'Ảnh hoạ tiết', empty: 'Thêm 1 ảnh hoạ tiết nếu muốn: một bông hoa, một con vật, một mẫu vẽ…', optional: true }],
+    slots: [{ label: 'Hoạ tiết (tuỳ chọn)', inputLabel: 'Ảnh hoạ tiết', empty: 'Thêm 1 ảnh hoạ tiết nếu muốn: một bông hoa, một con vật, một mẫu vẽ…', optional: true, shelf: false }],
     prompt: 'optional',
     notePlaceholder: 'Ví dụ: hoa cúc vàng nhỏ trên nền xanh navy',
     fixedRatio: '1:1',

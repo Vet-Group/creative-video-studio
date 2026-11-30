@@ -72,13 +72,13 @@ export interface Img {
 }
 
 /** What a company example's refill tells the member (Create adds that the store stays theirs). */
-export const EXAMPLE_USED = 'Đã dùng ví dụ, kể cả ảnh. Hãy thay ảnh của ví dụ bằng ảnh sản phẩm của bạn.';
+export const EXAMPLE_USED = 'Đã dùng ví dụ, kể cả ảnh. Hãy thay ảnh của ví dụ bằng ảnh của bạn.';
 
-/** Under a photo field while it holds a company example's photos: they show the example's product, to be swapped for the member's own. */
+/** Under a photo field while it holds a company example's photos, to be swapped for the member's own: not always a product (a Try On model, a seamless motif). */
 export function ExampleNote({ images }: { images: { example?: boolean }[] }) {
   return images.some((i) => i.example) ? (
     <p className="help" role="note">
-      Đang dùng ảnh của ví dụ. Thay bằng ảnh sản phẩm của bạn.
+      Đang dùng ảnh của ví dụ. Thay bằng ảnh của bạn.
     </p>
   ) : null;
 }

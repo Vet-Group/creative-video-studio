@@ -25,6 +25,7 @@ test('seamless pattern: Run waits for a motif photo or a description, and a Run 
   // Nothing yet: an Examples tab an Admin may put results on, the one optional slot and the description box, and Run waits for one of them.
   await expect(page.getByRole('tab')).toHaveText(['Lịch sử', 'Ví dụ', 'Giới thiệu']);
   await expect(motifSlot(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Từ kệ sản phẩm cho Hoạ tiết (tuỳ chọn)', exact: true })).toHaveCount(0); // a motif is not a saved product
   await expect(reason(page)).toHaveText(waiting);
   await expect(runButton(page)).toBeDisabled();
   await expectOptions(page, 'Độ phân giải', ['1K', '2K']);
