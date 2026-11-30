@@ -1,0 +1,435 @@
+// The storyboard app's API against a disposable database and bucket on the compose Postgres and MinIO (`pnpm services:up`): who may read and change a board,
+// the claims that keep parallel renders, retries and redos from making a job twice, the price and cap checks of a render, and that every refusal makes no job and
+// books nothing. No worker runs: the write and the join are the worker's (apps/worker/src/storyboard.test.ts), so a test sets job states in SQL as the worker would.
+import { randomBytes, randomUUID } from 'node:crypto';
+import { DeleteBucketCommand, DeleteObjectsCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
+import { createTestDatabase } from '@cvs/db/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+
+vi.setConfig({ testTimeout: 60_000 });
+
+const testDb = await createTestDatabase();
+process.env.DATABASE_URL = testDb.url;
+process.env.BETTER_AUTH_SECRET = randomBytes(32).toString('hex');
+process.env.APP_URL = 'http://localhost';
+process.env.S3_BUCKET = `cvs-test-${randomBytes(6).toString('hex')}`;
+delete process.env.REA_ANALYZE_ENABLED;
+delete process.env.REA_REMAKE_ENABLED;
+
+const { auth, pool } = await import('@/lib/auth');
+const { newPat } = await import('@/lib/agent-access');
+const { stopBoss } = await import('@/lib/queue');
+const { bucketName, ensureBucket, putObject, s3 } = await import('@/lib/storage');
+const { IMAGES_FULL, STALE } = await import('@/lib/storyboard');
+const { CAP_MESSAGES } = await import('@/lib/caps');
+const { STORYBOARD_KEEP, STORYBOARD_WRITES_PER_DAY } = await import('@cvs/core/storyboard');
+const list = await import('./route');
+const one = await import('./[id]/route');
+const rewrite = await import('./[id]/rewrite/route');
+const images = await import('./[id]/images/route');
+const render = await import('./[id]/render/route');
+const join = await import('./[id]/join/route');
+const clip = await import('./[id]/scenes/[key]/clip/route');
+
+const PASSWORD = 'correct-horse-battery';
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+let cookie = '';
+let otherCookie = '';
+let userId = '';
+let otherId = '';
+
+const call = (path: string, method = 'GET', body?: unknown, c = cookie) =>
+  new Request(`http://localhost${path}`, { method, headers: { cookie: c, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
+const errorOf = async (res: Response) => ((await res.clone().json()) as { error: string }).error;
+const jobsOf = async (batch: string) => (await pool.query(`select id, feature, model, status, retry_of, params from jobs where params->>'batch' = $1 order by created_at, id`, [batch])).rows;
+const ledgerOf = async (batch: string) => (await pool.query(`select c.kind, c.usd::text from cost_entries c join jobs j on j.id = c.job_id where j.params->>'batch' = $1`, [batch])).rows;
+const boardOf = async (id: string) => (await pool.query('select status, rev, scenes, model_id, duration_s, rendered_at from storyboards where id = $1', [id])).rows[0];
+
+const doRender = (id: string, body: unknown, c = cookie) => render.POST(call(`/api/storyboards/${id}/render`, 'POST', body, c), ctx(id));
+const doImages = (id: string, body: unknown) => images.POST(call(`/api/storyboards/${id}/images`, 'POST', body), ctx(id));
+const doClip = (id: string, key: string, body: unknown) => clip.POST(call(`/api/storyboards/${id}/scenes/${key}/clip`, 'POST', body), { params: Promise.resolve({ id, key }) });
+const doPatch = (id: string, body: unknown, c = cookie) => one.PATCH(call(`/api/storyboards/${id}`, 'PATCH', body, c), ctx(id));
+
+let seq = 0;
+/** A finished scene still of `owner`: an output image in the bucket and its succeeded image job in `batch`. */
+async function still(owner: string, batch: string, aspect: string): Promise<{ jobId: string; assetId: string }> {
+  const n = ++seq;
+  const assetId = `sb-out-${n}`;
+  const jobId = `sb-img-${n}`;
+  await putObject(`assets/${assetId}`, PNG, 'image/png');
+  await pool.query(`insert into assets (id, owner_id, kind, s3_key, filename, mime, bytes, workspace_id) values ($1, $2, 'output', $3, 'still.png', 'image/png', $4, 'ws_vet')`, [assetId, owner, `assets/${assetId}`, PNG.length]);
+  await pool.query(
+    `insert into jobs (id, user_id, team_id, feature, model, provider, prompt, aspect, duration_s, params, input_asset_ids, status, output_asset_id, workspace_id)
+     values ($1, $2, 'team-unassigned', 'image', 'sb-image', 'fal', 'p', $3, 0, $4, '{prod}', 'succeeded', $5, 'ws_vet')`,
+    [jobId, owner, aspect, JSON.stringify({ resolution: '1K', batch }), assetId],
+  );
+  return { jobId, assetId };
+}
+
+/** A board of `owner` in `status` with `scenes` scenes, each with a finished still unless `stills` is false. */
+async function board(o: { scenes?: number; status?: string; stills?: boolean; owner?: string; model?: string; durationSec?: number; rev?: number } = {}): Promise<{ id: string; imageBatch: string; keys: string[] }> {
+  const id = randomUUID();
+  const imageBatch = randomUUID();
+  const owner = o.owner ?? userId;
+  const scenes = [];
+  for (let i = 0; i < (o.scenes ?? 3); i++) {
+    const s = o.stills === false ? undefined : await still(owner, imageBatch, '9:16');
+    scenes.push({ key: `k${++seq}`, vi: `Scene ${i + 1}`, image: `the product on a table, take ${i + 1}`, motion: `slow push-in ${i + 1}`, redos: 0, ...(s && { imageJobId: s.jobId }) });
+  }
+  await pool.query(
+    `insert into storyboards (id, image_batch, user_id, team_id, workspace_id, product_asset_id, idea, aspect, model_id, duration_s, status, scenes, rev)
+     select $1, $2, $3, u.team_id, 'ws_vet', 'prod', 'a cosy hoodie for winter', '9:16', $4, $5, $6, $7, $8 from users u where u.id = $3`,
+    [id, imageBatch, owner, o.model ?? 'sb-clip', o.durationSec ?? 5, o.status ?? 'draft', JSON.stringify(scenes), o.rev ?? 0],
+  );
+  return { id, imageBatch, keys: scenes.map((s) => s.key) };
+}
+
+/** Rendered: the board's clips as jobs the render route made, settled by hand to `statuses` (in scene order). */
+async function rendered(statuses: string[]): Promise<{ id: string; keys: string[]; clips: string[] }> {
+  const b = await board({ scenes: statuses.length });
+  const res = await doRender(b.id, { rev: 0, maxUsd: 10 });
+  expect(res.status).toBe(201);
+  const clips = (await jobsOf(b.id)).map((j) => j.id as string);
+  for (const [i, s] of statuses.entries()) await pool.query(`update jobs set status = $2 where id = $1`, [clips[i], s]);
+  return { id: b.id, keys: b.keys, clips };
+}
+
+beforeAll(async () => {
+  await ensureBucket();
+  // Only this file's models: a silent 9:16/1:1 clip row at $0.025/s (5 s = $0.125), a pair of duplicates whose cheaper row a test turns off, and one image row.
+  await pool.query(`update model_configs set enabled = false where kind in ('video', 'image')`);
+  await pool.query(
+    `insert into model_configs (id, provider, endpoint, label, ratios, durations_sec, max_images, output_resolution, usd_per_second, sources, enabled, twin_of) values
+       ('sb-clip', 'fal', 'x-clip', 'Clip 480p', '{9:16,1:1}', '{5,10}', 1, '480p', 0.025, '{}', true, null),
+       ('sb-cheap', 'fal', 'x-cheap', 'Cheap', '{9:16}', '{5}', 1, '720p', 0.02, '{}', true, null),
+       ('sb-dear', 'fal', 'x-dear', 'Dear', '{9:16}', '{4,6}', 1, '720p', 0.03, '{}', true, 'sb-cheap')`,
+  );
+  await pool.query(
+    `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, image_prices, sources, enabled) values
+       ('sb-image', 'fal', 'x-image', 'Still', 'image', '{image}', '{9:16,1:1,16:9}', '{}', 2, '{"1K": "0.0420", "2K": "0.0800"}', '{}', true)`,
+  );
+  await pool.query('update settings set member_daily_usd_cap = 1000, member_monthly_usd_cap = 1000, monthly_cap_usd = 1000, features_monthly_cap_usd = 1000, member_daily_clip_cap = 1000 where id = 1');
+  userId = (await auth.api.createUser({ body: { email: 'member@example.test', name: 'Member', password: PASSWORD, role: 'member' } })).user.id;
+  otherId = (await auth.api.createUser({ body: { email: 'other@example.test', name: 'Other', password: PASSWORD, role: 'member' } })).user.id;
+  const signIn = async (email: string) =>
+    (await auth.api.signInEmail({ body: { email, password: PASSWORD }, asResponse: true })).headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+  cookie = await signIn('member@example.test');
+  otherCookie = await signIn('other@example.test');
+  await pool.query(`insert into assets (id, owner_id, kind, s3_key, filename, mime, bytes, workspace_id) values ('prod', $1, 'input', 'assets/prod', 'hoodie.png', 'image/png', 1, 'ws_vet')`, [userId]);
+  await pool.query(`insert into products (id, user_id, workspace_id, name, asset_ids) values ('p-hoodie', $1, 'ws_vet', 'Winter hoodie', '{prod}')`, [userId]);
+});
+
+beforeEach(async () => {
+  // Each test starts with no clips today, so a render's daily slots are its own.
+  await pool.query(`update jobs set created_at = created_at - interval '2 days' where feature = 'video'`);
+});
+
+afterAll(async () => {
+  try {
+    await stopBoss();
+    const Bucket = bucketName();
+    const { Contents = [] } = await s3().send(new ListObjectsV2Command({ Bucket }));
+    if (Contents.length) await s3().send(new DeleteObjectsCommand({ Bucket, Delete: { Objects: Contents.map(({ Key }) => ({ Key: Key! })) } }));
+    await s3().send(new DeleteBucketCommand({ Bucket }));
+    await pool.end();
+  } finally {
+    await testDb.drop();
+  }
+});
+
+describe('POST /api/storyboards', () => {
+  test('starts a board in writing on the cheapest clip model, with the shelf product name and a write sent, with the REA flags off', async () => {
+    expect([process.env.REA_ANALYZE_ENABLED, process.env.REA_REMAKE_ENABLED]).toEqual([undefined, undefined]);
+    const res = await list.POST(call('/api/storyboards', 'POST', { idea: '  a cosy hoodie for winter  ', productAssetId: 'prod', aspect: '9:16' }));
+    expect(res.status).toBe(201);
+    const { id } = (await res.json()) as { id: string };
+    expect((await pool.query('select idea, aspect, model_id, duration_s, status, product_name from storyboards where id = $1', [id])).rows[0]).toEqual({
+      idea: 'a cosy hoodie for winter', aspect: '9:16', model_id: 'sb-cheap', duration_s: 5, status: 'writing', product_name: 'Winter hoodie',
+    });
+    expect((await pool.query(`select data from pgboss.job where name = 'storyboard'`)).rows.map((r) => r.data)).toContainEqual({ id, step: 'write' });
+    const listed = (await (await list.GET(call('/api/storyboards'))).json()) as { boards: { id: string }[] };
+    expect(listed.boards.map((b) => b.id)).toContain(id);
+  });
+
+  test('refuses a bad idea, shape or photo, and the write after the day’s limit with 429', async () => {
+    // A member of their own, as the ledger is append-only and the day's writes stay counted.
+    const writer = (await auth.api.createUser({ body: { email: 'writer@example.test', name: 'Writer', password: PASSWORD, role: 'member' } })).user.id;
+    const writerCookie = (await auth.api.signInEmail({ body: { email: 'writer@example.test', password: PASSWORD }, asResponse: true })).headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    await pool.query(`insert into assets (id, owner_id, kind, s3_key, filename, mime, bytes, workspace_id) values ('prod-w', $1, 'input', 'assets/prod-w', 'mug.png', 'image/png', 1, 'ws_vet')`, [writer]);
+    const post = (body: object) => list.POST(call('/api/storyboards', 'POST', { idea: 'x', productAssetId: 'prod-w', aspect: '9:16', ...body }, writerCookie));
+    expect((await post({ idea: '' })).status).toBe(400);
+    expect((await post({ idea: 'x'.repeat(501) })).status).toBe(400);
+    expect((await post({ aspect: '4:3' })).status).toBe(400);
+    expect((await post({ productAssetId: 'nope' })).status).toBe(404);
+    expect((await post({ productAssetId: 'prod' })).status).toBe(403); // another member's photo
+    // The writes today are the booked ones plus the boards still writing: one board and 29 booked writes fill the day.
+    expect((await post({})).status).toBe(201);
+    const ref = randomUUID();
+    for (let i = 0; i < STORYBOARD_WRITES_PER_DAY - 1; i++) {
+      await pool.query(
+        `insert into cost_entries (kind, usd, month, day, user_id, team_id, is_final, ref, workspace_id)
+         select 'llm', 0.001, to_char(now(), 'YYYY-MM'), current_date, id, team_id, true, $2, 'ws_vet' from users where id = $1`,
+        [writer, `llm:storyboard:${ref}:write:${i}`],
+      );
+    }
+    const full = await post({});
+    expect([full.status, await errorOf(full)]).toEqual([429, `Bạn đã viết ${STORYBOARD_WRITES_PER_DAY} kịch bản hôm nay, mức tối đa một ngày. Hãy quay lại vào ngày mai.`]);
+    expect((await pool.query('select count(*)::int as n from storyboards where user_id = $1', [writer])).rows[0].n).toBe(1);
+  });
+});
+
+describe('who may see and change a board', () => {
+  test('another member gets 404 on read, edit, render and images; an agent token gets 403', async () => {
+    const { id } = await board();
+    expect((await one.GET(call(`/api/storyboards/${id}`, 'GET', undefined, otherCookie), ctx(id))).status).toBe(404);
+    expect((await doPatch(id, { rev: 0, modelId: 'sb-clip' }, otherCookie)).status).toBe(404);
+    expect((await doRender(id, { rev: 0, maxUsd: 10 }, otherCookie)).status).toBe(404);
+    expect((await images.POST(call(`/api/storyboards/${id}/images`, 'POST', { rev: 0 }, otherCookie), ctx(id))).status).toBe(404);
+    const theirs = await board({ owner: otherId });
+    expect((await one.GET(call(`/api/storyboards/${theirs.id}`), ctx(theirs.id))).status).toBe(404);
+    // Another workspace's board is not found either.
+    await pool.query(`insert into workspaces (id, name) values ('ws-other', 'Other') on conflict do nothing`);
+    await pool.query(`update storyboards set workspace_id = 'ws-other' where id = $1`, [theirs.id]);
+    expect((await one.GET(call(`/api/storyboards/${theirs.id}`, 'GET', undefined, otherCookie), ctx(theirs.id))).status).toBe(404);
+    const { id: tokenId, hash, token } = newPat();
+    await pool.query(`insert into api_tokens (id, user_id, workspace_id, kind, name, secret_hash, expires_at) values ($1, $2, 'ws_vet', 'pat', 'test', $3, now() + interval '1 day')`, [tokenId, userId, hash]);
+    const agent = await one.GET(new Request(`http://localhost/api/storyboards/${id}`, { headers: { authorization: `Bearer ${token}` } }), ctx(id));
+    expect(agent.status).toBe(403);
+  });
+
+  test('reads the board with its scene states, prices, redos left and today’s clips', async () => {
+    const { id, keys } = await board();
+    const view = (await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()) as Record<string, unknown> & { scenes: { key: string; redosLeft: number; imageJob: { status: string } }[] };
+    expect(view).toMatchObject({ status: 'draft', display: 'draft', rev: 0, modelId: 'sb-clip', clipUsd: '0.1250', totalUsd: '0.3750', imageUsd: '0.0420', imagesLeft: 22, clipsToday: { used: 0, cap: 1000 } });
+    expect(view.scenes.map((s) => [s.key, s.redosLeft, s.imageJob.status])).toEqual(keys.map((k) => [k, 3, 'succeeded']));
+    expect((view.models as { id: string }[]).map((m) => m.id)).toEqual(['sb-cheap', 'sb-clip']); // the dear twin stands in only while the cheap row cannot serve
+  });
+});
+
+describe('PATCH /api/storyboards/:id', () => {
+  test('saves the edited scenes and model with a new rev, keeps a scene’s jobs and marks its changed image stale', async () => {
+    const { id, keys } = await board();
+    const before = (await boardOf(id)).scenes;
+    const scenes = [
+      { key: keys[0], vi: 'Opening', image: 'a new still prompt', motion: 'orbit' },
+      { key: keys[1], vi: before[1].vi, image: before[1].image, motion: before[1].motion },
+      { vi: 'New scene', image: 'a hand holds the product', motion: 'tilt up' },
+    ];
+    const res = await doPatch(id, { rev: 0, scenes, modelId: 'sb-cheap' });
+    expect(res.status).toBe(200);
+    const row = await boardOf(id);
+    expect([row.rev, row.model_id, row.duration_s]).toEqual([1, 'sb-cheap', 5]);
+    expect(row.scenes.map((s: { key: string; stale?: boolean; imageJobId?: string }) => [s.key === keys[0] || s.key === keys[1], !!s.stale, !!s.imageJobId])).toEqual([
+      [true, true, true],
+      [true, false, true],
+      [false, false, false],
+    ]);
+  });
+
+  test('refuses a stale rev, an edit while writing, and 2 or 6 scenes', async () => {
+    const { id } = await board({ rev: 2 });
+    const stale = await doPatch(id, { rev: 1, modelId: 'sb-clip' });
+    expect([stale.status, await errorOf(stale)]).toEqual([409, STALE]);
+    const writing = await board({ status: 'writing' });
+    expect((await doPatch(writing.id, { rev: 0, modelId: 'sb-clip' })).status).toBe(409);
+    const scene = { vi: 'v', image: 'i', motion: 'm' };
+    expect((await doPatch(id, { rev: 2, scenes: [scene, scene] })).status).toBe(400);
+    expect((await doPatch(id, { rev: 2, scenes: Array(6).fill(scene) })).status).toBe(400);
+    expect((await boardOf(id)).rev).toBe(2);
+  });
+});
+
+describe('POST /api/storyboards/:id/images', () => {
+  test('makes the first stills of the scenes without one as image jobs of the image batch, with the keep rule appended', async () => {
+    const { id, imageBatch } = await board({ stills: false });
+    const res = await doImages(id, { rev: 0 });
+    expect(res.status).toBe(201);
+    const jobs = await jobsOf(imageBatch);
+    expect(jobs.map((j) => [j.feature, j.model, j.params.resolution])).toEqual(Array(3).fill(['image', 'sb-image', '1K']));
+    expect((await pool.query('select prompt from jobs where id = $1', [jobs[0].id])).rows[0].prompt).toBe(`the product on a table, take 1 ${STORYBOARD_KEEP}`);
+    expect((await boardOf(id)).scenes.map((s: { redos: number }) => s.redos)).toEqual([0, 0, 0]);
+    expect((await ledgerOf(imageBatch)).map((c) => c.usd)).toEqual(['0.0420', '0.0420', '0.0420']);
+  });
+
+  test('two redos of one scene at once make one job and count one redo; the 4th redo is refused', async () => {
+    const { id, imageBatch, keys } = await board();
+    const [a, b] = await Promise.all([doImages(id, { rev: 0, scene: keys[0] }), doImages(id, { rev: 0, scene: keys[0] })]);
+    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    expect(await jobsOf(imageBatch)).toHaveLength(4); // 3 first stills + 1 redo
+    expect((await boardOf(id)).scenes[0].redos).toBe(1);
+    for (const rev of [1, 2]) {
+      await pool.query(`update jobs set status = 'succeeded' where params->>'batch' = $1`, [imageBatch]);
+      expect((await doImages(id, { rev, scene: keys[0] })).status).toBe(201);
+    }
+    await pool.query(`update jobs set status = 'succeeded' where params->>'batch' = $1`, [imageBatch]);
+    const fourth = await doImages(id, { rev: 3, scene: keys[0] });
+    expect([fourth.status, await errorOf(fourth)]).toEqual([409, 'Cảnh 1 đã hết 3 lần tạo lại ảnh.']);
+    expect(await jobsOf(imageBatch)).toHaveLength(6);
+  });
+
+  test('the 26th image job of a board is refused with the limit text and makes nothing', async () => {
+    const { id, imageBatch, keys } = await board();
+    for (let i = 0; i < 22; i++) await still(userId, imageBatch, '9:16'); // 25 in the batch
+    const res = await doImages(id, { rev: 0, scene: keys[1] });
+    expect([res.status, await errorOf(res)]).toEqual([409, IMAGES_FULL]);
+    expect(await jobsOf(imageBatch)).toHaveLength(25);
+  });
+});
+
+describe('POST /api/storyboards/:id/render', () => {
+  test('makes one clip job per scene in the clip batch, with estimates that sum to the total shown', async () => {
+    const { id } = await board();
+    const res = await doRender(id, { rev: 0, maxUsd: 0.375 });
+    expect(res.status).toBe(201);
+    const jobs = await jobsOf(id);
+    expect(jobs.map((j) => [j.feature, j.model, j.params.batch])).toEqual(Array(3).fill(['video', 'sb-clip', id]));
+    expect((await ledgerOf(id)).map((c) => [c.kind, c.usd])).toEqual(Array(3).fill(['estimate', '0.1250']));
+    const row = await boardOf(id);
+    expect([row.status, row.rev, row.scenes.every((s: { clipJobId?: string }) => jobs.some((j) => j.id === s.clipJobId))]).toEqual(['rendering', 2, true]);
+    // Each clip animates a new input copy of its scene's still.
+    const inputs = (await pool.query(`select a.kind from jobs j join assets a on a.id = j.input_asset_ids[1] where j.params->>'batch' = $1`, [id])).rows;
+    expect(inputs.map((r) => r.kind)).toEqual(['input', 'input', 'input']);
+  });
+
+  test('two renders of one board at once make its clips once; the second is 409', async () => {
+    const { id } = await board({ scenes: 4 });
+    const answers = await Promise.all([doRender(id, { rev: 0, maxUsd: 1 }), doRender(id, { rev: 0, maxUsd: 1 })]);
+    expect(answers.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(await jobsOf(id)).toHaveLength(4);
+  });
+
+  test('refuses a deleted scene still, a total over maxUsd, and too few daily clips or the monthly cap, making no job and booking nothing', async () => {
+    const gone = await board();
+    const scene = (await boardOf(gone.id)).scenes[1];
+    await pool.query(`update jobs set deleted_at = now() where id = $1`, [scene.imageJobId]);
+    const deleted = await doRender(gone.id, { rev: 0, maxUsd: 1 });
+    expect([deleted.status, await errorOf(deleted)]).toEqual([409, 'Ảnh cảnh 2 đã bị xoá, hãy tạo lại ảnh']);
+    expect([(await boardOf(gone.id)).status, (await boardOf(gone.id)).rev]).toEqual(['draft', 1]);
+
+    const { id } = await board();
+    const dear = await doRender(id, { rev: 0, maxUsd: 0.3 });
+    expect([dear.status, await dear.clone().json()]).toEqual([409, { error: 'Giá đã thay đổi: video này bây giờ khoảng $0.38. Hãy kiểm tra lại giá.', estimateUsd: '0.3750' }]);
+
+    await pool.query('update settings set member_daily_clip_cap = 2 where id = 1');
+    try {
+      const short = await doRender(id, { rev: 1, maxUsd: 1 });
+      expect([short.status, await short.clone().json()]).toEqual([429, { error: 'Không đủ lượt clip hôm nay cho 3 cảnh: đã dùng 0/2 lượt hôm nay.', clipsToday: { used: 0, cap: 2 } }]);
+    } finally {
+      await pool.query('update settings set member_daily_clip_cap = 1000 where id = 1');
+    }
+    await pool.query('update settings set monthly_cap_usd = 0.1 where id = 1');
+    try {
+      const month = await doRender(id, { rev: 2, maxUsd: 1 });
+      expect([month.status, await month.clone().json()]).toEqual([429, { error: CAP_MESSAGES.monthly_usd, clipsToday: { used: 0, cap: 1000 } }]);
+    } finally {
+      await pool.query('update settings set monthly_cap_usd = 1000 where id = 1');
+    }
+    expect(await jobsOf(id)).toEqual([]);
+    expect(await jobsOf(gone.id)).toEqual([]);
+    expect(await ledgerOf(id)).toEqual([]);
+    expect((await boardOf(id)).status).toBe('draft');
+  });
+
+  test('a board on a model that was turned off renders on its enabled twin, at the twin’s nearest length', async () => {
+    const { id } = await board({ model: 'sb-cheap' });
+    await pool.query(`update model_configs set enabled = false where id = 'sb-cheap'`);
+    try {
+      const res = await doRender(id, { rev: 0, maxUsd: 1 });
+      expect(res.status).toBe(201);
+      expect((await pool.query(`select model, duration_s from jobs where params->>'batch' = $1`, [id])).rows).toEqual(Array(3).fill({ model: 'sb-dear', duration_s: 6 }));
+      expect([(await boardOf(id)).model_id, (await boardOf(id)).duration_s]).toEqual(['sb-dear', 6]);
+    } finally {
+      await pool.query(`update model_configs set enabled = true where id = 'sb-cheap'`);
+    }
+  });
+});
+
+describe('POST /api/storyboards/:id/scenes/:key/clip', () => {
+  test('two retries of one failed scene at once make one new job, its one retry; the board shows partial until then', async () => {
+    const { id, keys, clips } = await rendered(['succeeded', 'failed', 'running']);
+    const view = (await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()) as { display: string; rev: number };
+    expect(view.display).toBe('partial');
+    const [a, b] = await Promise.all([doClip(id, keys[1]!, { rev: view.rev }), doClip(id, keys[1]!, { rev: view.rev })]);
+    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    const jobs = await jobsOf(id);
+    expect(jobs).toHaveLength(4);
+    expect(jobs.at(-1)!.retry_of).toBe(clips[1]);
+    expect((await boardOf(id)).scenes[1].clipJobId).toBe(jobs.at(-1)!.id);
+  });
+
+  test('refuses a retry of a scene whose clip is running or succeeded, making nothing', async () => {
+    const { id, keys } = await rendered(['succeeded', 'running', 'queued']);
+    const rev = (await boardOf(id)).rev;
+    const done = await doClip(id, keys[0]!, { rev });
+    expect([done.status, await errorOf(done)]).toEqual([409, 'Clip cảnh 1 đã xong, không cần thử lại.']);
+    expect((await doClip(id, keys[1]!, { rev })).status).toBe(409);
+    expect(await jobsOf(id)).toHaveLength(3);
+  });
+
+  test('a retry of a clip that is already a retry makes a fresh clip of the scene’s still', async () => {
+    const { id, keys, clips } = await rendered(['succeeded', 'failed', 'succeeded']);
+    expect((await doClip(id, keys[1]!, { rev: (await boardOf(id)).rev })).status).toBe(201);
+    const retry = (await jobsOf(id)).at(-1)!;
+    await pool.query(`update jobs set status = 'failed' where id = $1`, [retry.id]);
+    expect((await doClip(id, keys[1]!, { rev: (await boardOf(id)).rev })).status).toBe(201);
+    const fresh = (await jobsOf(id)).at(-1)!;
+    expect([fresh.retry_of, fresh.model, fresh.params.batch, fresh.id === clips[1]]).toEqual([null, 'sb-clip', id, false]);
+  });
+});
+
+describe('the rest of a board’s life', () => {
+  test('Ghép lại is refused with the reason while a clip is deleted, and sends the join once every clip is there', async () => {
+    const { id } = await rendered(['succeeded', 'succeeded', 'succeeded']);
+    const outputs = [];
+    for (const j of await jobsOf(id)) {
+      const { assetId } = await still(userId, randomUUID(), '9:16');
+      await pool.query(`update jobs set output_asset_id = $2 where id = $1`, [j.id, assetId]);
+      outputs.push(j.id);
+    }
+    await pool.query(`update storyboards set status = 'failed', error = 'the clips could not be joined' where id = $1`, [id]);
+    await pool.query(`update jobs set deleted_at = now() where id = $1`, [outputs[2]]);
+    const blocked = await join.POST(call(`/api/storyboards/${id}/join`, 'POST', {}), ctx(id));
+    expect([blocked.status, await errorOf(blocked)]).toEqual([409, 'Clip cảnh 3 đã bị xoá: thử lại cảnh này']);
+    await pool.query(`update jobs set deleted_at = null where id = $1`, [outputs[2]]);
+    const res = await join.POST(call(`/api/storyboards/${id}/join`, 'POST', {}), ctx(id));
+    expect(res.status).toBe(200);
+    expect((await boardOf(id)).status).toBe('joining');
+    expect((await pool.query(`select data from pgboss.job where name = 'storyboard'`)).rows.map((r) => r.data)).toContainEqual({ id, step: 'join' });
+  });
+
+  test('rewrites one scene of a draft on the worker, counting toward the day’s writes', async () => {
+    const { id, keys } = await board();
+    const res = await rewrite.POST(call(`/api/storyboards/${id}/rewrite`, 'POST', { rev: 0, scene: keys[2] }), ctx(id));
+    expect(res.status).toBe(200);
+    expect((await pool.query('select status, writing_scene from storyboards where id = $1', [id])).rows[0]).toEqual({ status: 'writing', writing_scene: keys[2] });
+    expect((await rewrite.POST(call(`/api/storyboards/${id}/rewrite`, 'POST', { rev: 1, scene: keys[2] }), ctx(id))).status).toBe(409); // still writing
+  });
+
+  test('a board deleted by its owner is gone from the list and its reads', async () => {
+    const { id } = await board();
+    expect((await one.DELETE(call(`/api/storyboards/${id}`, 'DELETE', undefined, otherCookie), ctx(id))).status).toBe(404);
+    expect((await one.DELETE(call(`/api/storyboards/${id}`, 'DELETE'), ctx(id))).status).toBe(200);
+    expect((await one.GET(call(`/api/storyboards/${id}`), ctx(id))).status).toBe(404);
+  });
+
+  test('the whole path on the API: draft, stills, render, one failed clip retried, then every clip done and ready to join', async () => {
+    const { id } = await board({ stills: false });
+    expect((await doImages(id, { rev: 0 })).status).toBe(201);
+    const row = await boardOf(id);
+    for (const s of row.scenes as { imageJobId: string }[]) {
+      const { assetId } = await still(userId, randomUUID(), '9:16');
+      await pool.query(`update jobs set status = 'succeeded', output_asset_id = $2 where id = $1`, [s.imageJobId, assetId]);
+    }
+    const view = (await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()) as { totalUsd: string; rev: number };
+    expect((await doRender(id, { rev: view.rev, maxUsd: Number(view.totalUsd) })).status).toBe(201);
+    const [c1, c2, c3] = (await jobsOf(id)).map((j) => j.id as string);
+    await pool.query(`update jobs set status = 'succeeded' where id = any($1)`, [[c1, c3]]);
+    await pool.query(`update jobs set status = 'failed' where id = $1`, [c2]);
+    const keys = (await boardOf(id)).scenes.map((s: { key: string }) => s.key);
+    expect((await doClip(id, keys[1], { rev: (await boardOf(id)).rev })).status).toBe(201);
+    await pool.query(`update jobs set status = 'succeeded' where retry_of = $1`, [c2]);
+    const done = (await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()) as { display: string; scenes: { clipJob: { status: string } }[] };
+    expect([done.display, done.scenes.map((s) => s.clipJob.status)]).toEqual(['rendering', ['succeeded', 'succeeded', 'succeeded']]);
+  });
+});

@@ -85,7 +85,8 @@ export async function tokenUser(request: Request) {
 export const tokenScope = (session: RequestSession) => (session.user.role === 'admin' ? null : session.user.id);
 
 // The identity set an agent never touches (users, credentials, sessions, impersonation, tokens), every method; and the writes that change a name or email or create accounts.
-const DENY_ALL = ['/api/admin/users', '/api/auth', '/api/me/stop-impersonating', '/api/me/sessions', '/api/agent-access', '/api/oauth'];
+// The storyboard app has no MCP tools and no agent confirm in v1 (owner plan 2026-11-30), so an agent reads and runs none of it.
+const DENY_ALL = ['/api/admin/users', '/api/auth', '/api/me/stop-impersonating', '/api/me/sessions', '/api/agent-access', '/api/oauth', '/api/storyboards'];
 const DENY_WRITES = ['/api/me/profile', '/api/admin/workspaces'];
 const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
 
