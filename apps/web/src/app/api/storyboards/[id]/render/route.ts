@@ -9,12 +9,12 @@ import { guard } from '@/lib/session';
 import { BOARD_COLUMNS, type BoardRow, boardView, clipAudio, clipModels, clipsShort, MODEL_OFF, notFound, refuse, STALE } from '@/lib/storyboard';
 
 /**
- * "Làm video": one clip per scene of a draft at `rev`, from that scene's still, then the worker joins them. `{ rev, maxUsd }`, `maxUsd` the total the seller was shown.
+ * The make-video button: one clip per scene of a draft at `rev`, from that scene's still, then the worker joins them. `{ rev, maxUsd }`, `maxUsd` the total the seller was shown.
  * The board is claimed first (draft at `rev` -> `rendering`), so a second render of it is 409 and makes nothing; a check that fails after the claim puts it back to
  * draft. Checks, in order: 3 to 5 scenes; every scene's still made and not deleted or purged; the board's model or its enabled twin (lib/storyboard.ts clipModels);
  * the total not above `maxUsd` (409 with `estimateUsd`); then, under the caps lock, the daily clip cap for every clip at once and the monthly caps (429 with
  * `clipsToday`). Each clip is then a normal job (POST /api/jobs) of the board's clip batch (`params.batch` = the board id) on a copy of its still; a clip the jobs route
- * refuses leaves its scene without one ("Thử lại cảnh"), and a render that made no clip at all goes back to draft with that refusal.
+ * refuses leaves its scene without one (the scene retry button), and a render that made no clip at all goes back to draft with that refusal.
  */
 export async function POST(request: Request, { params }: RouteContext) {
   const g = await guard(request, 'member');

@@ -9,7 +9,7 @@ import { boardView, notFound, ownBoard, refuse, STALE, writesFull, writesToday }
 
 /**
  * Has the AI write again: `{ rev, scene? }`. With `scene` (a key), that one scene of a draft, which keeps its image (marked stale when one was made) and redo count;
- * without, the whole board, of a draft or of a board whose write failed ("Viết lại"). Each counts toward STORYBOARD_WRITES_PER_DAY (429 beyond). 409 unless the board
+ * without, the whole board, of a draft or of a board whose write failed (the rewrite button). Each counts toward STORYBOARD_WRITES_PER_DAY (429 beyond). 409 unless the board
  * is in such a state at `rev`. The answer is the board, now `writing`.
  */
 export async function POST(request: Request, { params }: RouteContext) {

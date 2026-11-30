@@ -7,7 +7,7 @@ import { guard } from '@/lib/session';
 import { boardView, clipAudio, clipModels, isFailed, MODEL_OFF, notFound, ownBoard, refuse, STALE } from '@/lib/storyboard';
 
 /**
- * "Thử lại cảnh": a new clip for scene `key` of a rendered board at `rev` (`{ rev }`), only when that scene's effective clip (the newest of its retry chain) failed, was
+ * The scene retry button: a new clip for scene `key` of a rendered board at `rev` (`{ rev }`), only when that scene's effective clip (the newest of its retry chain) failed, was
  * deleted or purged, or was never made (the jobs route refused it at the render); 409 while it is still being made or once it succeeded. Decided on the server with the
  * board locked, so two retries at once make one job. It is the failed clip's one retry (POST /api/jobs `retryOf`, same inputs and model) when the jobs route takes that,
  * else a fresh clip on a new copy of the scene's still. A board whose join failed goes back to `rendering`, so the new clip's settle joins it.

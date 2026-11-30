@@ -7,7 +7,7 @@ import { guard } from '@/lib/session';
 import { boardView, joinBlocker, notFound, ownBoard, refuse, STALE } from '@/lib/storyboard';
 
 /**
- * "Ghép lại": joins again the clips of a board whose join failed, once every scene's effective clip succeeded and is still there (409 with the reason otherwise). The
+ * The join-again button: joins again the clips of a board whose join failed, once every scene's effective clip succeeded and is still there (409 with the reason otherwise). The
  * board goes back to `joining` and the worker's join runs; a lost send is sent again by the reconcile loop.
  */
 export async function POST(request: Request, { params }: RouteContext) {
