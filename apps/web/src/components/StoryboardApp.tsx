@@ -357,7 +357,7 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
           </div>
           <div className="runbar">
             {boardId ? (
-              <button type="button" disabled={busy} onClick={() => setBoardId(null)}>
+              <button type="button" className={s.again} disabled={busy} onClick={() => setBoardId(null)}>
                 Kịch bản mới
               </button>
             ) : (
@@ -572,7 +572,7 @@ export function BoardView({
       )}
       {b.status === 'succeeded' && b.outputAssetId && (
         <div className={s.result}>
-          <video src={`/api/assets/${b.outputAssetId}/content`} controls playsInline preload="metadata" aria-label="Video theo kịch bản" data-aspect={b.aspect} />
+          <video src={`/api/assets/${b.outputAssetId}/content`} controls playsInline preload="metadata" aria-label="Video đã ghép" data-aspect={b.aspect} />
           <div className={s.actions}>
             <a className="link-button" href={`/api/assets/${b.outputAssetId}/download`}>
               Tải về

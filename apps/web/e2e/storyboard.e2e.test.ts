@@ -27,11 +27,15 @@ async function stills(page: Page): Promise<void> {
 }
 
 const blocking = async (page: Page) =>
-  (await new AxeBuilder({ page }).exclude('nextjs-portal').analyze()).violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id);
+  (await new AxeBuilder({ page }).exclude('nextjs-portal').analyze()).violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`);
 
-/** The board's buttons, links and summaries that are less than 44 px tall. */
+/** The board's buttons, links and summaries whose tap is less than 44 px tall: a control drawn smaller takes its tap through its ::after (globals.css, phones). */
 const small = (page: Page) =>
-  page.locator('#app-panel-create :is(button, a, summary)').evaluateAll((els) => els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 44).map((e) => e.textContent?.trim()));
+  page
+    .locator('#app-panel-create :is(button, a, summary)')
+    .evaluateAll((els) => els.filter((e) => (e as HTMLElement).offsetParent && Math.max(e.getBoundingClientRect().height, parseFloat(getComputedStyle(e, '::after').height) || 0) < 44).map((e) => e.textContent?.trim()));
 
 test('storyboard: write, edit a scene, make and redo stills, then one video joined from the clips', async ({ page }) => {
   test.setTimeout(300_000);
@@ -66,7 +70,8 @@ test('storyboard: write, edit a scene, make and redo stills, then one video join
   // Làm video: a price under the confirm threshold goes at once; the chips follow the clips, then the joined video plays.
   await page.getByRole('button', { name: /^Làm video/ }).click();
   await expect(page.getByRole('status').filter({ hasText: /Đang làm video|Đang ghép/ }).first()).toBeVisible();
-  const video = page.getByLabel('Video theo kịch bản', { exact: true });
+  // Not the app's name: the page's section is labelled by it (AppHeader), so getByLabel would find the section, whose readyState is undefined.
+  const video = page.getByLabel('Video đã ghép', { exact: true });
   await expect(video).toBeVisible({ timeout: 180_000 });
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState), { timeout: 30_000 }).toBeGreaterThan(0);
   await expect(page.getByRole('link', { name: 'Tải về' })).toBeVisible();
