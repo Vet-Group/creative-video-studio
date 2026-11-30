@@ -1280,26 +1280,26 @@ describe('image jobs', () => {
 
     test('a seamless pattern job without a motif photo makes its two calls at submit (the motif first) and delivers one square PNG, the quilted tile, at the price it reserved', async () => {
       const calls = await startVertex([await pictured()]);
-      const id = await vertexJob('0.4500'); // the route reserves three calls
+      const id = await vertexJob('0.3000'); // the route reserves two images
       await pool.query(`update jobs set feature = 'seamless_pattern', aspect = '1:1' where id = $1`, [id]);
       await send(id, 'u5');
       await waitFor('the job to succeed', async () => (await status(id)) === 'succeeded');
       expect(calls.n).toBe(2);
       expect((await job(id)).provider_job_id).toMatch(/^seamless:/);
       expect((await pool.query('select mime, width, height from assets where id = $1', [(await job(id)).output_asset_id])).rows[0]).toEqual({ mime: 'image/png', width: 16, height: 16 }); // an 8 px answer, worked at 16
-      // The adapter prices each call at the model's 0.15: the two come to 0.30, under the 0.45 this job reserved, which is what it books.
-      expect((await costs(id)).map((c) => [c.kind, c.usd])).toEqual([['estimate', '0.4500'], ['actual_adjustment', '0.0000']]);
+      // The adapter prices each call at the model's 0.15: the two come to the 0.30 this job reserved.
+      expect((await costs(id)).map((c) => [c.kind, c.usd])).toEqual([['estimate', '0.3000'], ['actual_adjustment', '0.0000']]);
     });
 
-    test('a seamless pattern job whose second call is refused fails and books exactly the one call Google billed, not the three it reserved', async () => {
+    test('a seamless pattern job whose second call is refused fails and books exactly the one call Google billed, not the two it reserved', async () => {
       const calls = await startVertex([await pictured(), () => Response.json({ error: { code: 400, status: 'INVALID_ARGUMENT' } }, { status: 400 })]);
-      const id = await vertexJob('0.4500');
+      const id = await vertexJob('0.3000');
       await pool.query(`update jobs set feature = 'seamless_pattern', aspect = '1:1' where id = $1`, [id]);
       await send(id, 'u5');
       await waitFor('the job to fail', async () => (await status(id)) === 'failed');
       expect(calls.n).toBe(2);
       expect((await job(id)).error).toMatch(/^the seamless pattern stopped after 2 of 2 calls: vertex: HTTP 400/);
-      expect((await costs(id)).map((c) => [c.kind, c.usd])).toEqual([['estimate', '0.4500'], ['actual_adjustment', '-0.3000']]);
+      expect((await costs(id)).map((c) => [c.kind, c.usd])).toEqual([['estimate', '0.3000'], ['actual_adjustment', '-0.1500']]);
       expect(await total(id)).toEqual({ usd: '0.1500', is_final: true });
     });
 

@@ -176,7 +176,7 @@ export async function GET(request: Request) {
  * `product_recolor` and `listing_set` take exactly one image (the product) and `params.color` (#RRGGBB in capitals, a swatch's or the member's own) or `params.shot` (an id of
  * LISTING_SHOTS), with exactly the prompt its item makes: one job per colour or shot. `print_fix` takes exactly two images (the photo to fix, then the design) and its fixed instruction with the member's optional note after it.
  * `seamless_pattern` takes ratio 1:1, 1K or 2K (SEAMLESS_RESOLUTIONS), at most one image (the motif) and its fixed instruction with the member's optional description after it, at least one of the two;
- * its estimate is the price of three images (callsPerJob).
+ * its estimate is the price of two images (callsPerJob).
  * The batch apps (BATCH_FEATURES), Create image (a Run of 2 or 4 pictures), Create video (a Run of 2 to 4 camera angles) and Marketing Studio (a Run of several clips) also take `params.batch`, a UUID the page gives every job of one Run, by which History finds the whole Run again. As on the pages, a Run
  * (the caller's jobs of this workspace with that id) has at most MAX_BATCH jobs (a pose generator Run MAX_POSES per model photo, the job's first input, and MAX_MODELS photos; a product recolor or listing set Run MAX_PICTURES), and a mockup pack Run with a blank product photo one job (400 for one more).
  * Create video and Create image also take `params.app`, the id of the custom app of this workspace whose Run it is (api/custom-apps/[id]/run sets it, and the prompt must be the app's own).

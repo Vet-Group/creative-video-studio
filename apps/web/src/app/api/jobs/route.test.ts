@@ -776,7 +776,7 @@ describe('POST /api/jobs for an image feature', () => {
       expect((await app('print_fix', 2, { params: { resolution: '1K', color: '#111111' } })).error).toBe('params may hold only resolution, quality, thinking and brief, as text');
     });
 
-    test('the seamless pattern takes a motif photo, a description or both, at most one image, ratio 1:1 at 1K or 2K only, and is estimated at its three calls', async () => {
+    test('the seamless pattern takes a motif photo, a description or both, at most one image, ratio 1:1 at 1K or 2K only, and is estimated at two images', async () => {
       // A priced Vertex row (a mock row books 0): Nano Banana 2.1 at its 1K and 2K prices, taking two images and other ratios, so only the app's own rules refuse.
       await pool.query(
         `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, image_prices, sources, enabled)
@@ -794,10 +794,10 @@ describe('POST /api/jobs for an image feature', () => {
       expect(await post({ assetIds: [m.asset, `${m.id}-i1`] })).toMatchObject({ status: 400, error: 'the seamless pattern takes at most one image: the motif' });
       expect(await post({ params: { resolution: '4K' } })).toMatchObject({ status: 400, error: 'the seamless pattern is made at 1K or 2K' }); // the model prices 4K, the app does not offer it
       for (const prompt of [undefined, '   ']) expect(await post({ assetIds: [], prompt })).toMatchObject({ status: 400, error: 'the seamless pattern needs a motif photo, a description or both' });
-      // 3 x $0.034 at 1K, 3 x $0.05 at 2K.
-      expect(await post({})).toEqual({ status: 201, error: undefined, job: { prompt: FEATURE_PROMPTS.seamless_pattern, aspect: '1:1', inputs: [m.asset], estimate: '0.1020' } });
+      // 2 x $0.034 at 1K, 2 x $0.05 at 2K.
+      expect(await post({})).toEqual({ status: 201, error: undefined, job: { prompt: FEATURE_PROMPTS.seamless_pattern, aspect: '1:1', inputs: [m.asset], estimate: '0.0680' } });
       expect(await post({ assetIds: [], prompt: ' hoa cúc vàng ', params: { resolution: '2K', brief: 'hoa cúc vàng' } })).toEqual({
-        status: 201, error: undefined, job: { prompt: `${FEATURE_PROMPTS.seamless_pattern}. hoa cúc vàng`, aspect: '1:1', inputs: [], estimate: '0.1500' },
+        status: 201, error: undefined, job: { prompt: `${FEATURE_PROMPTS.seamless_pattern}. hoa cúc vàng`, aspect: '1:1', inputs: [], estimate: '0.1000' },
       });
       expect((await post({ prompt: 'hoa cúc vàng' })).job?.prompt).toBe(`${FEATURE_PROMPTS.seamless_pattern}. hoa cúc vàng`);
     });
