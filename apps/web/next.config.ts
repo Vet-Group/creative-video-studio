@@ -13,7 +13,7 @@ const config: NextConfig = {
   // CI typechecks in its own step first, so its builds skip the second pass (~12 s each); a deploy build still typechecks.
   typescript: { ignoreBuildErrors: process.env.CVS_SKIP_BUILD_TYPECHECK === '1' },
   devIndicators: { position: 'bottom-right' }, // the account chip has the bottom-left corner
-  // No page is ever framed (stops clickjacking of the login and the Create buttons), and responses keep their declared types.
+  // No page is ever framed (stops clickjacking of the login and the Create buttons), responses keep their declared types, and nothing is indexed (also covers the media under /api/assets).
   async headers() {
     return [
       {
@@ -23,6 +23,7 @@ const config: NextConfig = {
           { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
       },
     ];

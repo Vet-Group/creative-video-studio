@@ -2,7 +2,10 @@ import { TryOn } from '@/components/TryOn';
 import { pool } from '@/lib/auth';
 import { currentUser } from '@/lib/current-user';
 import { usable, visibleFashionModels } from '@/lib/fashion-models';
+import { LANDINGS } from '@/lib/landing';
 import { exampleFrom, refillFrom } from '@/lib/reuse';
+
+export const metadata = { title: LANDINGS['/try-on'] };
 
 export default async function TryOnPage({ searchParams }: { searchParams: Promise<{ reuse?: string; template?: string; example?: string; model?: string | string[] }> }) {
   const q = await searchParams;

@@ -1,6 +1,9 @@
 import { CreateForm } from '@/components/CreateForm';
+import { LANDINGS } from '@/lib/landing';
 import { exampleFrom, refillFrom } from '@/lib/reuse';
 import { packState } from '@/lib/seasons';
+
+export const metadata = { title: LANDINGS['/create'] };
 
 const one = (v: string | string[] | undefined) => (typeof v === 'string' ? v : undefined);
 

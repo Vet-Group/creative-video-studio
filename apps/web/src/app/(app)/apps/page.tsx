@@ -3,7 +3,10 @@ import { JOB_APPS } from '@/lib/apps';
 import { pool } from '@/lib/auth';
 import { currentUser } from '@/lib/current-user';
 import { publishedApps } from '@/lib/custom-apps-db';
+import { LANDINGS } from '@/lib/landing';
 import { weeklyUses } from '@/lib/popular';
+
+export const metadata = { title: LANDINGS['/apps'] };
 
 export default async function AppsPage() {
   const user = await currentUser();

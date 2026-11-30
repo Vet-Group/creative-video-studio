@@ -5,6 +5,8 @@ import { currentUser } from '@/lib/current-user';
 import { returnTo } from '@/lib/return-to';
 import { LoginForm } from './LoginForm';
 
+export const metadata = { title: 'Đăng nhập' };
+
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string | string[]; next?: string | string[] }> }) {
   const { error, next: page } = await searchParams;
   const next = returnTo(page);

@@ -1,12 +1,13 @@
 // What each platform's own UI covers on a 1080 × 1920 video, shaded over the picture in a detail view so a member can see where text and the product are safe.
 
 /** Pixels covered by the platform's UI on a 1080 × 1920 video. TikTok: the tabs at the top, the like, comment and share buttons on the right, the account, caption and sound at
- * the foot, and a margin on the left (TikTok's ad creative guides, as summed up by Manypixels, Skedsocial and Adaptly, 2025). Reels: Meta's Reels ads guidance of 14% at the top,
+ * the foot, and a margin on the left (TikTok's in-feed ad template as traced by AdKit, "TikTok safe zones", and Manypixels, "TikTok ad specs": 240 top, 660 bottom, 120 each side; Revid's checker
+ * is looser at 220 and 480; all third-party figures, none from TikTok's own help pages). Reels: Meta's Reels ads guidance of 14% at the top,
  * 35% at the bottom and 6% on each side (Hopper HQ, "Instagram Reel Size in 2026"; Socialync, "Instagram Reels safe zone"), the right side widened to 120 for the button column as
  * Revid's checker does. Shorts: Google's vertical video ad template, a rectangle from x48 to x888 and y288 to y1248 (Socialync, "YouTube Shorts safe zone"; AdKit, "YouTube Shorts Ad
  * Safe Zones"; Revid, "YouTube Shorts safe zone"). The platforms publish these for ads; organic posts are close, not exact. */
 export const SAFE_ZONES = {
-  tiktok: { name: 'TikTok', top: 108, right: 120, bottom: 320, left: 60, labels: ['Thanh tab', 'Tên tài khoản, chú thích, nhạc', 'Nút thích, bình luận, chia sẻ'] },
+  tiktok: { name: 'TikTok', top: 240, right: 120, bottom: 660, left: 120, labels: ['Thanh tab', 'Tên tài khoản, chú thích, nhạc', 'Nút thích, bình luận, chia sẻ'] },
   reels: { name: 'Reels', top: 270, right: 120, bottom: 670, left: 65, labels: ['Tiêu đề Reels', 'Tên tài khoản, chú thích, nhạc', 'Nút thích, bình luận, chia sẻ'] },
   shorts: { name: 'Shorts', top: 288, right: 192, bottom: 672, left: 48, labels: ['Tìm kiếm, menu', 'Tên kênh, đăng ký, tiêu đề', 'Nút thích, bình luận, chia sẻ'] },
 } as const;

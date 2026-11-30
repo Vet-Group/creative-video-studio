@@ -167,7 +167,7 @@ test.describe('desktop', () => {
       await expect(page.getByRole('heading', { name: 'Đăng nhập', exact: true })).toBeVisible();
       await expect(page.getByText('Tài khoản do Admin tạo. Liên hệ Admin nếu bạn chưa có tài khoản.')).toBeVisible();
       await expect(page.getByText('Đăng ký')).toHaveCount(0);
-      await expect(page).toHaveTitle('Creative Video Studio');
+      await expect(page).toHaveTitle('Đăng nhập · Creative Video Studio');
     });
   }
 
