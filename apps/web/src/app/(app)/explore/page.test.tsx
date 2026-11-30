@@ -290,8 +290,13 @@ test('?sort=popular orders the tools and the presets by the week\'s Runs, ties a
 test('a preset tile shows the week\'s Runs from 3 and names them for screen readers', async () => {
   const html = await withWeek(week);
   const tile = (id: string) => html.match(new RegExp(`<a[^>]*href="/create\\?preset=${id}"[^>]*>[\\s\\S]*?</a>`))![0];
-  expect(tile('c')).toContain('aria-label="Mẫu C, 5 lượt dùng tuần này"');
+  expect(tile('c')).toContain('aria-label="Mẫu C Tạo 5 lượt dùng tuần này"');
   expect(tile('c')).toContain('<span class="explore-prompt-uses" aria-hidden="true">5 lượt dùng tuần này</span>');
-  expect(tile('b')).toContain('aria-label="Mẫu B"');
+  expect(tile('b')).toContain('aria-label="Mẫu B Tạo"');
   expect(tile('b')).not.toContain('explore-prompt-uses');
+  // axe label-content-name-mismatch joins the tile's text nodes without adding spaces: that text must read as the name.
+  for (const id of ['b', 'c']) {
+    const t = tile(id);
+    expect(t.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()).toBe(t.match(/aria-label="([^"]*)"/)![1]);
+  }
 });
