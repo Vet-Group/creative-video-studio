@@ -16,6 +16,7 @@ vi.mock('@/components/FashionModelApp', () => ({ FashionModelApp: () => null }))
 vi.mock('@/components/HookEffectsApp', () => ({ HookEffectsApp: () => null }));
 vi.mock('@/components/MediaOptimizer', () => ({ MediaOptimizer: () => null }));
 vi.mock('@/components/SmartRemakeApp', () => ({ SmartRemakeApp: () => null }));
+vi.mock('@/components/StoryboardApp', () => ({ StoryboardApp: () => null }));
 vi.mock('@/components/VideoEditApp', () => ({ VideoEditApp: () => null }));
 
 const { auth, pool } = await import('@/lib/auth');
@@ -71,4 +72,9 @@ test('a refill link wins over the photo', async () => {
   const props = await open({ reuse: 'job-1', image: 'mine' });
   expect(props.reuse).toBe('/api/jobs/job-1');
   expect(props.image).toBeUndefined();
+});
+
+test('opens the storyboard app on an id-shaped board of the address only', async () => {
+  expect((await open({ board: 'b-1' }, 'storyboard-video')) as unknown).toMatchObject({ initialBoard: 'b-1', isAdmin: false });
+  expect(((await open({ board: '../x' }, 'storyboard-video')) as { initialBoard?: string }).initialBoard).toBeUndefined();
 });

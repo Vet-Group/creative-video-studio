@@ -1,0 +1,165 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { appBySlug } from '@/lib/apps';
+import { ApiError } from '@/lib/api';
+import { type Board, BoardList, BoardView, boardError, clipLabel, fresher, pollPlan, renderReason, StoryboardApp, sendAction } from './StoryboardApp';
+
+const samples = vi.hoisted(() => ({ have: new Set<string>() }));
+const fetched = vi.hoisted(() => ({ answer: null as unknown }));
+vi.mock('@/lib/api', async (orig) => ({ ...(await orig<typeof import('@/lib/api')>()), api: async () => fetched.answer }));
+vi.mock('@/lib/use-samples', async (orig) => ({ ...(await orig<typeof import('@/lib/use-samples')>()), useSamples: () => samples.have }));
+beforeEach(() => {
+  samples.have = new Set();
+});
+
+type Scene = Board['scenes'][number];
+const job = (status: string, o: object = {}) =>
+  ({ id: `j-${status}`, status, error: null, failureReason: null, resolution: '1K', unbilled: false, outputAssetId: status === 'succeeded' ? 'out' : null, gone: false, qc: null, ...o }) as NonNullable<Scene['imageJob']>;
+const scene = (i: number, o: object = {}): Scene => ({ key: `k${i}`, vi: `Scene ${i}`, image: `still ${i}`, motion: `push ${i}`, stale: false, submitting: false, redosLeft: 3, imageJob: job('succeeded'), clipJob: null, ...o });
+const board = (o: Partial<Board> = {}): Board =>
+  ({
+    id: 'b1', idea: 'a cosy hoodie', aspect: '9:16', status: 'draft', display: 'draft', writingScene: null, rendered: false, rev: 1, error: null,
+    scenes: [scene(1), scene(2), scene(3)],
+    modelId: 'turbo', models: [{ id: 'turbo', label: 'MiniMax Turbo 480p', isMock: false, resolution: '480p', durationSec: 5, estimateUsd: '0.1250', audio: true }],
+    clipUsd: '0.1250', totalUsd: '0.3750', imageUsd: '0.0420', imagesLeft: 22, clipsToday: { used: 1, cap: 10 }, joinBlocker: null, outputAssetId: null, ...o,
+  }) as Board;
+const view = (b: Board) =>
+  renderToStaticMarkup(<BoardView board={b} drafts={{}} setDrafts={() => {}} busy={false} isAdmin={false} onSave={() => {}} onAct={() => {}} onVideo={() => {}} />);
+
+describe('the helpers', () => {
+  test('polls every 4 s while writing or a still runs, every 10 s while clips run or join, and not on a final state', () => {
+    expect(pollPlan(board({ status: 'writing' }))).toEqual({ ms: 4000, tries: 45 });
+    expect(pollPlan(board({ scenes: [scene(1, { imageJob: job('running') }), scene(2), scene(3)] }))).toEqual({ ms: 4000, tries: 45 });
+    expect(pollPlan(board())).toBeNull();
+    expect(pollPlan(board({ status: 'rendering' }))).toEqual({ ms: 10_000, tries: 180 });
+    expect(pollPlan(board({ status: 'joining' }))).toEqual({ ms: 10_000, tries: 180 });
+    expect(pollPlan(board({ status: 'succeeded' }))).toBeNull();
+    expect(pollPlan(null)).toBeNull();
+  });
+
+  test('turns "Làm video" off with the reason: a scene without its still, no price, or too few clips left today', () => {
+    expect(renderReason(board())).toBeNull();
+    expect(renderReason(board({ scenes: [scene(1, { imageJob: null }), scene(2), scene(3)] }))).toBe('Mọi cảnh cần có ảnh trước khi làm video.');
+    expect(renderReason(board({ totalUsd: null }))).toBe('Mô hình video đang tắt. Hãy chọn mô hình khác.');
+    expect(renderReason(board({ clipsToday: { used: 8, cap: 10 } }))).toBe('Không đủ lượt clip hôm nay: cần 3, còn 2.');
+    expect(clipLabel(null)).toBe('Chưa có clip');
+    expect(['queued', 'running', 'succeeded', 'failed', 'timed_out'].map((st) => clipLabel(job(st)))).toEqual(['Đang chờ', 'Đang làm', 'Xong', 'Lỗi', 'Lỗi']);
+  });
+});
+
+describe('the board view', () => {
+  test('while the AI writes: three skeleton cards and a polite live note', () => {
+    const html = view(board({ status: 'writing', display: 'writing', scenes: [] }));
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain('AI đang viết kịch bản…');
+    expect(html.match(/skeleton/g)!.length).toBeGreaterThanOrEqual(3);
+  });
+
+  test('a failed write offers Viết lại', () => {
+    expect(view(board({ status: 'failed', display: 'failed', scenes: [] }))).toContain('Viết lại');
+  });
+
+  test('a draft shows each scene to edit, the redo price with the redos left, and the price line with today’s clips', () => {
+    const html = view(board());
+    expect(html.match(/<textarea/g)).toHaveLength(9); // the Vietnamese text and the two English prompts of each scene
+    expect(html).toContain('Prompt tiếng Anh');
+    expect(html).toContain('Tạo lại ảnh – $0.042 (còn 3 lần)');
+    expect(html).toContain('3 cảnh × $0.125 = $0.375 · ghép miễn phí · dùng 1/10 lượt hôm nay');
+    expect(html).toMatch(/<button type="button" class="primary"[^>]*>Làm video<\/button>/);
+    expect(html).toMatch(/disabled=""[^>]*>Xoá cảnh/); // at the minimum of 3
+  });
+
+  test('"Làm video" is off with its reason when the day has too few clips left', () => {
+    const html = view(board({ clipsToday: { used: 9, cap: 10 } }));
+    expect(html).toContain('Không đủ lượt clip hôm nay: cần 3, còn 1.');
+    expect(html).toMatch(/disabled=""[^>]*>Làm video/);
+  });
+
+  test('a stale still asks for an update, and a scene without one shows its placeholder and the make button', () => {
+    const html = view(board({ scenes: [scene(1, { stale: true }), scene(2, { imageJob: null }), scene(3)] }));
+    expect(html).toContain('Cần cập nhật prompt');
+    expect(html).toContain('Chưa có ảnh');
+    expect(html).toContain('Tạo ảnh 1 cảnh – $0.042');
+  });
+
+  test('a render with a failed clip shows the chips and Thử lại cảnh with its price', () => {
+    const html = view(board({ status: 'rendering', display: 'partial', rendered: true, scenes: [scene(1, { clipJob: job('succeeded') }), scene(2, { clipJob: job('failed', { resolution: null }) }), scene(3, { clipJob: job('running') })] }));
+    expect(html).toContain('Xong');
+    expect(html).toContain('Đang làm');
+    expect(html).toContain('Không tạo được clip.');
+    expect(html.match(/Thử lại cảnh – \$0.125/g)).toHaveLength(1);
+    expect(html).toContain('Cần thử lại 1 cảnh trước khi ghép video.');
+    expect(html).not.toContain('<textarea');
+  });
+
+  test('a failed join is off with the reason while a clip is deleted', () => {
+    const html = view(board({ status: 'failed', display: 'failed', rendered: true, joinBlocker: 'Clip cảnh 2 đã bị xoá: thử lại cảnh này' }));
+    expect(html).toContain('Clip cảnh 2 đã bị xoá: thử lại cảnh này');
+    expect(html).toMatch(/disabled=""[^>]*>Ghép lại/);
+  });
+
+  test('a finished board plays its video with no autoplay and offers the download', () => {
+    const html = view(board({ status: 'succeeded', display: 'succeeded', rendered: true, outputAssetId: 'final' }));
+    expect(html).toContain('src="/api/assets/final/content"');
+    expect(html).not.toContain('autoplay');
+    expect(html).toContain('href="/api/assets/final/download"');
+  });
+});
+
+test('the app opens on the write form: the product slot, the idea box and the three shapes', () => {
+  const html = renderToStaticMarkup(<StoryboardApp app={appBySlug('storyboard-video')!} />);
+  expect(html).toContain('Ảnh sản phẩm');
+  expect(html).toContain('Ý tưởng video');
+  expect(html.match(/type="radio"/g)).toHaveLength(3);
+  expect(html).toContain('Viết kịch bản');
+});
+
+describe('review fixes', () => {
+  test('a 4xx answer shows the route’s Vietnamese reason, the copy limit in Vietnamese, and an English one the fallback', () => {
+    expect(boardError(new ApiError(409, 'Clip cảnh 2 đang được gửi đi. Hãy đợi một chút.'), 'fallback')).toBe('Clip cảnh 2 đang được gửi đi. Hãy đợi một chút.');
+    expect(boardError(new ApiError(429, 'at most 200 new files an hour; try again later'), 'fallback')).toBe('Bạn đã tạo quá nhiều tệp trong một giờ. Hãy thử lại sau.');
+    expect(boardError(new ApiError(400, 'a Run takes at most 4 images'), 'fallback')).toBe('fallback');
+    expect(boardError(new ApiError(500, 'Lỗi máy chủ'), 'fallback')).toBe('fallback');
+  });
+
+  test('a polled board older than the one shown is ignored; a newer one or another board replaces it', () => {
+    const shown = board({ rev: 5 });
+    expect(fresher(shown, board({ rev: 4 }))).toBe(shown);
+    const newer = board({ rev: 6 });
+    expect(fresher(shown, newer)).toBe(newer);
+    const other = board({ id: 'b2', rev: 1 });
+    expect(fresher(shown, other)).toBe(other);
+    expect(fresher(null, other)).toBe(other);
+  });
+
+  test('the model picker shows when the board’s model is not among the offered ones, even with one; not for the one offered model', () => {
+    expect(view(board())).not.toContain('aria-haspopup="dialog"');
+    expect(view(board({ modelId: 'gone' }))).toContain('aria-haspopup="dialog"');
+  });
+
+  test('a scene still being submitted offers no retry', () => {
+    const html = view(board({ status: 'failed', display: 'failed', rendered: true, scenes: [scene(1, { clipJob: null, submitting: true }), scene(2, { clipJob: job('failed') }), scene(3, { clipJob: job('succeeded') })] }));
+    expect(html.match(/Thử lại cảnh/g)).toHaveLength(1);
+  });
+
+  test('History pages with Xem thêm while the list has a next page', () => {
+    const item = { id: 'b1', idea: 'a hoodie', status: 'draft' as const, scenes: 3, outputAssetId: null, createdAt: '2026-12-01T03:00:00Z' };
+    const list = (next: string | null) => renderToStaticMarkup(<BoardList openId={null} onOpen={() => {}} onRemove={async () => false} initial={{ boards: [item], next }} />);
+    expect(list('b1')).toContain('>Xem thêm</button>');
+    expect(list(null)).not.toContain('Xem thêm');
+  });
+});
+
+describe('second review fixes', () => {
+  test('a draft whose still is being sent (no job yet) keeps polling', () => {
+    expect(pollPlan(board({ scenes: [scene(1, { imageJob: null, submitting: true }), scene(2), scene(3)] }))).toEqual({ ms: 4000, tries: 45 });
+  });
+
+  test('an action’s answer is dropped once another board was opened, and applied while its board is still open', async () => {
+    const a = board({ id: 'A' });
+    fetched.answer = board({ id: 'A', rev: 2 });
+    expect(await sendAction(a, '/images', {}, 'POST', () => 'B')).toBeNull();
+    expect(await sendAction(a, '/images', {}, 'POST', () => null)).toBeNull();
+    expect(await sendAction(a, '/images', {}, 'POST', () => 'A')).toBe(fetched.answer);
+  });
+});

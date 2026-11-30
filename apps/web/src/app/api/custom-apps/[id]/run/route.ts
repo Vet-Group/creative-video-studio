@@ -1,13 +1,12 @@
 import { estimateUsd } from '@cvs/core/models';
-import { inProcessRequests } from '@/lib/agent-access';
 import { type RouteContext, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { LIVE_CLIP } from '@/lib/clips';
 import { composeAssetIds, CUSTOM_APP_CODE, hasDuplicate } from '@/lib/custom-apps';
 import { offeredNow } from '@/lib/model-twins';
 import { falBalance, falCreditUsd, overCredit } from '@/lib/provider-credit';
+import { runJob } from '@/lib/in-process';
 import { guard } from '@/lib/session';
-import { POST as createJob } from '@/app/api/jobs/route';
 
 const refuse = (error: string, status: number) => Response.json({ error, code: CUSTOM_APP_CODE }, { status });
 
@@ -49,14 +48,5 @@ export async function POST(request: Request, { params }: RouteContext) {
     }
   }
   if (!modelId) return refuse('Mô hình của ứng dụng này đang tắt.', 409);
-  const headers = new Headers(request.headers);
-  headers.delete('content-length');
-  const job = new Request(new URL('/api/jobs', request.url), {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ feature: app.feature, modelId, prompt: app.prompt, ratio: app.aspect, ...(app.feature === 'video' && { durationSec: app.duration_s }), params: { ...app.params, app: id }, assetIds: ids }),
-  });
-  // An MCP tool's run (lib/mcp/context.ts) hands its in-process session on to the job it makes.
-  if (inProcessRequests.has(request)) inProcessRequests.add(job);
-  return createJob(job);
+  return runJob(request, { feature: app.feature, modelId, prompt: app.prompt, ratio: app.aspect, ...(app.feature === 'video' && { durationSec: app.duration_s }), params: { ...app.params, app: id }, assetIds: ids });
 }

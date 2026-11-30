@@ -11,12 +11,12 @@ const draft = (images: string[][], prompt = '', maxImages = 2): AppDraft => ({ i
 const reason = (slug: string, images: string[][], prompt?: string, maxImages?: number) => appReason(appBySlug(slug)!, draft(images, prompt, maxImages));
 
 describe('the app list', () => {
-  it('has twenty-five apps with unique slugs, known features and (for the built image apps) a default prompt', () => {
-    expect(APPS).toHaveLength(25);
-    expect(new Set(APPS.map((a) => a.slug)).size).toBe(25);
+  it('has twenty-six apps with unique slugs, known features and (for the built image apps) a default prompt', () => {
+    expect(APPS).toHaveLength(26);
+    expect(new Set(APPS.map((a) => a.slug)).size).toBe(26);
     for (const a of APPS) {
       expect(FEATURES as readonly string[]).toContain(a.feature);
-      if (!a.soon && a.feature !== 'motion_control' && a.feature !== 'media_optimizer' && a.feature !== 'fashion_model' && !['breed_swap', 'pet_portrait', 'mockup_pack', 'name_swap', 'pose_generator', 'product_recolor', 'listing_set', 'hook_effect', 'video_edit'].includes(a.feature) && a.slug !== 'smart-remake') expect(FEATURE_PROMPTS).toHaveProperty(a.feature);
+      if (!a.soon && a.feature !== 'motion_control' && a.feature !== 'media_optimizer' && a.feature !== 'fashion_model' && !['breed_swap', 'pet_portrait', 'mockup_pack', 'name_swap', 'pose_generator', 'product_recolor', 'listing_set', 'hook_effect', 'video_edit'].includes(a.feature) && a.slug !== 'smart-remake' && a.slug !== 'storyboard-video') expect(FEATURE_PROMPTS).toHaveProperty(a.feature);
     }
   });
 
@@ -24,14 +24,14 @@ describe('the app list', () => {
     expect(appBySlug('smart-remake')).toMatchObject({ slots: [], feature: 'video', category: 'video' });
   });
 
-  it('offers Smart Remake only when its flags are on: the first twenty-four apps keep their places and it comes last', () => {
-    expect(visibleApps(false)).toHaveLength(24);
+  it('offers Smart Remake only when its flags are on: the first twenty-five apps keep their places and it comes last', () => {
+    expect(visibleApps(false)).toHaveLength(25);
     expect(visibleApps(false).map((a) => a.slug)).not.toContain('smart-remake');
     expect(visibleApps(true).at(-1)!.slug).toBe('smart-remake');
-    expect(filterApps('all', '')).toHaveLength(24); // off unless asked for
-    expect(filterApps('video', '').map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit']);
-    expect(filterApps('all', '', true)).toHaveLength(25);
-    expect(filterApps('video', '', true).map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit', 'smart-remake']);
+    expect(filterApps('all', '')).toHaveLength(25); // off unless asked for
+    expect(filterApps('video', '').map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit', 'storyboard-video']);
+    expect(filterApps('all', '', true)).toHaveLength(26);
+    expect(filterApps('video', '', true).map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit', 'storyboard-video', 'smart-remake']);
     expect(filterApps('all', 'remake', true).map((a) => a.slug)).toEqual(['smart-remake']);
     expect(filterApps('all', 'remake')).toEqual([]);
   });
@@ -138,10 +138,10 @@ describe('relatedApps', () => {
 
 describe('filterApps', () => {
   it('filters by category and by name or description, ignoring accents and case', () => {
-    expect(filterApps('all', '')).toHaveLength(24);
+    expect(filterApps('all', '')).toHaveLength(25);
     expect(filterApps('all', '').at(-1)!.slug).toBe('seamless-pattern'); // ours comes after the live apps, which keep their order
     expect(filterApps('fashion', '').map((a) => a.slug)).toEqual(['character-swap', 'model-swap', 'face-swap', 'jewelry-try-on', 'lingerie-try-on', 'ai-fashion-model', 'pose-generator']);
-    expect(filterApps('video', '').map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit']);
+    expect(filterApps('video', '').map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit', 'storyboard-video']);
     expect(filterApps('all', 'DOI NEN').map((a) => a.slug)).toEqual(['background-changer']);
     expect(filterApps('all', 'xoá nền').map((a) => a.slug)).toContain('background-remover');
     expect(filterApps('photo', 'khuôn mặt')).toHaveLength(0);
@@ -801,9 +801,9 @@ describe('the hook effects app', () => {
 describe('the video edit app', () => {
   const draft = (over: Partial<Parameters<typeof videoEditReason>[0]> = {}) => videoEditReason({ model: { durationsSec: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] }, failed: false, videoMs: 5400, kind: 'color', picked: true, text: '', ...over });
 
-  it('sits after the hook effects and before the print fix, as a video app on its own feature, and is a job app', () => {
+  it('sits after the hook effects and before the storyboard video app, as a video app on its own feature, and is a job app', () => {
     const slugs = APPS.map((a) => a.slug);
-    expect(slugs.indexOf('print-fix')).toBe(slugs.indexOf('video-edit') + 1);
+    expect(slugs.indexOf('storyboard-video')).toBe(slugs.indexOf('video-edit') + 1);
     expect(appBySlug('video-edit')).toMatchObject({ feature: 'video_edit', category: 'video', name: 'Sửa video', slots: [] });
     expect(JOB_APPS.map((a) => a.slug)).toContain('video-edit');
   });
@@ -916,5 +916,15 @@ describe('Ảnh lặp liền mạch', () => {
     expect(prompt).not.toMatch(/seamless|repeat|tiling/i); // those words drew one arrangement 2 x 2 in the first picture; the worker makes the tile repeat
     expect(prompt).toMatch(/^[ -~]+$/); // English only
     expect(prompt).not.toMatch(/\.$/); // the member's description follows after ". "
+  });
+});
+
+describe('the storyboard video app', () => {
+  it('sits after the video edit and before the print fix as a video app on the video feature with its own page, and is not a job app', () => {
+    const slugs = APPS.map((a) => a.slug);
+    expect(slugs.indexOf('print-fix')).toBe(slugs.indexOf('storyboard-video') + 1);
+    expect(appBySlug('storyboard-video')).toMatchObject({ feature: 'video', category: 'video', name: 'Video theo kịch bản', slots: [], added: '2026-12-01' });
+    expect(JOB_APPS.map((a) => a.slug)).not.toContain('storyboard-video');
+    expect(filterApps('all', 'kich ban').map((a) => a.slug)).toEqual(['storyboard-video']);
   });
 });

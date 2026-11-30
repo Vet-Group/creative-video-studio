@@ -1,0 +1,677 @@
+'use client';
+// The storyboard video app (api/storyboards): the seller gives a product photo and an idea, the AI writes 3 to 5 scenes, the seller edits them and
+// makes or redoes each scene's still (cheap), then the make-video button makes one clip per scene and the worker joins them into one video. Laid out like the other app pages
+// (the form card beside History and About); the open board is in the address (?board=), so a reload or the History tab comes back to it and its polling resumes.
+import { STORYBOARD_IDEA_MAX, STORYBOARD_MAX_SCENES, STORYBOARD_MIN_SCENES, STORYBOARD_PROMPT_MAX, STORYBOARD_VI_MAX } from '@cvs/core/storyboard';
+import Link from 'next/link';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { ApiError, api, errorText, type JobStatus, sendJson, thumbUrl, type TrayJob } from '@/lib/api';
+import type { AppConfig } from '@/lib/apps';
+import type { QcView } from '@/lib/qc';
+import { confirmRun, usd } from '@/lib/run-guard';
+import { NARROW, useMediaQuery } from '@/lib/use-media-query';
+import { AppAbout, AppHeader, TAB_LABEL } from './AppPage';
+import { confirmDialog } from './Confirm';
+import { type Img, Slot, uploadError, uploadImages, WorkTabs } from './image-tools';
+import { JobFailureNote } from './JobFailure';
+import { ListSkeleton } from './ListSkeleton';
+import { LoadError } from './LoadError';
+import { ModelPicker } from './ModelPicker';
+import { QcFlag } from './QcFlag';
+import s from './StoryboardApp.module.css';
+
+type BoardTab = 'create' | 'history' | 'about';
+const LABEL: Record<BoardTab, string> = { create: TAB_LABEL.create, history: TAB_LABEL.history, about: TAB_LABEL.about };
+const ASPECTS = [
+  { id: '9:16', label: 'Dọc 9:16' },
+  { id: '1:1', label: 'Vuông 1:1' },
+  { id: '16:9', label: 'Ngang 16:9' },
+];
+
+interface SceneJob {
+  id: string;
+  status: JobStatus;
+  error: string | null;
+  failureReason: string | null;
+  resolution: string | null;
+  unbilled: boolean;
+  outputAssetId: string | null;
+  gone: boolean;
+  qc: QcView | null;
+}
+interface Scene {
+  key: string;
+  vi: string;
+  image: string;
+  motion: string;
+  stale: boolean;
+  /** A render or a retry is still sending this scene's clip (or a request its still): its retry waits. */
+  submitting: boolean;
+  redosLeft: number;
+  imageJob: SceneJob | null;
+  clipJob: SceneJob | null;
+}
+type SceneText = Pick<Scene, 'vi' | 'image' | 'motion'> & { key?: string };
+interface ClipModel {
+  id: string;
+  label: string;
+  isMock: boolean;
+  resolution: string | null;
+  durationSec: number;
+  estimateUsd: string;
+  audio: boolean;
+}
+export interface Board {
+  id: string;
+  idea: string;
+  aspect: string;
+  status: 'writing' | 'draft' | 'rendering' | 'joining' | 'succeeded' | 'failed';
+  display: Board['status'] | 'partial';
+  writingScene: string | null;
+  rendered: boolean;
+  rev: number;
+  error: string | null;
+  scenes: Scene[];
+  modelId: string;
+  models: ClipModel[];
+  clipUsd: string | null;
+  totalUsd: string | null;
+  imageUsd: string | null;
+  imagesLeft: number;
+  clipsToday: { used: number; cap: number };
+  joinBlocker: string | null;
+  outputAssetId: string | null;
+}
+interface BoardItem {
+  id: string;
+  idea: string;
+  status: Board['status'];
+  scenes: number;
+  outputAssetId: string | null;
+  createdAt: string;
+}
+
+const RUNNING: JobStatus[] = ['queued', 'submitting', 'running'];
+const failed = (j: SceneJob | null) => !!j && (['failed', 'failed_unknown', 'timed_out'].includes(j.status) || j.gone);
+/** Polling: every 4 s while the AI writes or a still is being made or sent (at most 45 reads), every 10 s while the clips are made or joined (30 minutes), else none. */
+export const pollPlan = (b: Board | null): { ms: number; tries: number } | null =>
+  !b ? null : b.status === 'writing' || (b.status === 'draft' && b.scenes.some((x) => x.submitting || (x.imageJob && RUNNING.includes(x.imageJob.status)))) ? { ms: 4000, tries: 45 } : b.status === 'rendering' || b.status === 'joining' ? { ms: 10_000, tries: 180 } : null;
+
+/** What a clip chip says. */
+export const clipLabel = (j: SceneJob | null): string => (!j ? 'Chưa có clip' : failed(j) ? 'Lỗi' : j.status === 'succeeded' ? 'Xong' : j.status === 'running' ? 'Đang làm' : 'Đang chờ');
+
+/** Why the make-video button is off, or null: every scene needs its still, the model a price, and the day's clip cap a slot per scene. */
+export function renderReason(b: Board): string | null {
+  if (b.scenes.some((x) => x.imageJob?.status !== 'succeeded' || x.imageJob.gone)) return 'Mọi cảnh cần có ảnh trước khi làm video.';
+  if (!b.totalUsd) return 'Mô hình video đang tắt. Hãy chọn mô hình khác.';
+  const left = b.clipsToday.cap - b.clipsToday.used;
+  if (b.scenes.length > left) return `Không đủ lượt clip hôm nay: cần ${b.scenes.length}, còn ${Math.max(0, left)}.`;
+  return null;
+}
+
+/** A refusal's text: the storyboard routes answer in Vietnamese, so a 4xx in Vietnamese is shown as it is (with the jobs route's copy limit put in Vietnamese); else errorText. */
+export function boardError(e: unknown, fallback: string): string {
+  if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+    if (e.message.includes('new files an hour')) return 'Bạn đã tạo quá nhiều tệp trong một giờ. Hãy thử lại sau.';
+    if (/[\u00C0-\u1EF9]/.test(e.message)) return e.message;
+  }
+  return errorText(e, fallback);
+}
+
+/** Sends one change to board `b` at its rev: the board it answers with, or null once another board was opened meanwhile (that answer must not replace it). */
+export async function sendAction(b: Board, path: string, body: Record<string, unknown>, method: string, selected: () => string | null): Promise<Board | null> {
+  const answer = await api<Board>(`/api/storyboards/${encodeURIComponent(b.id)}${path}`, sendJson(method, { rev: b.rev, ...body }));
+  return selected() === b.id ? answer : null;
+}
+
+/** The board a poll read, unless the one shown is newer (an action answered while the read was on its way). */
+export const fresher = (cur: Board | null, b: Board): Board => (cur && cur.id === b.id && b.rev < cur.rev ? cur : b);
+
+const STATUS_TEXT: Record<Board['display'], string> = {
+  writing: 'Đang viết',
+  draft: 'Bản nháp',
+  rendering: 'Đang làm video',
+  partial: 'Cần thử lại cảnh',
+  joining: 'Đang ghép',
+  succeeded: 'Xong',
+  failed: 'Lỗi',
+};
+
+/** The board's address, so a reload or a shared link comes back to it. */
+const syncUrl = (slug: string, id: string | null) => window.history.replaceState(null, '', id ? `/apps/${slug}?board=${encodeURIComponent(id)}` : `/apps/${slug}`);
+
+/** `initialBoard`: a board to open again (?board=). `isAdmin`: a failed job's raw error is shown to an Admin. */
+export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: AppConfig; initialBoard?: string; isAdmin?: boolean }) {
+  const narrow = useMediaQuery(NARROW);
+  const [tab, setTab] = useState<BoardTab | null>(null);
+  const [boardId, setBoardId] = useState<string | null>(initialBoard ?? null);
+  const [board, setBoard] = useState<Board | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [stalled, setStalled] = useState(false);
+  const [reloads, setReloads] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [photo, setPhoto] = useState<Img[]>([]);
+  const [idea, setIdea] = useState('');
+  const [aspect, setAspect] = useState('9:16');
+  const [drafts, setDrafts] = useState<Record<string, Pick<Scene, 'vi' | 'image' | 'motion'>>>({});
+  const latest = useRef<Board | null>(null);
+  const selected = useRef<string | null>(boardId);
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const ideaId = useId();
+  const aspectId = useId();
+  const reasonId = useId();
+  latest.current = board;
+  selected.current = boardId;
+
+  // A board just answered keeps the edits it does not hold yet (a box typed in while another scene was saved).
+  const show = useCallback((b: Board) => {
+    setBoard(b);
+    setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([key, t]) => b.scenes.some((x) => x.key === key && (x.vi !== t.vi || x.image !== t.image || x.motion !== t.motion)))));
+  }, []);
+
+  // Opens the board in the address, or the one just made or picked.
+  useEffect(() => {
+    syncUrl(app.slug, boardId);
+    if (!boardId) return setBoard(null);
+    let live = true;
+    setLoadFailed(false);
+    api<Board>(`/api/storyboards/${encodeURIComponent(boardId)}`).then(
+      (b) => live && show(b),
+      () => live && setLoadFailed(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [boardId, reloads]);
+
+  // Follows the board while something runs; paused while the tab is hidden, and given up after the plan's reads with a reload button.
+  const plan = pollPlan(board);
+  const planKey = plan ? `${plan.ms}` : '';
+  useEffect(() => {
+    if (!board || !plan) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let tries = 0;
+    setStalled(false);
+    const tick = () => {
+      if (!live || document.hidden) return; // a hidden tab waits for visibilitychange
+      if (++tries > plan.tries) return setStalled(true);
+      api<Board>(`/api/storyboards/${encodeURIComponent(board.id)}`).then(
+        (b) => {
+          if (!live) return;
+          setBoard((cur) => fresher(cur, b));
+          timer = setTimeout(tick, plan.ms);
+        },
+        () => live && (timer = setTimeout(tick, plan.ms)), // a dropped read tries again
+      );
+    };
+    const onVisible = () => {
+      if (document.hidden) return;
+      clearTimeout(timer);
+      tick();
+    };
+    timer = setTimeout(tick, plan.ms);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [board?.id, planKey, reloads]);
+
+  /** Sends one change to the board and shows the board it answers with; a refusal shows its reason and reads the board again. */
+  async function act(path: string, body: Record<string, unknown> = {}, method = 'POST') {
+    await saving.current; // an edit saved on blur goes first, so the action carries its rev
+    const b = latest.current;
+    if (!b) return;
+    setBusy(true);
+    setError('');
+    try {
+      const answer = await sendAction(b, path, body, method, () => selected.current);
+      if (answer) show(answer);
+    } catch (e) {
+      if (selected.current !== b.id) return; // a refusal for a board no longer open
+      setError(boardError(e, 'Không thực hiện được, hãy thử lại.'));
+      setReloads((n) => n + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Saves the edited scenes (all of them, as the board keeps its order), or `scenes` when given. */
+  function save(scenes?: SceneText[]) {
+    const b = latest.current;
+    if (!b) return;
+    const next = scenes ?? b.scenes.map((x) => ({ key: x.key, ...(drafts[x.key] ?? { vi: x.vi, image: x.image, motion: x.motion }) }));
+    saving.current = act('', { scenes: next }, 'PATCH');
+  }
+
+  async function add(files: File[]) {
+    if (files.length === 0) return;
+    setError('');
+    setBusy(true);
+    try {
+      setPhoto(await uploadImages(files.slice(0, 1), 'image', '', 'product'));
+    } catch (e) {
+      setError(uploadError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function write() {
+    setBusy(true);
+    setError('');
+    try {
+      const { id } = await api<{ id: string }>('/api/storyboards', sendJson('POST', { idea, productAssetId: photo[0]!.id, aspect }));
+      setBoardId(id);
+      if (narrow) setTab('create');
+    } catch (e) {
+      setError(boardError(e, 'Chưa viết được kịch bản, hãy thử lại.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function makeVideo(b: Board) {
+    if (!(await confirmRun(b.totalUsd, `Làm video ${b.scenes.length} cảnh với giá ${usd(b.totalUsd ?? 0)}?`))) return;
+    await act('/render', { maxUsd: Number(b.totalUsd) });
+  }
+
+  async function remove(item: BoardItem) {
+    if (!(await confirmDialog({ title: 'Xoá kịch bản này?', body: 'Ảnh và clip của các cảnh vẫn còn trong Lịch sử chung.', confirmLabel: 'Xoá', danger: true }))) return false;
+    await api(`/api/storyboards/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+    if (item.id === boardId) setBoardId(null);
+    return true;
+  }
+
+  const tabs: BoardTab[] = narrow ? ['create', 'history', 'about'] : ['history', 'about'];
+  const shown: BoardTab = narrow ? (tab ?? 'create') : tab === 'history' ? tab : 'about';
+  const panel = shown === 'create' ? 'about' : shown;
+  const writeReason = photo.length === 0 ? 'Thêm 1 ảnh sản phẩm.' : idea.trim() === '' ? 'Viết vài dòng ý tưởng cho video.' : null;
+
+  return (
+    <section aria-labelledby="app-title" className="create app-page">
+      <h1 id="app-title" className="sr-only">
+        {app.name}
+      </h1>
+      <div className="create-grid">
+        <WorkTabs prefix="app" tabs={tabs} labels={LABEL} shown={shown} onSelect={setTab} />
+
+        <div className="card form-card" id="app-panel-create" role={narrow ? 'tabpanel' : undefined} aria-labelledby={narrow ? 'app-tab-create' : undefined} hidden={narrow && shown !== 'create'}>
+          <div className="form-scroll">
+            <AppHeader app={app} />
+            {!boardId ? (
+              <>
+                <Slot label="Sản phẩm" empty="Thêm 1 ảnh rõ nét của sản phẩm" inputLabel="Ảnh sản phẩm" images={photo} max={1} busy={busy} onAdd={(files) => void add(files)} onRemove={() => setPhoto([])} onPick={(a) => setPhoto([a])} slot="product" />
+                <div className="field">
+                  <label className="field-label" htmlFor={ideaId}>
+                    Ý tưởng video
+                  </label>
+                  <textarea id={ideaId} rows={3} maxLength={STORYBOARD_IDEA_MAX} value={idea} placeholder="Ví dụ: áo hoodie ấm cho mùa đông, người mặc đi dạo phố tuyết rồi vào quán cà phê" onChange={(e) => setIdea(e.target.value)} />
+                  <p className="help">AI viết 3–5 cảnh, mỗi cảnh khoảng 5 giây. Bạn sửa lại, xem ảnh từng cảnh rồi mới làm video.</p>
+                </div>
+                <div className="field">
+                  <span className="field-label" id={aspectId}>
+                    Khung hình
+                  </span>
+                  <div className="segmented theme-choice" role="radiogroup" aria-labelledby={aspectId}>
+                    {ASPECTS.map((a) => (
+                      <label key={a.id}>
+                        <input type="radio" name={aspectId} value={a.id} checked={aspect === a.id} onChange={() => setAspect(a.id)} />
+                        {a.label}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : loadFailed ? (
+              <LoadError text="Không tải được kịch bản này." onRetry={() => setReloads((n) => n + 1)} />
+            ) : !board ? (
+              <ListSkeleton text="Đang tải kịch bản…" />
+            ) : (
+              <BoardView board={board} drafts={drafts} setDrafts={setDrafts} busy={busy} isAdmin={isAdmin} onSave={save} onAct={(path, body, method) => void act(path, body, method)} onVideo={() => void makeVideo(board)} />
+            )}
+            {stalled && (
+              <p className="help" role="status">
+                Vẫn đang làm, quay lại sau.{' '}
+                <button type="button" className="link-button" onClick={() => setReloads((n) => n + 1)}>
+                  Tải lại
+                </button>
+              </p>
+            )}
+          </div>
+
+          <div className="form-message">
+            {!boardId && writeReason && (
+              <p id={reasonId} className="help" role="status">
+                {writeReason}
+              </p>
+            )}
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+          <div className="runbar">
+            {boardId ? (
+              <button type="button" className={s.again} disabled={busy} onClick={() => setBoardId(null)}>
+                Kịch bản mới
+              </button>
+            ) : (
+              <button type="button" className="primary run" disabled={!!writeReason || busy} aria-describedby={writeReason ? reasonId : undefined} onClick={() => void write()}>
+                Viết kịch bản
+                {busy && <span className="run-cost">· Đang gửi…</span>}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="side" id={`app-panel-${panel}`} role="tabpanel" aria-labelledby={`app-tab-${panel}`} hidden={narrow && shown === 'create'}>
+          {shown === 'history' ? <BoardList openId={boardId} onOpen={(id) => (setBoardId(id), narrow && setTab('create'))} onRemove={remove} /> : <AppAbout app={app} />}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** One open board: its state, the scene cards and the actions the state allows. */
+export function BoardView({
+  board: b, drafts, setDrafts, busy, isAdmin, onSave, onAct, onVideo,
+}: {
+  board: Board;
+  drafts: Record<string, Pick<Scene, 'vi' | 'image' | 'motion'>>;
+  setDrafts: (f: (d: Record<string, Pick<Scene, 'vi' | 'image' | 'motion'>>) => Record<string, Pick<Scene, 'vi' | 'image' | 'motion'>>) => void;
+  busy: boolean;
+  isAdmin: boolean;
+  onSave: (scenes?: SceneText[]) => void;
+  onAct: (path: string, body?: Record<string, unknown>, method?: string) => void;
+  onVideo: () => void;
+}) {
+  const reasonId = useId();
+  const draft = b.status === 'draft';
+  const n = b.scenes.length;
+  const missing = b.scenes.filter((x) => !x.imageJob).length;
+  const reason = draft ? renderReason(b) : null;
+  const texts = b.scenes.map((x) => ({ key: x.key, vi: x.vi, image: x.image, motion: x.motion }));
+  const clip = b.models.find((m) => m.id === b.modelId);
+
+  if (b.status === 'writing' && !b.writingScene) {
+    return (
+      <div className={s.board}>
+        <p className="help" role="status" aria-live="polite">
+          AI đang viết kịch bản…
+        </p>
+        <ul className={s.scenes} aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <li key={i} className={`${s.scene} ${s.skeleton} skeleton`} />
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  if (b.status === 'failed' && !b.rendered) {
+    return (
+      <div className={s.board}>
+        <p className="error" role="alert">
+          AI chưa viết được kịch bản này.
+        </p>
+        <button type="button" className="primary" disabled={busy} onClick={() => onAct('/rewrite')}>
+          Viết lại
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className={s.board}>
+      <p className={s.idea}>
+        <span className={s.state} data-state={b.display} role="status" aria-live="polite">
+          {STATUS_TEXT[b.display]}
+        </span>{' '}
+        {b.idea}
+      </p>
+      {b.status === 'writing' && (
+        <p className="help" role="status" aria-live="polite">
+          AI đang viết lại một cảnh…
+        </p>
+      )}
+      <ol className={s.scenes}>
+        {b.scenes.map((x, i) => {
+          const d = drafts[x.key] ?? { vi: x.vi, image: x.image, motion: x.motion };
+          const edit = (field: 'vi' | 'image' | 'motion', value: string) => setDrafts((all) => ({ ...all, [x.key]: { ...d, [field]: value } }));
+          const blur = () => drafts[x.key] && (drafts[x.key]!.vi !== x.vi || drafts[x.key]!.image !== x.image || drafts[x.key]!.motion !== x.motion) && d.vi.trim() && d.image.trim() && d.motion.trim() && onSave();
+          const imageRunning = !!x.imageJob && RUNNING.includes(x.imageJob.status);
+          const rewriting = b.writingScene === x.key;
+          return (
+            <li key={x.key} className={s.scene} aria-busy={imageRunning || rewriting || undefined}>
+              <div className={s.still} data-aspect={b.aspect}>
+                {x.imageJob?.status === 'succeeded' && x.imageJob.outputAssetId && !x.imageJob.gone ? (
+                  <img src={thumbUrl(x.imageJob.outputAssetId)} alt={`Ảnh cảnh ${i + 1}`} />
+                ) : (
+                  <span className={`${s.placeholder} ${imageRunning ? 'skeleton' : ''}`}>{imageRunning ? 'Đang tạo ảnh…' : failed(x.imageJob) ? 'Ảnh lỗi' : 'Chưa có ảnh'}</span>
+                )}
+              </div>
+              <div className={s.body}>
+                <h3>
+                  Cảnh {i + 1}
+                  {x.stale && <span className="tag">Cần cập nhật prompt</span>}
+                  {b.rendered && (
+                    <span className={s.chip} data-state={failed(x.clipJob) ? 'failed' : (x.clipJob?.status ?? 'none')}>
+                      {clipLabel(x.clipJob)}
+                    </span>
+                  )}
+                </h3>
+                {draft && !rewriting ? (
+                  <>
+                    <label className="sr-only" htmlFor={`${x.key}-vi`}>
+                      Mô tả cảnh {i + 1}
+                    </label>
+                    <textarea id={`${x.key}-vi`} rows={2} maxLength={STORYBOARD_VI_MAX} value={d.vi} disabled={busy} onChange={(e) => edit('vi', e.target.value)} onBlur={blur} />
+                    <details className={s.prompts}>
+                      <summary>Prompt tiếng Anh</summary>
+                      <label htmlFor={`${x.key}-image`}>Ảnh</label>
+                      <textarea id={`${x.key}-image`} rows={3} maxLength={STORYBOARD_PROMPT_MAX} value={d.image} disabled={busy} onChange={(e) => edit('image', e.target.value)} onBlur={blur} />
+                      <label htmlFor={`${x.key}-motion`}>Chuyển động</label>
+                      <textarea id={`${x.key}-motion`} rows={3} maxLength={STORYBOARD_PROMPT_MAX} value={d.motion} disabled={busy} onChange={(e) => edit('motion', e.target.value)} onBlur={blur} />
+                    </details>
+                  </>
+                ) : (
+                  <p>{rewriting ? 'AI đang viết lại cảnh này…' : x.vi}</p>
+                )}
+                {x.imageJob && failed(x.imageJob) && !x.imageJob.gone && <JobFailureNote job={x.imageJob as unknown as TrayJob} isAdmin={isAdmin} />}
+                <QcFlag qc={x.imageJob?.qc} />
+                {b.rendered && failed(x.clipJob) && x.clipJob && !x.clipJob.gone && <JobFailureNote job={x.clipJob as unknown as TrayJob} isAdmin={isAdmin} />}
+                <div className={s.actions}>
+                  {draft && x.imageJob && (
+                    <button type="button" disabled={busy || imageRunning || x.redosLeft === 0 || b.imagesLeft === 0} onClick={() => onAct('/images', { scene: x.key })}>
+                      Tạo lại ảnh{b.imageUsd && ` – ${usd(b.imageUsd)}`} (còn {x.redosLeft} lần)
+                    </button>
+                  )}
+                  {draft && (
+                    <button type="button" disabled={busy || rewriting} onClick={() => onAct('/rewrite', { scene: x.key })}>
+                      AI viết lại cảnh
+                    </button>
+                  )}
+                  {draft && (
+                    <button type="button" disabled={busy || n <= STORYBOARD_MIN_SCENES} onClick={() => onSave(texts.filter((t) => t.key !== x.key))}>
+                      Xoá cảnh
+                    </button>
+                  )}
+                  {(b.display === 'partial' || b.status === 'failed') && !x.submitting && (!x.clipJob || failed(x.clipJob)) && (
+                    <button type="button" disabled={busy} onClick={() => onAct(`/scenes/${encodeURIComponent(x.key)}/clip`)}>
+                      Thử lại cảnh{b.clipUsd && ` – ${usd(b.clipUsd)}`}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+
+      {draft && (
+        <>
+          <div className={s.actions}>
+            <button type="button" disabled={busy || n >= STORYBOARD_MAX_SCENES || b.imagesLeft === 0} onClick={() => onSave([...texts, { vi: texts.at(-1)!.vi, image: texts.at(-1)!.image, motion: texts.at(-1)!.motion }])}>
+              Thêm cảnh
+            </button>
+            {missing > 0 && (
+              <button type="button" className="primary" disabled={busy || b.imagesLeft < missing} onClick={() => onAct('/images')}>
+                Tạo ảnh {missing} cảnh{b.imageUsd && ` – ${usd(Number(b.imageUsd) * missing)}`}
+              </button>
+            )}
+          </div>
+          {b.imagesLeft === 0 && <p className="help">Đã hết lượt tạo ảnh cho kịch bản này.</p>}
+          {(b.models.length > 1 || (b.models.length > 0 && !b.models.some((m) => m.id === b.modelId))) && <ModelPicker models={b.models.map((m) => ({ id: m.id, label: m.label, isMock: m.isMock, supported: true, estimateUsd: m.estimateUsd, resolution: m.resolution, durationsSec: [m.durationSec], audio: m.audio }))} value={b.modelId} onChange={(id) => onAct('', { modelId: id }, 'PATCH')} />}
+          <div className={s.render}>
+            {b.totalUsd && clip && (
+              <p className={s.cost}>
+                {n} cảnh × {usd(b.clipUsd!)} = {usd(b.totalUsd)} · ghép miễn phí · dùng {b.clipsToday.used}/{b.clipsToday.cap} lượt hôm nay
+              </p>
+            )}
+            {clip && <p className="help">Mỗi clip {clip.durationSec} giây{clip.audio ? ', giữ âm thanh mô hình tạo' : ', không có âm thanh'}.</p>}
+            {reason && (
+              <p id={reasonId} className="help" role="status">
+                {reason}
+              </p>
+            )}
+            <button type="button" className="primary" disabled={busy || !!reason} aria-describedby={reason ? reasonId : undefined} onClick={onVideo}>
+              Làm video
+            </button>
+          </div>
+        </>
+      )}
+
+      {b.display === 'partial' && (
+        <p className="help" role="status">
+          Cần thử lại {b.scenes.filter((x) => !x.clipJob || failed(x.clipJob)).length} cảnh trước khi ghép video.
+        </p>
+      )}
+      {b.status === 'joining' && (
+        <p className="help" role="status" aria-live="polite">
+          Đang ghép video…
+        </p>
+      )}
+      {b.status === 'failed' && b.rendered && (
+        <div className={s.render}>
+          <p className="error" role="alert">
+            Chưa ghép được video.
+          </p>
+          {b.joinBlocker && (
+            <p id={reasonId} className="help">
+              {b.joinBlocker}
+            </p>
+          )}
+          <button type="button" className="primary" disabled={busy || !!b.joinBlocker} aria-describedby={b.joinBlocker ? reasonId : undefined} onClick={() => onAct('/join')}>
+            Ghép lại
+          </button>
+        </div>
+      )}
+      {b.status === 'succeeded' && b.outputAssetId && (
+        <div className={s.result}>
+          <video src={`/api/assets/${b.outputAssetId}/content`} controls playsInline preload="metadata" aria-label="Video đã ghép" data-aspect={b.aspect} />
+          <div className={s.actions}>
+            <a className="link-button" href={`/api/assets/${b.outputAssetId}/download`}>
+              Tải về
+            </a>
+            <Link className="link-button" href="/history">
+              Xem từng clip trong Lịch sử
+            </Link>
+          </div>
+          <p className="help">Clip làm lại từ Lịch sử không thay vào video ghép.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type BoardPage = { boards: BoardItem[]; next: string | null };
+
+/** The History tab: the member's boards, newest first, a page at a time (Xem thêm reads the next), each opened again on the form. `initial`: a first page already read. */
+export function BoardList({ openId, onOpen, onRemove, initial = null }: { openId: string | null; onOpen: (id: string) => void; onRemove: (item: BoardItem) => Promise<boolean>; initial?: BoardPage | null }) {
+  const [items, setItems] = useState<BoardItem[] | null>(initial?.boards ?? null);
+  const [next, setNext] = useState<string | null>(initial?.next ?? null);
+  const [more, setMore] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState('');
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setFailed(false);
+    api<BoardPage>('/api/storyboards').then(
+      (r) => live && (setItems(r.boards), setNext(r.next)),
+      () => live && setFailed(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [tries, openId]);
+  async function loadMore(before: string) {
+    setMore(true);
+    setError('');
+    try {
+      const r = await api<BoardPage>(`/api/storyboards?before=${encodeURIComponent(before)}`);
+      setItems((list) => [...(list ?? []), ...r.boards.filter((b) => !list?.some((x) => x.id === b.id))]);
+      setNext(r.next);
+    } catch (e) {
+      setError(boardError(e, 'Không tải thêm được. Hãy thử lại.'));
+    } finally {
+      setMore(false);
+    }
+  }
+  if (failed && !items) return <LoadError text="Không tải được các kịch bản của bạn." onRetry={() => setTries((t) => t + 1)} />;
+  if (!items) return <ListSkeleton text="Đang tải…" />;
+  if (items.length === 0) return <p className="muted">Chưa có kịch bản nào. Viết kịch bản đầu tiên ở khung bên cạnh.</p>;
+  return (
+    <section aria-labelledby="storyboard-history">
+      <h2 id="storyboard-history" className={s.listTitle}>
+        Kịch bản của bạn
+      </h2>
+      <ul className={s.list}>
+        {items.map((it) => (
+          <li key={it.id} className={s.item} aria-current={it.id === openId || undefined}>
+            {it.status === 'succeeded' && it.outputAssetId && <video src={`/api/assets/${it.outputAssetId}/content`} controls playsInline preload="metadata" aria-label={`Video: ${it.idea}`} />}
+            <p className={s.itemIdea}>{it.idea}</p>
+            <p className="muted">
+              {STATUS_TEXT[it.status]} · {it.scenes} cảnh · {new Date(it.createdAt).toLocaleDateString('vi-VN')}
+            </p>
+            <div className={s.actions}>
+              <button type="button" onClick={() => onOpen(it.id)}>
+                Mở
+              </button>
+              {it.status === 'succeeded' && it.outputAssetId && (
+                <a className="link-button" href={`/api/assets/${it.outputAssetId}/download`}>
+                  Tải về
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  void onRemove(it).then(
+                    (gone) => gone && setItems((list) => list?.filter((x) => x.id !== it.id) ?? null),
+                    (e) => setError(boardError(e, 'Không xoá được kịch bản này. Hãy thử lại.')),
+                  )
+                }
+              >
+                Xoá
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {next && (
+        <button type="button" disabled={more} onClick={() => void loadMore(next)}>
+          {more ? 'Đang tải…' : 'Xem thêm'}
+        </button>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
