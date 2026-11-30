@@ -1,7 +1,7 @@
 import type { ChangeEntry } from '../changelog';
 
 export default {
-  at: '2026-12-01T10:00:00+07:00',
+  at: '2026-12-01T01:30:00+07:00',
   kind: 'new',
   title: 'Video theo kịch bản',
   details: [
@@ -9,6 +9,6 @@ export default {
     'Bấm "Làm video" để xem tổng giá và số lượt clip còn trong ngày; mỗi cảnh thành một clip rồi được ghép tự động thành một video, giữ âm thanh khi mô hình có tạo tiếng.',
   ],
   href: '/apps/storyboard-video',
-  prs: [],
+  prs: [767],
   audience: 'all',
 } satisfies ChangeEntry;
