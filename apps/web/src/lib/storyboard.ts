@@ -7,7 +7,10 @@ import { clipReady, defaultVideoModel, type EffectiveClip, effectiveClips, neare
 import { MAX_BATCH } from '@/lib/apps';
 import { providerRefusal } from '@/lib/job-failure';
 import { onePerPair } from '@/lib/model-twins';
-import { falBalance, falCreditUsd, overCredit } from '@/lib/provider-credit';
+import { type falBalance, falCreditUsd, overCredit } from '@/lib/provider-credit';
+
+/** A falBalance() read, taken by a route before any lock (provider-credit.ts) and handed on. */
+export type FalBalance = Awaited<ReturnType<typeof falBalance>>;
 import { qcView } from '@/lib/qc';
 
 export const STORYBOARD_ASPECTS = ['9:16', '1:1', '16:9'] as const;
@@ -74,10 +77,10 @@ export interface ClipModel {
 
 /**
  * The clip models for `aspect`: the enabled video rows offering it that take an image, one of each pair of duplicates (onePerPair), without a fal row its balance cannot
- * pay for now, cheapest first, and the default (core defaultVideoModel, the cheapest with sound) among them.
+ * pay for now, cheapest first, and the default (core defaultVideoModel, the cheapest with sound) among them. `fal` is a falBalance() read taken before any lock, as it may call fal.
  */
-export async function clipModels(q: Queryable, aspect: string): Promise<{ models: ClipModel[]; defaultId: string | null }> {
-  const credit = await falCreditUsd(q, await falBalance());
+export async function clipModels(q: Queryable, aspect: string, fal: FalBalance): Promise<{ models: ClipModel[]; defaultId: string | null }> {
+  const credit = await falCreditUsd(q, fal);
   const { rows } = await q.query(
     `select id, label, provider, endpoint, twin_of, kind, ratios, durations_sec, max_images, usd_per_second::text, output_resolution
        from model_configs where enabled and kind = 'video' and 'video' = any(features) and $1 = any(ratios) and max_images >= 1 order by id`,
@@ -101,17 +104,26 @@ export async function clipModels(q: Queryable, aspect: string): Promise<{ models
 }
 
 /**
- * The model a scene still is made on: STORYBOARD_IMAGE_MODEL at 1K while it is enabled and offers `aspect`, else the cheapest enabled Image Generation model that takes an
- * image and offers it, at its cheapest resolution. The price is one job's, with the product photo as its one input. Undefined when none offers the shape.
+ * The model a scene still is made on: STORYBOARD_IMAGE_MODEL at 1K while it is offered and offers `aspect`, else the cheapest offered Image Generation model that takes an
+ * image and offers it, at its cheapest resolution. Offered is what a Run may name now: one row of each pair of duplicates (onePerPair: a Vertex row with no usable
+ * account gives way to its fal twin), without a fal row its balance cannot pay for. The price is one job's, with the product photo as its one input. Undefined when
+ * none offers the shape.
  */
-export async function sceneImageModel(q: Queryable, aspect: string): Promise<{ id: string; resolution: string; estimateUsd: string } | undefined> {
+export async function sceneImageModel(q: Queryable, aspect: string, fal: FalBalance): Promise<{ id: string; resolution: string; estimateUsd: string } | undefined> {
+  const credit = await falCreditUsd(q, fal);
   const { rows } = await q.query(
-    `select id, endpoint, image_prices, thinking_levels, thinking_prices from model_configs where enabled and kind = 'image' and 'image' = any(features) and max_images >= 1 and $1 = any(ratios) order by id`,
+    `select id, provider, twin_of, endpoint, image_prices, thinking_levels, thinking_prices from model_configs
+      where enabled and kind = 'image' and 'image' = any(features) and max_images >= 1 and $1 = any(ratios) order by id`,
     [aspect],
   );
-  const options = rows.flatMap((r) =>
-    Object.entries(imagePricesFor(r)).map(([resolution, price]) => ({ id: r.id as string, resolution, estimateUsd: (Number(price) + extraInputUsd(r.endpoint, 1)).toFixed(4) })),
-  );
+  type Option = { id: string; resolution: string; estimateUsd: string };
+  const priced: { id: string; provider: string; twin_of: string | null; options: Option[] }[] = rows.map((r) => ({
+    ...r,
+    options: Object.entries(imagePricesFor(r)).map(([resolution, price]) => ({ id: r.id as string, resolution, estimateUsd: (Number(price) + extraInputUsd(r.endpoint, 1)).toFixed(4) })),
+  }));
+  // A row is locked when fal cannot pay even its cheapest resolution.
+  const locked = (r: (typeof priced)[number]) => r.options.length === 0 || r.options.every((o) => overCredit(r.provider, o.estimateUsd, credit));
+  const options = (await onePerPair(q, priced, locked)).filter((r) => !locked(r)).flatMap((r) => r.options.filter((o) => !overCredit(r.provider, o.estimateUsd, credit)));
   return options.find((o) => o.id === STORYBOARD_IMAGE_MODEL && o.resolution === STORYBOARD_IMAGE_RESOLUTION) ?? options.sort((a, b) => Number(a.estimateUsd) - Number(b.estimateUsd))[0];
 }
 
@@ -140,7 +152,7 @@ interface JobView {
  * chosen one's price, the image price and how many image jobs the board may still make, and the caller's clips today against the daily cap. `display` is the status
  * with `partial` for a render with a scene whose clip failed or was refused.
  */
-export async function boardView(q: Queryable, b: BoardRow) {
+export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
   const { clips } = await effectiveClips(q, b.id);
   const ids = [...b.scenes.map((s) => s.imageJobId), ...clips.map((c) => c?.jobId)].filter((x): x is string => !!x);
   const { rows } = await q.query(
@@ -156,8 +168,8 @@ export async function boardView(q: Queryable, b: BoardRow) {
     ]),
   );
   // One after another: `q` may be a transaction's client, which runs one query at a time.
-  const { models, defaultId } = await clipModels(q, b.aspect);
-  const image = await sceneImageModel(q, b.aspect);
+  const { models, defaultId } = await clipModels(q, b.aspect, fal);
+  const image = await sceneImageModel(q, b.aspect, fal);
   const sent = await imagesSent(q, b);
   const today = await dailyClips(q, b.user_id);
   const model = models.find((m) => m.id === b.model_id) ?? null;
@@ -168,10 +180,11 @@ export async function boardView(q: Queryable, b: BoardRow) {
     motion: s.motion,
     stale: !!s.stale,
     redosLeft: Math.max(0, STORYBOARD_MAX_REDOS - s.redos),
+    submitting: submittingNow(s),
     imageJob: (s.imageJobId && jobs.get(s.imageJobId)) || null,
     clipJob: (clips[i] && jobs.get(clips[i]!.jobId)) || null,
   }));
-  const partial = b.status === 'rendering' && scenes.some((s) => !s.clipJob || isFailed(s.clipJob.status) || s.clipJob.gone);
+  const partial = b.status === 'rendering' && scenes.some((s) => !s.submitting && (!s.clipJob || isFailed(s.clipJob.status) || s.clipJob.gone));
   return {
     id: b.id,
     idea: b.idea,
@@ -222,3 +235,31 @@ export function joinBlocker(clips: (EffectiveClip | undefined)[]): string | null
   if (i < 0) return null;
   return clips[i]?.gone ? `Clip cảnh ${i + 1} đã bị xoá: thử lại cảnh này` : `Clip cảnh ${i + 1} chưa xong.`;
 }
+
+/** How long a scene's `submitting` mark holds: longer than a route takes to make its jobs, so a mark a stopped server left lapses. */
+export const SUBMIT_MS = 5 * 60_000;
+/** A scene a route is still making a job for (its mark is fresh). */
+export const submittingNow = (s: Pick<StoryboardScene, 'submitting'>, now = Date.now()): boolean => !!s.submitting && now - Date.parse(s.submitting) < SUBMIT_MS;
+
+/**
+ * Changes one scene of a board in place, found by its key, without touching the others or the rev: `set` is merged into it and the keys in `drop` are removed. Used to
+ * store a job id as soon as the job is made, so a request that stops later never leaves a job without its scene. `where` adds a guard on the board's row.
+ */
+export async function patchScene(q: Queryable, id: string, key: string, set: object, drop: string[] = [], where = 'true'): Promise<boolean> {
+  const { rowCount } = await q.query(
+    `update storyboards set scenes = (select coalesce(jsonb_agg(case when e->>'key' = $2 then (e - $4::text[]) || $3::jsonb else e end order by o), '[]'::jsonb)
+                                        from jsonb_array_elements(scenes) with ordinality t(e, o))
+      where id = $1 and ${where}`,
+    [id, key, JSON.stringify(set), drop],
+  );
+  return rowCount === 1;
+}
+
+/** Removes the `submitting` mark of the scenes `keys` (all of them when omitted). */
+export const clearSubmitting = (q: Queryable, id: string, keys?: string[]) =>
+  q.query(
+    `update storyboards set scenes = (select coalesce(jsonb_agg(case when $2::text[] is null or e->>'key' = any($2::text[]) then e - 'submitting' else e end order by o), '[]'::jsonb)
+                                        from jsonb_array_elements(scenes) with ordinality t(e, o))
+      where id = $1`,
+    [id, keys ?? null],
+  );

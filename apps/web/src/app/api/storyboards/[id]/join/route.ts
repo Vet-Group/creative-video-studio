@@ -3,6 +3,7 @@ import { effectiveClips } from '@cvs/core/storyboard';
 import type { RouteContext } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { boss } from '@/lib/queue';
+import { falBalance } from '@/lib/provider-credit';
 import { guard } from '@/lib/session';
 import { boardView, joinBlocker, notFound, ownBoard, refuse, STALE } from '@/lib/storyboard';
 
@@ -26,5 +27,5 @@ export async function POST(request: Request, { params }: RouteContext) {
   } catch (e) {
     console.error(`Could not send the join of storyboard ${id}; the reconcile loop sends it again:`, e);
   }
-  return Response.json(await boardView(pool, { ...b, status: 'joining', error: null }));
+  return Response.json(await boardView(pool, { ...b, status: 'joining', error: null }, await falBalance()));
 }

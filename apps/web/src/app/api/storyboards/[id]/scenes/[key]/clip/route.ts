@@ -3,14 +3,17 @@ import { effectiveClips } from '@cvs/core/storyboard';
 import { readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { copyResult, runJob } from '@/lib/in-process';
+import { falBalance } from '@/lib/provider-credit';
 import { guard } from '@/lib/session';
-import { boardView, clipAudio, clipModels, isFailed, MODEL_OFF, notFound, ownBoard, refuse, STALE } from '@/lib/storyboard';
+import { boardView, clearSubmitting, clipAudio, clipModels, isFailed, MODEL_OFF, notFound, ownBoard, patchScene, refuse, STALE, submittingNow } from '@/lib/storyboard';
 
 /**
  * The scene retry button: a new clip for scene `key` of a rendered board at `rev` (`{ rev }`), only when that scene's effective clip (the newest of its retry chain) failed, was
- * deleted or purged, or was never made (the jobs route refused it at the render); 409 while it is still being made or once it succeeded. Decided on the server with the
- * board locked, so two retries at once make one job. It is the failed clip's one retry (POST /api/jobs `retryOf`, same inputs and model) when the jobs route takes that,
- * else a fresh clip on a new copy of the scene's still. A board whose join failed goes back to `rendering`, so the new clip's settle joins it.
+ * deleted or purged, or was never made (the jobs route refused it at the render); 409 while it is still being made, while a render or another retry is still submitting it,
+ * or once it succeeded. The scene is claimed under the board's lock (rev + 1 and its `submitting` mark), so two retries at once make one job; the job is made after the
+ * lock is let go and its id stored on the scene at once. It is the failed clip's one retry (POST /api/jobs `retryOf`, same inputs and model) while it can have one; a fresh
+ * clip on a new copy of the scene's still only when it cannot (none, deleted or purged, already retried, or itself a retry). Any refusal of the jobs route is returned as
+ * it is. A board whose join failed goes back to `rendering`, so the new clip's settle joins it.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string; key: string }> }) {
   const g = await guard(request, 'member');
@@ -19,36 +22,60 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const body = (await readJson(request)) as { rev?: unknown } | null;
   if (!Number.isInteger(body?.rev)) return refuse('Gửi rev của kịch bản.', 400);
   const userId = g.session.user.id;
-  return withTransaction(pool, async (tx): Promise<Response> => {
+  const fal = await falBalance();
+  type Plan = { retryOf: string } | { image: string; model: Awaited<ReturnType<typeof clipModels>>['models'][number] };
+  const claim = await withTransaction(pool, async (tx): Promise<Response | { plan: Plan; aspect: string; batch: string; motion: string; storeId: string | null }> => {
     const b = await ownBoard(tx, id, userId, g.workspaceId, true);
     if (!b) return notFound();
     const i = b.scenes.findIndex((s) => s.key === key);
     if (i < 0) return refuse('Không có cảnh này.', 404);
     if (!(b.status === 'rendering' || (b.status === 'failed' && b.rendered_at))) return refuse('Kịch bản này chưa làm video hoặc đang ghép.');
     if (b.rev !== body!.rev) return refuse(STALE);
+    const scene = b.scenes[i]!;
+    if (submittingNow(scene)) return refuse(`Clip cảnh ${i + 1} đang được gửi đi. Hãy đợi một chút.`);
     const clip = (await effectiveClips(tx, id)).clips[i];
     if (clip && !clip.gone && !isFailed(clip.status)) return refuse(`Clip cảnh ${i + 1} ${clip.status === 'succeeded' ? 'đã xong' : 'đang được làm'}, không cần thử lại.`);
-    let res = clip && !clip.gone ? await runJob(request, { retryOf: clip.jobId }) : undefined;
-    if (res?.status !== 201) {
-      // No retry to make (none, deleted, already a retry, or refused): a fresh clip of the scene's still on the board's model or its twin offered now.
-      const scene = b.scenes[i]!;
+    // A failed clip can have one retry unless it is a retry itself or was retried already (api/jobs).
+    const retryable =
+      clip && !clip.gone && (await tx.query(`select 1 from jobs j where j.id = $1 and j.retry_of is null and not exists (select 1 from jobs r where r.retry_of = j.id)`, [clip.jobId])).rowCount;
+    let plan: Plan;
+    if (retryable) plan = { retryOf: clip!.jobId };
+    else {
       const image = (await tx.query(`select output_asset_id from jobs where id = $1 and status = 'succeeded' and deleted_at is null and purged_at is null`, [scene.imageJobId ?? null])).rows[0]?.output_asset_id as string | undefined;
       if (!image) return refuse(`Ảnh cảnh ${i + 1} đã bị xoá nên không làm lại clip được.`);
       const twins = (await tx.query('select id from model_configs where id = $1 or twin_of = $1 or id = (select twin_of from model_configs where id = $1)', [b.model_id])).rows.map((r) => r.id as string);
-      const { models } = await clipModels(tx, b.aspect);
+      const { models } = await clipModels(tx, b.aspect, fal);
       const model = models.find((m) => m.id === b.model_id) ?? models.find((m) => twins.includes(m.id));
       if (!model) return refuse(MODEL_OFF);
-      const copy = await copyResult(userId, g.workspaceId, image);
-      if (copy.error) return copy.error;
-      res = await runJob(request, {
-        feature: 'video', modelId: model.id, prompt: scene.motion, ratio: b.aspect, durationSec: model.durationSec, assetIds: [copy.asset.id], storeId: b.store_id,
-        params: { batch: b.id, ...(clipAudio(model.endpoint) && { audio: clipAudio(model.endpoint) }) },
-      });
-      if (res.status !== 201) return res;
+      plan = { image, model };
     }
-    const clipJobId = ((await res.json()) as { id: string }).id;
-    const scenes = b.scenes.map((s, j) => (j === i ? { ...s, clipJobId } : s));
-    const rev = (await tx.query(`update storyboards set scenes = $2, status = 'rendering', error = null, finished_at = null, status_at = now(), rev = rev + 1 where id = $1 returning rev`, [id, JSON.stringify(scenes)])).rows[0].rev as number;
-    return Response.json(await boardView(tx, { ...b, scenes, status: 'rendering', error: null, rev }), { status: 201 });
+    await tx.query('update storyboards set rev = rev + 1 where id = $1', [id]);
+    await patchScene(tx, id, key, { submitting: new Date().toISOString() });
+    return { plan, aspect: b.aspect, batch: b.id, motion: scene.motion, storeId: b.store_id };
   });
+  if (claim instanceof Response) return claim;
+
+  const { plan } = claim;
+  let res: Response;
+  try {
+    if ('retryOf' in plan) res = await runJob(request, { retryOf: plan.retryOf });
+    else {
+      const copy = await copyResult(userId, g.workspaceId, plan.image);
+      res = copy.error
+        ? copy.error
+        : await runJob(request, {
+            feature: 'video', modelId: plan.model.id, prompt: claim.motion, ratio: claim.aspect, durationSec: plan.model.durationSec, assetIds: [copy.asset.id], storeId: claim.storeId,
+            params: { batch: claim.batch, ...(clipAudio(plan.model.endpoint) && { audio: clipAudio(plan.model.endpoint) }) },
+          });
+    }
+    if (res.status === 201) {
+      const clipJobId = ((await res.clone().json()) as { id: string }).id;
+      await patchScene(pool, id, key, { clipJobId }, ['submitting']);
+      await pool.query(`update storyboards set status = 'rendering', error = null, finished_at = null, status_at = now() where id = $1 and status in ('rendering', 'failed')`, [id]);
+    }
+  } finally {
+    await clearSubmitting(pool, id, [key]);
+  }
+  if (res.status !== 201) return res;
+  return Response.json(await boardView(pool, (await ownBoard(pool, id, userId, g.workspaceId))!, fal), { status: 201 });
 }

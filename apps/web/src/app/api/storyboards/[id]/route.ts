@@ -3,6 +3,7 @@ import { withTransaction } from '@cvs/core/ledger';
 import { STORYBOARD_MAX_SCENES, STORYBOARD_MIN_SCENES, STORYBOARD_PROMPT_MAX, STORYBOARD_VI_MAX, type StoryboardScene } from '@cvs/core/storyboard';
 import { type RouteContext, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
+import { falBalance } from '@/lib/provider-credit';
 import { guard } from '@/lib/session';
 import { boardView, clipModels, MODEL_OFF, notFound, ownBoard, refuse, STALE } from '@/lib/storyboard';
 
@@ -12,7 +13,7 @@ export async function GET(request: Request, { params }: RouteContext) {
   if (g.error) return g.error;
   const b = await ownBoard(pool, (await params).id, g.session.user.id, g.workspaceId);
   if (!b) return notFound();
-  return Response.json(await boardView(pool, b));
+  return Response.json(await boardView(pool, b, await falBalance()));
 }
 
 const text = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim().length >= 1 && v.trim().length <= max ? v.trim() : null);
@@ -43,6 +44,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     if (new Set(scenes.flatMap((s) => (s.key ? [s.key] : []))).size !== scenes.filter((s) => s.key).length) return refuse('Hai cảnh không được trùng nhau.', 400);
   }
   if (body!.modelId !== undefined && typeof body!.modelId !== 'string') return refuse('Mô hình không đúng.', 400);
+  const fal = await falBalance();
   const answer = await withTransaction(pool, async (tx): Promise<Response> => {
     const b = await ownBoard(tx, id, g.session.user.id, g.workspaceId, true);
     if (!b) return notFound();
@@ -56,12 +58,12 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       : b.scenes;
     let model = { id: b.model_id, durationSec: b.duration_s };
     if (typeof body!.modelId === 'string' && body!.modelId !== b.model_id) {
-      const m = (await clipModels(tx, b.aspect)).models.find((x) => x.id === body!.modelId);
+      const m = (await clipModels(tx, b.aspect, fal)).models.find((x) => x.id === body!.modelId);
       if (!m) return refuse(MODEL_OFF);
       model = m;
     }
     const saved = (await tx.query(`update storyboards set scenes = $2, model_id = $3, duration_s = $4, rev = rev + 1 where id = $1 returning rev`, [id, JSON.stringify(next), model.id, model.durationSec])).rows[0];
-    return Response.json(await boardView(tx, { ...b, scenes: next, model_id: model.id, duration_s: model.durationSec, rev: saved.rev }));
+    return Response.json(await boardView(tx, { ...b, scenes: next, model_id: model.id, duration_s: model.durationSec, rev: saved.rev }, fal));
   });
   return answer;
 }

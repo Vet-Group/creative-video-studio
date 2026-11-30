@@ -6,6 +6,7 @@ import { readableAsset, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { storeAllowed } from '@/lib/billing';
 import { boss } from '@/lib/queue';
+import { falBalance } from '@/lib/provider-credit';
 import { guard } from '@/lib/session';
 import { clipModels, refuse, sceneImageModel, STORYBOARD_ASPECTS, writesFull, writesToday } from '@/lib/storyboard';
 
@@ -45,10 +46,11 @@ export async function POST(request: Request) {
   const found = await readableAsset(g.session, g.workspaceId, b.productAssetId);
   if (found.error) return found.error;
   if (found.asset.ownerId !== userId || found.asset.kind !== 'input' || !found.asset.mime.startsWith('image/')) return refuse('Ảnh sản phẩm phải là một ảnh bạn đã tải lên.', 400);
-  const { models, defaultId } = await clipModels(pool, b.aspect);
+  const fal = await falBalance();
+  const { models, defaultId } = await clipModels(pool, b.aspect, fal);
   const model = models.find((m) => m.id === (b.modelId ?? defaultId));
   if (!model) return refuse(b.modelId === undefined ? 'Chưa có mô hình video nào làm được tỉ lệ này.' : 'Mô hình đang tắt.');
-  if (!(await sceneImageModel(pool, b.aspect))) return refuse('Chưa có mô hình ảnh nào làm được tỉ lệ này.');
+  if (!(await sceneImageModel(pool, b.aspect, fal))) return refuse('Chưa có mô hình ảnh nào làm được tỉ lệ này.');
   const id = randomUUID();
   const full = await withTransaction(pool, async (tx) => {
     // One write at a time per member, so two boards started together cannot both take the day's last write.

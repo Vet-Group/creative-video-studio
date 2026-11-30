@@ -37,6 +37,8 @@ export interface StoryboardScene extends StoryboardSceneText {
   imageJobId?: string;
   redos: number;
   clipJobId?: string;
+  /** When a route began making this scene's image or clip job (ISO time), until it stores the job's id: another request for the scene waits (apps/web lib/storyboard.ts). */
+  submitting?: string;
 }
 
 export interface StoryboardInput {

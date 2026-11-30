@@ -19,8 +19,9 @@ delete process.env.REA_REMAKE_ENABLED;
 const { auth, pool } = await import('@/lib/auth');
 const { newPat } = await import('@/lib/agent-access');
 const { stopBoss } = await import('@/lib/queue');
-const { bucketName, ensureBucket, putObject, s3 } = await import('@/lib/storage');
-const { IMAGES_FULL, STALE } = await import('@/lib/storyboard');
+const { bucketName, deleteObject, ensureBucket, putObject, s3 } = await import('@/lib/storage');
+const { IMAGES_FULL, patchScene, sceneImageModel, STALE } = await import('@/lib/storyboard');
+const { falBalance } = await import('@/lib/provider-credit');
 const { CAP_MESSAGES } = await import('@/lib/caps');
 const { STORYBOARD_KEEP, STORYBOARD_WRITES_PER_DAY } = await import('@cvs/core/storyboard');
 const list = await import('./route');
@@ -45,6 +46,8 @@ const errorOf = async (res: Response) => ((await res.clone().json()) as { error:
 const jobsOf = async (batch: string) => (await pool.query(`select id, feature, model, status, retry_of, params from jobs where params->>'batch' = $1 order by created_at, id`, [batch])).rows;
 const ledgerOf = async (batch: string) => (await pool.query(`select c.kind, c.usd::text from cost_entries c join jobs j on j.id = c.job_id where j.params->>'batch' = $1`, [batch])).rows;
 const boardOf = async (id: string) => (await pool.query('select status, rev, scenes, model_id, duration_s, rendered_at from storyboards where id = $1', [id])).rows[0];
+const inputs = async () => (await pool.query(`select count(*)::int as n from assets where kind = 'input'`)).rows[0].n as number;
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 const doRender = (id: string, body: unknown, c = cookie) => render.POST(call(`/api/storyboards/${id}/render`, 'POST', body, c), ctx(id));
 const doImages = (id: string, body: unknown) => images.POST(call(`/api/storyboards/${id}/images`, 'POST', body), ctx(id));
@@ -431,5 +434,80 @@ describe('the rest of a board’s life', () => {
     await pool.query(`update jobs set status = 'succeeded' where retry_of = $1`, [c2]);
     const done = (await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()) as { display: string; scenes: { clipJob: { status: string } }[] };
     expect([done.display, done.scenes.map((s) => s.clipJob.status)]).toEqual(['rendering', ['succeeded', 'succeeded', 'succeeded']]);
+  });
+});
+
+describe('review fixes: a made job always keeps its scene, and a scene being submitted waits', () => {
+  test('a render whose copy throws on scene 2 keeps scene 1’s clip on its scene and clears every mark', async () => {
+    const { id } = await board();
+    const second = (await boardOf(id)).scenes[1].imageJobId as string;
+    const asset = (await pool.query('select output_asset_id from jobs where id = $1', [second])).rows[0].output_asset_id as string;
+    await deleteObject(`assets/${asset}`); // the copy of scene 2's still cannot read it
+    await expect(doRender(id, { rev: 0, maxUsd: 1 })).rejects.toThrow();
+    const jobs = await jobsOf(id);
+    expect(jobs).toHaveLength(1);
+    const row = await boardOf(id);
+    expect([row.status, row.scenes[0].clipJobId, row.scenes.some((x: { submitting?: string }) => x.submitting)]).toEqual(['rendering', jobs[0].id, false]);
+  });
+
+  test('a retry of a scene a render or another retry is still submitting is 409 and makes nothing; a lapsed mark does not hold it', async () => {
+    const { id, keys } = await rendered(['succeeded', 'failed', 'succeeded']);
+    expect((await boardOf(id)).scenes.some((x: { submitting?: string }) => x.submitting)).toBe(false); // the render cleared its marks
+    await patchScene(pool, id, keys[1]!, { submitting: new Date().toISOString() });
+    const view = (await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()) as { display: string; rev: number };
+    expect(view.display).toBe('rendering'); // a scene still being submitted is not a scene to retry
+    const held = await doClip(id, keys[1]!, { rev: view.rev });
+    expect([held.status, await errorOf(held)]).toEqual([409, 'Clip cảnh 2 đang được gửi đi. Hãy đợi một chút.']);
+    expect(await jobsOf(id)).toHaveLength(3);
+    await patchScene(pool, id, keys[1]!, { submitting: ago(10 * 60_000) });
+    expect((await doClip(id, keys[1]!, { rev: view.rev })).status).toBe(201);
+    expect((await boardOf(id)).scenes[1].submitting).toBeUndefined();
+  });
+
+  test('a redo of a still another request is still making is 409; a redo the caps refuse is returned as is and counts no redo', async () => {
+    const { id, imageBatch, keys } = await board();
+    await patchScene(pool, id, keys[0]!, { submitting: new Date().toISOString() });
+    const held = await doImages(id, { rev: 0, scene: keys[0] });
+    expect([held.status, await errorOf(held)]).toEqual([409, 'Ảnh cảnh 1 đang được tạo.']);
+    await patchScene(pool, id, keys[0]!, {}, ['submitting']);
+    await pool.query('update settings set member_daily_usd_cap = 0 where id = 1');
+    try {
+      const capped = await doImages(id, { rev: 0, scene: keys[0] });
+      expect([capped.status, await errorOf(capped)]).toEqual([429, CAP_MESSAGES.member_daily_usd]);
+    } finally {
+      await pool.query('update settings set member_daily_usd_cap = 1000 where id = 1');
+    }
+    expect(await jobsOf(imageBatch)).toHaveLength(3);
+    const scene = (await boardOf(id)).scenes[0];
+    expect([scene.redos, scene.submitting]).toEqual([0, undefined]);
+  });
+
+  test('a retry the caps refuse is returned as is, with no fresh clip tried and no input copied', async () => {
+    const { id, keys } = await rendered(['failed', 'succeeded', 'succeeded']);
+    const before = await inputs();
+    await pool.query('update settings set member_daily_clip_cap = 3 where id = 1'); // the render's three clips fill the day
+    try {
+      const res = await doClip(id, keys[0]!, { rev: (await boardOf(id)).rev });
+      expect([res.status, await errorOf(res)]).toEqual([429, CAP_MESSAGES.daily_clips]);
+    } finally {
+      await pool.query('update settings set member_daily_clip_cap = 1000 where id = 1');
+    }
+    expect(await jobsOf(id)).toHaveLength(3);
+    expect(await inputs()).toBe(before);
+    expect((await boardOf(id)).scenes[0].submitting).toBeUndefined();
+  });
+
+  test('the scene still model follows what a Run may name: a Vertex row with no usable account gives way to its fal twin', async () => {
+    await pool.query(
+      `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, image_prices, sources, enabled, twin_of) values
+         ('sb-vimg', 'vertex', 'gemini-sb-image', 'Still Vertex', 'image', '{image}', '{9:16}', '{}', 2, '{"1K": "0.0100"}', '{}', true, null),
+         ('sb-fimg', 'fal', 'x-fimg', 'Still fal', 'image', '{image}', '{9:16}', '{}', 2, '{"1K": "0.0300"}', '{}', true, 'sb-vimg')`,
+    );
+    try {
+      await pool.query('update settings set vertex_active_project = null where id = 1');
+      expect(await sceneImageModel(pool, '9:16', await falBalance())).toEqual({ id: 'sb-fimg', resolution: '1K', estimateUsd: '0.0300' });
+    } finally {
+      await pool.query(`update model_configs set enabled = false where id in ('sb-vimg', 'sb-fimg')`);
+    }
   });
 });

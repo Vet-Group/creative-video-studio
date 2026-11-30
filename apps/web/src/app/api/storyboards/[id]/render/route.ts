@@ -6,7 +6,8 @@ import { pool } from '@/lib/auth';
 import { CAP_MESSAGES } from '@/lib/caps';
 import { copyResult, runJob } from '@/lib/in-process';
 import { guard } from '@/lib/session';
-import { BOARD_COLUMNS, type BoardRow, boardView, clipAudio, clipModels, clipsShort, MODEL_OFF, notFound, refuse, STALE } from '@/lib/storyboard';
+import { falBalance } from '@/lib/provider-credit';
+import { BOARD_COLUMNS, type BoardRow, boardView, clearSubmitting, clipAudio, clipModels, clipsShort, MODEL_OFF, notFound, ownBoard, patchScene, refuse, STALE } from '@/lib/storyboard';
 
 /**
  * The make-video button: one clip per scene of a draft at `rev`, from that scene's still, then the worker joins them. `{ rev, maxUsd }`, `maxUsd` the total the seller was shown.
@@ -23,16 +24,20 @@ export async function POST(request: Request, { params }: RouteContext) {
   const body = (await readJson(request)) as { rev?: unknown; maxUsd?: unknown } | null;
   if (!Number.isInteger(body?.rev) || typeof body!.maxUsd !== 'number' || !Number.isFinite(body!.maxUsd) || body!.maxUsd < 0) return refuse('Gửi rev và maxUsd (tổng giá bạn đã thấy).', 400);
   const userId = g.session.user.id;
+  const fal = await falBalance();
+  // Every scene is marked as being submitted until its clip's id is stored, so a retry from another tab waits for this render (clip route).
   const b = (
     await pool.query(
-      `update storyboards set status = 'rendering', rev = rev + 1, status_at = now(), rendered_at = now(), error = null
+      `update storyboards set status = 'rendering', rev = rev + 1, status_at = now(), rendered_at = now(), error = null,
+              scenes = (select coalesce(jsonb_agg(e || jsonb_build_object('submitting', $5::text) order by o), '[]'::jsonb) from jsonb_array_elements(scenes) with ordinality t(e, o))
         where id = $1 and user_id = $2 and workspace_id = $3 and deleted_at is null and status = 'draft' and rev = $4 returning ${BOARD_COLUMNS}`,
-      [id, userId, g.workspaceId, body!.rev],
+      [id, userId, g.workspaceId, body!.rev, new Date().toISOString()],
     )
   ).rows[0] as BoardRow | undefined;
   if (!b) return (await pool.query('select 1 from storyboards where id = $1 and user_id = $2 and workspace_id = $3 and deleted_at is null', [id, userId, g.workspaceId])).rowCount ? refuse(STALE) : notFound();
   const back = async (res: Response) => {
     await pool.query(`update storyboards set status = 'draft', rendered_at = null, status_at = now() where id = $1 and status = 'rendering' and rev = $2`, [id, b.rev]);
+    await clearSubmitting(pool, id);
     return res;
   };
 
@@ -50,7 +55,7 @@ export async function POST(request: Request, { params }: RouteContext) {
   }
   // The board's model, or the twin offered in its place (a disabled row moves to its enabled twin, as a custom app's Run does).
   const twins = (await pool.query('select id from model_configs where id = $1 or twin_of = $1 or id = (select twin_of from model_configs where id = $1)', [b.model_id])).rows.map((r) => r.id as string);
-  const { models } = await clipModels(pool, b.aspect);
+  const { models } = await clipModels(pool, b.aspect, fal);
   const model = models.find((m) => m.id === b.model_id) ?? models.find((m) => twins.includes(m.id));
   if (!model) return back(refuse(MODEL_OFF));
   const total = (Number(model.estimateUsd) * n).toFixed(4);
@@ -66,22 +71,32 @@ export async function POST(request: Request, { params }: RouteContext) {
   });
   if (capped) return back(capped);
 
-  const scenes = [...b.scenes];
+  // Each clip's id is stored on its scene as soon as the job exists, so a copy or a job that throws later never leaves a made (billable) clip without its scene.
+  let made = 0;
   let firstRefusal: Response | undefined;
-  for (const [i, s] of scenes.entries()) {
-    const copy = await copyResult(userId, g.workspaceId, images.get(s.imageJobId!)!.output_asset_id!);
-    const res = copy.error
-      ? copy.error
-      : await runJob(request, {
-          feature: 'video', modelId: model.id, prompt: s.motion, ratio: b.aspect, durationSec: model.durationSec, assetIds: [copy.asset.id], storeId: b.store_id,
-          params: { batch: b.id, ...(clipAudio(model.endpoint) && { audio: clipAudio(model.endpoint) }) },
-        });
-    if (res.status === 201) scenes[i] = { ...s, clipJobId: ((await res.json()) as { id: string }).id };
-    else firstRefusal ??= res;
+  try {
+    for (const s of b.scenes) {
+      const copy = await copyResult(userId, g.workspaceId, images.get(s.imageJobId!)!.output_asset_id!);
+      const res = copy.error
+        ? copy.error
+        : await runJob(request, {
+            feature: 'video', modelId: model.id, prompt: s.motion, ratio: b.aspect, durationSec: model.durationSec, assetIds: [copy.asset.id], storeId: b.store_id,
+            params: { batch: b.id, ...(clipAudio(model.endpoint) && { audio: clipAudio(model.endpoint) }) },
+          });
+      if (res.status === 201) {
+        await patchScene(pool, id, s.key, { clipJobId: ((await res.json()) as { id: string }).id }, ['submitting']);
+        made++;
+      } else firstRefusal ??= res;
+    }
+  } catch (e) {
+    if (made === 0) await back(new Response(null));
+    else await clearSubmitting(pool, id);
+    throw e;
   }
-  if (!scenes.some((s) => s.clipJobId)) return back(firstRefusal!);
+  if (made === 0) return back(firstRefusal!);
+  await clearSubmitting(pool, id);
   const saved = (
-    await pool.query(`update storyboards set scenes = $2, model_id = $3, duration_s = $4, rev = rev + 1 where id = $1 and status = 'rendering' returning ${BOARD_COLUMNS}`, [id, JSON.stringify(scenes), model.id, model.durationSec])
+    await pool.query(`update storyboards set model_id = $2, duration_s = $3, rev = rev + 1 where id = $1 and status = 'rendering' returning ${BOARD_COLUMNS}`, [id, model.id, model.durationSec])
   ).rows[0] as BoardRow | undefined;
-  return Response.json(await boardView(pool, saved ?? { ...b, scenes }), { status: 201 });
+  return Response.json(await boardView(pool, saved ?? (await ownBoard(pool, id, userId, g.workspaceId))!, fal), { status: 201 });
 }

@@ -4,14 +4,16 @@ import { MAX_BATCH } from '@/lib/apps';
 import { type RouteContext, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { runJob } from '@/lib/in-process';
+import { falBalance } from '@/lib/provider-credit';
 import { guard } from '@/lib/session';
-import { boardView, IMAGES_FULL, imagesSent, isFailed, notFound, ownBoard, refuse, sceneImageModel, STALE } from '@/lib/storyboard';
+import { boardView, clearSubmitting, IMAGES_FULL, imagesSent, isFailed, notFound, ownBoard, patchScene, refuse, sceneImageModel, STALE, submittingNow } from '@/lib/storyboard';
 
 /**
  * Makes scene stills of a draft at `rev`: `{ rev, scene? }`. Without `scene`, the first image of every scene that has none (free of the redo count); with it (a key), that
  * scene's image again, which is one of its STORYBOARD_MAX_REDOS redos once it has had one (a redo, a re-image after a rewrite, a retry of a failed one) and is refused while
  * its image is still being made. Each image is a normal job (POST /api/jobs: its caps, estimate and ledger) of the board's image batch, which takes at most MAX_BATCH.
- * The board stays locked while the jobs are made, so two requests at once make the images once. A job the jobs route refuses stops the rest and its answer is returned
+ * The scenes are claimed under the board's lock (rev + 1 and a `submitting` mark on each), so two requests at once make the images once; the jobs are made after the
+ * lock is let go, and each id (with its redo) is stored on its scene as soon as its job exists. A job the jobs route refuses stops the rest and its answer is returned
  * (the batch limit in Vietnamese); the images made before it are kept.
  */
 export async function POST(request: Request, { params }: RouteContext) {
@@ -20,8 +22,10 @@ export async function POST(request: Request, { params }: RouteContext) {
   const id = (await params).id;
   const body = (await readJson(request)) as { rev?: unknown; scene?: unknown } | null;
   if (!Number.isInteger(body?.rev) || (body!.scene !== undefined && typeof body!.scene !== 'string')) return refuse('Gửi rev và, nếu chỉ tạo lại một cảnh, khoá của cảnh đó.', 400);
-  return withTransaction(pool, async (tx): Promise<Response> => {
-    const b = await ownBoard(tx, id, g.session.user.id, g.workspaceId, true);
+  const userId = g.session.user.id;
+  const fal = await falBalance();
+  const claim = await withTransaction(pool, async (tx): Promise<Response | { targets: StoryboardScene[]; model: { id: string; resolution: string }; aspect: string; product: string; batch: string; storeId: string | null }> => {
+    const b = await ownBoard(tx, id, userId, g.workspaceId, true);
     if (!b) return notFound();
     if (b.status !== 'draft' || b.rev !== body!.rev) return refuse(b.status === 'writing' ? 'AI đang viết kịch bản. Hãy đợi xong rồi tạo ảnh.' : STALE);
     if (!b.product_asset_id) return refuse('Ảnh sản phẩm của kịch bản đã bị xoá. Hãy tạo kịch bản mới.');
@@ -30,6 +34,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       const i = b.scenes.findIndex((s) => s.key === body!.scene);
       if (i < 0) return refuse('Không có cảnh này.', 404);
       const s = b.scenes[i]!;
+      if (submittingNow(s)) return refuse(`Ảnh cảnh ${i + 1} đang được tạo.`);
       if (s.imageJobId) {
         const status = (await tx.query('select status from jobs where id = $1', [s.imageJobId])).rows[0]?.status as string | undefined;
         if (status && status !== 'succeeded' && !isFailed(status)) return refuse(`Ảnh cảnh ${i + 1} đang được tạo.`);
@@ -37,29 +42,38 @@ export async function POST(request: Request, { params }: RouteContext) {
       }
       targets = [s];
     } else {
-      targets = b.scenes.filter((s) => !s.imageJobId);
+      targets = b.scenes.filter((s) => !s.imageJobId && !submittingNow(s));
       if (targets.length === 0) return refuse('Mọi cảnh đã có ảnh.');
     }
     if ((await imagesSent(tx, b)) + targets.length > MAX_BATCH) return refuse(IMAGES_FULL);
-    const model = await sceneImageModel(tx, b.aspect);
+    const model = await sceneImageModel(tx, b.aspect, fal);
     if (!model) return refuse('Chưa có mô hình ảnh nào làm được tỉ lệ này.');
-    const made = new Map<string, string>();
-    let refused: Response | undefined;
-    for (const s of targets) {
+    await tx.query('update storyboards set rev = rev + 1 where id = $1', [id]);
+    const at = new Date().toISOString();
+    for (const s of targets) await patchScene(tx, id, s.key, { submitting: at });
+    return { targets, model, aspect: b.aspect, product: b.product_asset_id, batch: b.image_batch, storeId: b.store_id };
+  });
+  if (claim instanceof Response) return claim;
+
+  let made = 0;
+  let refused: Response | undefined;
+  try {
+    for (const s of claim.targets) {
       const res = await runJob(request, {
-        feature: 'image', modelId: model.id, prompt: storyboardImagePrompt(s), ratio: b.aspect, assetIds: [b.product_asset_id], storeId: b.store_id, enhance: false,
-        params: { resolution: model.resolution, batch: b.image_batch },
+        feature: 'image', modelId: claim.model.id, prompt: storyboardImagePrompt(s), ratio: claim.aspect, assetIds: [claim.product], storeId: claim.storeId, enhance: false,
+        params: { resolution: claim.model.resolution, batch: claim.batch },
       });
       if (res.status !== 201) {
         const error = ((await res.clone().json().catch(() => ({}))) as { error?: string }).error ?? '';
         refused = error.startsWith('a Run (params.batch) takes at most') ? refuse(IMAGES_FULL) : res;
         break;
       }
-      made.set(s.key, ((await res.json()) as { id: string }).id);
+      await patchScene(pool, id, s.key, { imageJobId: ((await res.json()) as { id: string }).id, redos: s.redos + (s.imageJobId ? 1 : 0) }, ['stale', 'submitting']);
+      made++;
     }
-    if (made.size === 0) return refused!;
-    const scenes = b.scenes.map((s) => (made.has(s.key) ? { ...s, imageJobId: made.get(s.key), redos: s.redos + (s.imageJobId ? 1 : 0), stale: undefined } : s));
-    const rev = (await tx.query('update storyboards set scenes = $2, rev = rev + 1 where id = $1 returning rev', [id, JSON.stringify(scenes)])).rows[0].rev as number;
-    return refused ?? Response.json(await boardView(tx, { ...b, scenes, rev }), { status: 201 });
-  });
+  } finally {
+    await clearSubmitting(pool, id, claim.targets.map((s) => s.key));
+  }
+  if (refused) return refused;
+  return Response.json(await boardView(pool, (await ownBoard(pool, id, userId, g.workspaceId))!, fal), { status: 201 });
 }

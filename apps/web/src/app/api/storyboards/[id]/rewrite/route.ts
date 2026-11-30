@@ -4,6 +4,7 @@ import { STORYBOARD_WRITES_PER_DAY } from '@cvs/core/storyboard';
 import { type RouteContext, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { boss } from '@/lib/queue';
+import { falBalance } from '@/lib/provider-credit';
 import { guard } from '@/lib/session';
 import { boardView, notFound, ownBoard, refuse, STALE, writesFull, writesToday } from '@/lib/storyboard';
 
@@ -44,5 +45,5 @@ export async function POST(request: Request, { params }: RouteContext) {
     );
     return refuse('Chưa gửi được yêu cầu viết lại. Hãy thử lại.', 503);
   }
-  return Response.json(await boardView(pool, (await ownBoard(pool, id, userId, g.workspaceId))!));
+  return Response.json(await boardView(pool, (await ownBoard(pool, id, userId, g.workspaceId))!, await falBalance()));
 }
