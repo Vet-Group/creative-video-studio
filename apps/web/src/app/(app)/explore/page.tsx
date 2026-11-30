@@ -329,16 +329,16 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
           const used = usesLine(uses.presets.get(p.id));
           return (
             <li key={p.id}>
-              {/* The name holds the visible text in DOM order (label, Tạo, the Runs line), as axe label-content-name-mismatch needs where the hover text always shows. */}
+              {/* The name is the visible text in DOM order (label, Tạo, the Runs line), spaces between the parts: axe label-content-name-mismatch joins child text as is. */}
               <Link href={`/create?preset=${encodeURIComponent(p.id)}`} className="explore-prompt" aria-label={used ? `${p.label} Tạo ${used}` : `${p.label} Tạo`}>
                 <CardMedia video={media.video ?? (ex ? sampleSrc(have, ex.src) : null)} poster={media.poster} />
                 <span className="explore-prompt-hover" aria-hidden="true">
-                  <strong>{p.label}</strong>
+                  <strong>{p.label}</strong>{' '}
                   <span className="explore-prompt-go">
                     <Icon name="create" size={16} />
                     Tạo
                   </span>
-                </span>
+                </span>{' '}
                 {used && (
                   <span className="explore-prompt-uses" aria-hidden="true">
                     {used}

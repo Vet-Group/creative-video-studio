@@ -132,7 +132,7 @@ test("Explore's sort switch puts the most used tools and motion presets first, k
   // ones are outside the window, the custom app's 3 are the app's, not Create's); Image Generation: 2; Marketing Studio: its one Run of 4 clips; the Library has none. The order is by count, the curated one breaking ties.
   await expect.poll(tools).toEqual(['/apps', '/try-on', '/create', '/image-generation', '/marketing-studio', '/library']);
   expect(await presets()).toEqual(['none', hot, warm, ...presetIds.slice(0, -2)]);
-  await expect(tile(hot)).toHaveAccessibleName(/, 4 lượt dùng tuần này$/);
+  await expect(tile(hot)).toHaveAccessibleName(/ Tạo 4 lượt dùng tuần này$/);
   await expect(tile(hot).locator('.explore-prompt-uses')).toHaveText('4 lượt dùng tuần này');
   await expect(tile(warm).locator('.explore-prompt-uses')).toHaveCount(0); // two Runs: nothing
 

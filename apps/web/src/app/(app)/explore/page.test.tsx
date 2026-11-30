@@ -294,4 +294,9 @@ test('a preset tile shows the week\'s Runs from 3 and names them for screen read
   expect(tile('c')).toContain('<span class="explore-prompt-uses" aria-hidden="true">5 lượt dùng tuần này</span>');
   expect(tile('b')).toContain('aria-label="Mẫu B Tạo"');
   expect(tile('b')).not.toContain('explore-prompt-uses');
+  // axe label-content-name-mismatch joins the tile's text nodes without adding spaces: that text must read as the name.
+  for (const id of ['b', 'c']) {
+    const t = tile(id);
+    expect(t.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()).toBe(t.match(/aria-label="([^"]*)"/)![1]);
+  }
 });
