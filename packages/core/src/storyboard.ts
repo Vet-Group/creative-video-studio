@@ -49,6 +49,8 @@ export interface StoryboardScene extends StoryboardSceneText {
   imageJobId?: string;
   redos: number;
   clipJobId?: string;
+  /** The image and clip jobs this scene's newer ones replaced (a redo, a fresh clip), kept so the board can show what each scene cost (apps/web lib/storyboard.ts). */
+  pastJobIds?: string[];
   /** When a route began making this scene's image or clip job (ISO time), until it stores the job's id: another request for the scene waits (apps/web lib/storyboard.ts). */
   submitting?: string;
 }

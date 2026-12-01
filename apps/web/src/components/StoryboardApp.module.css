@@ -15,7 +15,7 @@
 .body h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: var(--ink-strong); font-size: 14px; line-height: 21px; font-weight: 600; }
 .body h3 :global(.tag) { margin-left: 0; }
 .body p { margin: 0; overflow-wrap: anywhere; }
-.body textarea { width: 100%; min-width: 0; resize: vertical; }
+.body textarea { width: 100%; min-width: 0; resize: vertical; field-sizing: content; }
 .chip { padding: 0 8px; border-radius: 999px; background: var(--fill); color: var(--text-2); font-size: 12px; line-height: 20px; font-weight: 500; }
 .chip[data-state='succeeded'] { background: var(--cat-utility-bg); color: var(--cat-utility-fg); }
 .chip[data-state='failed'] { background: var(--warn-bg); color: var(--ink-strong); }
@@ -34,7 +34,16 @@
 .item { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
 .item[aria-current='true'] { border-color: var(--ink-strong); }
 .item p { margin: 0; }
-.itemIdea { color: var(--ink-strong); font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
+/* History: scene 1's still beside the text, sized by the board's shape. */
+.item:has(> .thumb) { grid-template-columns: 72px minmax(0, 1fr); column-gap: 12px; }
+.item > .thumb { grid-row: span 3; align-self: start; }
+.item:has(> .thumb) > :not(.thumb) { grid-column: 2; }
+.newLink { display: inline-flex; align-items: center; min-height: 44px; margin-right: 6px; font-size: 13px; vertical-align: middle; }
+/* A board open at 1280 px: the form card shares the row with the side panel instead of a 360 px column (each scene box grows to its text, above). */
+@media (min-width: 1280px) {
+  :global(.create-grid):has(.board) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  :global(.form-card):has(.board) { width: auto; }
+}.itemIdea { color: var(--ink-strong); font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
 @media (max-width: 480px) {
   .scene { grid-template-columns: minmax(0, 1fr); }
   .still { max-width: 220px; }

@@ -105,7 +105,7 @@ export async function POST(request: Request, { params }: RouteContext) {
         refused = error.startsWith('a Run (params.batch) takes at most') ? refuse(IMAGES_FULL) : res;
         break;
       }
-      await patchScene(pool, id, s.key, { imageJobId: ((await res.json()) as { id: string }).id, redos: s.redos + (s.imageJobId ? 1 : 0) }, ['stale', 'submitting']);
+      await patchScene(pool, id, s.key, { imageJobId: ((await res.json()) as { id: string }).id, redos: s.redos + (s.imageJobId ? 1 : 0), ...(s.imageJobId && { pastJobIds: [...(s.pastJobIds ?? []), s.imageJobId] }) }, ['stale', 'submitting']);
       made++;
     }
   } finally {

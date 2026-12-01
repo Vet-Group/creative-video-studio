@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { appBySlug } from '@/lib/apps';
 import { ApiError } from '@/lib/api';
-import { type Board, BoardList, BoardView, boardError, clipLabel, confirmVideo, fresher, pollPlan, renderReason, restDue, STORYBOARD_EXAMPLE, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
+import { type Board, BoardList, BoardView, boardError, clipLabel, confirmVideo, fresher, pollPlan, RunStep, renderReason, restDue, sheetLayout, STORYBOARD_EXAMPLE, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
 
 const samples = vi.hoisted(() => ({ have: new Set<string>() }));
 const fetched = vi.hoisted(() => ({ answer: null as unknown }));
@@ -19,13 +19,13 @@ const app = appBySlug('storyboard-video')!;
 type Scene = Board['scenes'][number];
 const job = (status: string, o: object = {}) =>
   ({ id: `j-${status}`, status, error: null, failureReason: null, resolution: '1K', unbilled: false, outputAssetId: status === 'succeeded' ? 'out' : null, gone: false, qc: null, ...o }) as NonNullable<Scene['imageJob']>;
-const scene = (i: number, o: object = {}): Scene => ({ key: `k${i}`, vi: `Scene ${i}`, image: `still ${i}`, motion: `push ${i}`, stale: false, submitting: false, waiting: false, redosLeft: 3, imageJob: job('succeeded'), clipJob: null, ...o });
+const scene = (i: number, o: object = {}): Scene => ({ key: `k${i}`, vi: `Scene ${i}`, image: `still ${i}`, motion: `push ${i}`, stale: false, submitting: false, waiting: false, redosLeft: 3, imageJob: job('succeeded'), clipJob: null, spentUsd: '0.0000', ...o });
 const board = (o: Partial<Board> = {}): Board =>
   ({
     id: 'b1', idea: 'a cosy hoodie', aspect: '9:16', status: 'draft', display: 'draft', writingScene: null, rendered: false, rev: 1, error: null,
     scenes: [scene(1), scene(2), scene(3)],
     modelId: 'turbo', models: [{ id: 'turbo', label: 'MiniMax Turbo 480p', isMock: false, resolution: '480p', durationSec: 5, estimateUsd: '0.1250', audio: true }],
-    clipUsd: '0.1250', totalUsd: '0.3750', imageUsd: '0.0420', imageAnchoredUsd: '0.0540', cast: '', imagesLeft: 22, clipsToday: { used: 1, cap: 10 }, joinBlocker: null, outputAssetId: null, ...o,
+    clipUsd: '0.1250', totalUsd: '0.3750', imageUsd: '0.0420', imageAnchoredUsd: '0.0540', spentUsd: '0.0000', cast: '', imagesLeft: 22, clipsToday: { used: 1, cap: 10 }, joinBlocker: null, outputAssetId: null, ...o,
   }) as Board;
 const view = (b: Board) =>
   renderToStaticMarkup(<BoardView board={b} drafts={{}} setDrafts={() => {}} busy={false} isAdmin={false} onSave={() => {}} onAct={() => {}} onVideo={() => {}} />);
@@ -222,7 +222,7 @@ describe('review fixes', () => {
   });
 
   test('History pages with Xem thêm while the list has a next page', () => {
-    const item = { id: 'b1', idea: 'a hoodie', status: 'draft' as const, scenes: 3, outputAssetId: null, createdAt: '2026-12-01T03:00:00Z' };
+    const item = { id: 'b1', idea: 'a hoodie', aspect: '9:16', status: 'draft' as const, scenes: 3, outputAssetId: null, stillAssetId: null, createdAt: '2026-12-01T03:00:00Z' };
     const list = (next: string | null) => renderToStaticMarkup(<BoardList app={app} openId={null} onOpen={() => {}} onRemove={async () => false} onStart={() => {}} initial={{ boards: [item], next }} />);
     expect(list('b1')).toContain('>Xem thêm</button>');
     expect(list(null)).not.toContain('Xem thêm');
@@ -280,5 +280,55 @@ describe('the product check of the stills', () => {
     await confirmVideo(board({ scenes: [scene(1, { imageJob: job('succeeded', { qc: pending }) }), scene(2), scene(3)] }));
     expect(asks.dialog).toHaveLength(1);
     expect(asks.run).toEqual([['0.3750', 'Làm video 3 cảnh với giá $0.375?']]);
+  });
+});
+
+describe('costs, the contact sheet, the phone run bar and History thumbnails', () => {
+  test('each scene shows what it cost so far and the board its total; nothing for a scene or board that cost nothing yet', () => {
+    const html = view(board({ spentUsd: '0.4330', scenes: [scene(1, { spentUsd: '0.1790' }), scene(2, { spentUsd: '0.0540' }), scene(3)] }));
+    expect(html).toContain('Đã tốn $0.433 cho kịch bản này, gồm ảnh, clip và AI viết kịch bản.');
+    expect(html).toContain('<p class="muted">Đã tốn $0.179</p>');
+    expect(html).toContain('<p class="muted">Đã tốn $0.054</p>');
+    expect(html.match(/Đã tốn/g)).toHaveLength(3);
+    expect(view(board())).not.toContain('Đã tốn');
+  });
+
+  test('the contact sheet button is off until a scene has its still, and on with one', () => {
+    const none = board({ scenes: [scene(1, { imageJob: null }), scene(2, { imageJob: job('running') }), scene(3, { imageJob: job('succeeded', { gone: true }) })] });
+    expect(view(none)).toMatch(/<button type="button" disabled="">Tải ảnh ghép các cảnh<\/button>/);
+    expect(view(board({ scenes: [scene(1), scene(2, { imageJob: null }), scene(3, { imageJob: null })] }))).toMatch(/<button type="button">Tải ảnh ghép các cảnh<\/button>/);
+    expect(view(board({ status: 'succeeded', display: 'succeeded', rendered: true, outputAssetId: 'v1' }))).toMatch(/<button type="button">Tải ảnh ghép các cảnh<\/button>/);
+  });
+
+  test('the contact sheet keeps one row of tall stills, wraps square and wide ones, and stays within 1600 px', () => {
+    expect(sheetLayout(5, '9:16')).toEqual({ cols: 5, cellW: 300, cellH: 533, width: 1596, height: 613 });
+    expect(sheetLayout(1, '9:16')).toEqual({ cols: 1, cellW: 360, cellH: 640, width: 392, height: 720 });
+    expect(sheetLayout(4, '1:1')).toMatchObject({ cols: 3, width: 1600 });
+    expect(sheetLayout(3, '16:9')).toMatchObject({ cols: 2, cellW: 776, cellH: 437, height: 16 + 2 * (437 + 48 + 16) });
+  });
+
+  test('the phone run bar holds the next paid step: the missing stills with their price, then the video with its price or its reason', () => {
+    const bar = (b: Board) => renderToStaticMarkup(<RunStep board={b} busy={false} onImages={() => {}} onVideo={() => {}} />);
+    expect(bar(board({ scenes: [scene(1, { imageJob: null }), scene(2, { imageJob: null }), scene(3, { imageJob: null })] }))).toMatch(/<button type="button" class="primary run">Tạo ảnh 3 cảnh<span class="run-cost">· \$0.15<\/span><\/button>/);
+    expect(bar(board({ scenes: [scene(1, { imageJob: job('running') }), scene(2, { imageJob: null }), scene(3, { imageJob: null })] }))).toMatch(/disabled="">Tạo ảnh 2 cảnh/);
+    expect(bar(board())).toMatch(/<button type="button" class="primary run">Làm video<span class="run-cost">· \$0.375<\/span><\/button>/);
+    const off = bar(board({ clipsToday: { used: 9, cap: 10 } }));
+    expect(off).toContain('class="sr-only">Không đủ lượt clip hôm nay: cần 3, còn 1.</span>');
+    expect(off).toMatch(/disabled="" aria-describedby="[^"]+">Làm video/);
+  });
+
+  test('on a phone draft "Kịch bản mới" sits next to the state chip; elsewhere it stays in the run bar', () => {
+    const html = renderToStaticMarkup(<BoardView board={board()} drafts={{}} setDrafts={() => {}} busy={false} isAdmin={false} onSave={() => {}} onAct={() => {}} onVideo={() => {}} onNew={() => {}} />);
+    expect(html).toMatch(/Bản nháp<\/span> <button type="button" class="link-button [^"]+">Kịch bản mới<\/button>/);
+    expect(view(board())).not.toContain('Kịch bản mới');
+  });
+
+  test('History shows scene 1’s still in the board’s shape instead of a video player', () => {
+    const item = { id: 'b1', idea: 'a hoodie', aspect: '16:9', status: 'succeeded' as const, scenes: 3, outputAssetId: 'v1', stillAssetId: 'still-1', createdAt: '2026-12-01T03:00:00Z' };
+    const html = renderToStaticMarkup(<BoardList app={app} openId={null} onOpen={() => {}} onRemove={async () => false} onStart={() => {}} initial={{ boards: [item, { ...item, id: 'b2', stillAssetId: null }], next: null }} />);
+    expect(html).not.toContain('<video');
+    expect(html.match(/<img /g)).toHaveLength(1);
+    expect(html).toMatch(/data-aspect="16:9"><img src="\/api\/assets\/still-1\/thumb" alt="" loading="lazy"\/>/);
+    expect(html).toContain('href="/api/assets/v1/download"');
   });
 });

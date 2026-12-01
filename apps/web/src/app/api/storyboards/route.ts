@@ -18,13 +18,15 @@ export async function GET(request: Request) {
   if (g.error) return g.error;
   const before = new URL(request.url).searchParams.get('before');
   const { rows } = await pool.query(
-    `select id, idea, aspect, status, scenes, output_asset_id, created_at from storyboards
+    `select id, idea, aspect, status, scenes, output_asset_id, created_at,
+            (select j.output_asset_id from jobs j where j.id = scenes->0->>'imageJobId' and j.status = 'succeeded' and j.deleted_at is null and j.purged_at is null) as still_asset_id
+       from storyboards
       where user_id = $1 and workspace_id = $2 and deleted_at is null
         and ($3::text is null or (created_at, id) < (select b.created_at, b.id from storyboards b where b.id = $3 and b.user_id = $1))
       order by created_at desc, id desc limit ${PAGE + 1}`,
     [g.session.user.id, g.workspaceId, before],
   );
-  const boards = rows.slice(0, PAGE).map((r) => ({ id: r.id, idea: r.idea, aspect: r.aspect, status: r.status, scenes: r.scenes.length, outputAssetId: r.output_asset_id, createdAt: r.created_at }));
+  const boards = rows.slice(0, PAGE).map((r) => ({ id: r.id, idea: r.idea, aspect: r.aspect, status: r.status, scenes: r.scenes.length, outputAssetId: r.output_asset_id, stillAssetId: r.still_asset_id, createdAt: r.created_at }));
   return Response.json({ boards, next: rows.length > PAGE ? boards.at(-1)!.id : null });
 }
 

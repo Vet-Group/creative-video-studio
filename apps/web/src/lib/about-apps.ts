@@ -1495,6 +1495,7 @@ export const APP_ABOUT: Record<string, AboutPage> = {
               'Ảnh sản phẩm nền trơn, rõ chi tiết giúp ảnh từng cảnh giữ đúng màu và hình in.',
               'Các cảnh sau lấy ảnh cảnh 1 làm mẫu cho người và bối cảnh, nên hãy tạo lại ảnh cảnh 1 cho đến khi ưng trước khi tạo lại các cảnh khác. Tạo lại ảnh cảnh 1 không tự tạo lại các cảnh khác.',
               'Clip giữ âm thanh khi mô hình có tạo tiếng; ứng dụng không thêm nhạc nền.',
+              'Bấm Tải ảnh ghép các cảnh để có một ảnh gồm ảnh mọi cảnh theo thứ tự, tiện gửi duyệt trước khi làm video.',
             ],
           },
         ],
@@ -1504,7 +1505,7 @@ export const APP_ABOUT: Record<string, AboutPage> = {
         blocks: [
           {
             faq: [
-              ['Một video tốn bao nhiêu?', 'Mỗi ảnh cảnh tính như một lượt tạo ảnh, mỗi clip tính như một clip Tạo video, còn bước ghép miễn phí. Trước khi bấm Làm video, trang ghi số cảnh nhân giá một clip và tổng tiền.'],
+              ['Một video tốn bao nhiêu?', 'Mỗi ảnh cảnh tính như một lượt tạo ảnh, mỗi clip tính như một clip Tạo video, còn bước ghép miễn phí. Trước khi bấm Làm video, trang ghi số cảnh nhân giá một clip và tổng tiền. Sau đó mỗi cảnh ghi số tiền đã tốn, kể cả ảnh tạo lại, và đầu kịch bản ghi tổng đã tốn.'],
               ['Có tính vào lượt clip trong ngày không?', 'Có: mỗi cảnh là một clip. Trang ghi số lượt đã dùng trong ngày và tắt nút Làm video khi không đủ lượt cho mọi cảnh.'],
               ['Một cảnh bị lỗi thì sao?', 'Các cảnh khác vẫn chạy. Bấm Thử lại cảnh trên cảnh bị lỗi; khi mọi cảnh xong, video được ghép.'],
               ['Video ghép nằm ở đâu?', 'Trong tab Lịch sử của ứng dụng này, kèm nút Tải về. Từng ảnh và từng clip cũng có trong Lịch sử chung như các lượt tạo khác.'],

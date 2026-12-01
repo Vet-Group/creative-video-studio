@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, api, errorText, type JobStatus, sendJson, thumbUrl, type TrayJob } from '@/lib/api';
 import type { AppConfig } from '@/lib/apps';
+import { save as saveBlob } from '@/lib/compress-download';
 import type { QcView } from '@/lib/qc';
 import { confirmRun, usd } from '@/lib/run-guard';
 import { NARROW, useMediaQuery } from '@/lib/use-media-query';
@@ -63,6 +64,8 @@ interface Scene {
   redosLeft: number;
   imageJob: SceneJob | null;
   clipJob: SceneJob | null;
+  /** What its stills (redos too) and clips have cost so far. */
+  spentUsd: string;
 }
 type SceneText = Pick<Scene, 'vi' | 'image' | 'motion'> & { key?: string };
 interface ClipModel {
@@ -92,6 +95,8 @@ export interface Board {
   imageUsd: string | null;
   /** A still of scenes 2..N, sent with scene 1's still as a second image. */
   imageAnchoredUsd: string | null;
+  /** What the board has cost so far: every still and clip it made and the AI's writes. */
+  spentUsd: string;
   /** The writer's English line on who appears and the setting, sent with every still; shown read-only. */
   cast: string;
   imagesLeft: number;
@@ -102,9 +107,12 @@ export interface Board {
 interface BoardItem {
   id: string;
   idea: string;
+  aspect: string;
   status: Board['status'];
   scenes: number;
   outputAssetId: string | null;
+  /** Scene 1's still, the list's thumbnail. */
+  stillAssetId: string | null;
   createdAt: string;
 }
 
@@ -147,6 +155,99 @@ export function renderReason(b: Board): string | null {
   const left = b.clipsToday.cap - b.clipsToday.used;
   if (b.scenes.length > left) return `Không đủ lượt clip hôm nay: cần ${b.scenes.length}, còn ${Math.max(0, left)}.`;
   return null;
+}
+
+/**
+ * The first stills a draft still needs: how many scenes have none and their price, each scene's still price, and whether scene 1's still holds the rest (`firstMaking`:
+ * being made; `firstBroken`: failed or deleted with a redo left), as the rest take it as their second image (images route).
+ */
+export function missingStills(b: Board) {
+  const first = b.scenes[0];
+  const firstMaking = !!first && (first.submitting || (!!first.imageJob && RUNNING.includes(first.imageJob.status)));
+  // With no redo left on a failed scene 1 the rest go without it, at the one-input price.
+  const firstBroken = !!first && failed(first.imageJob) && first.redosLeft > 0;
+  const anchorAhead = !first || !failed(first.imageJob);
+  const imageUsdOf = (i: number) => (i > 0 && anchorAhead ? (b.imageAnchoredUsd ?? b.imageUsd) : b.imageUsd);
+  const missing = b.scenes.filter((x) => !x.imageJob).length;
+  const missingUsd = b.scenes.reduce((sum, x, i) => sum + (x.imageJob ? 0 : Number(imageUsdOf(i))), 0);
+  return { missing, missingUsd, imageUsdOf, firstMaking, firstBroken };
+}
+
+/** The phone's run bar on a draft: its next paid step with the price, the missing stills while a scene has none, else the video (off with its reason). */
+export function RunStep({ board: b, busy, onImages, onVideo }: { board: Board; busy: boolean; onImages: () => void; onVideo: () => void }) {
+  const reasonId = useId();
+  const { missing, missingUsd, firstMaking, firstBroken } = missingStills(b);
+  if (missing > 0)
+    return (
+      <button type="button" className="primary run" disabled={busy || b.imagesLeft < missing || firstMaking || firstBroken} onClick={onImages}>
+        Tạo ảnh {missing} cảnh{b.imageUsd && <span className="run-cost">· {usd(missingUsd)}</span>}
+      </button>
+    );
+  const reason = renderReason(b);
+  return (
+    <>
+      {reason && (
+        <span id={reasonId} className="sr-only">
+          {reason}
+        </span>
+      )}
+      <button type="button" className="primary run" disabled={busy || !!reason} aria-describedby={reason ? reasonId : undefined} onClick={onVideo}>
+        Làm video{b.totalUsd && <span className="run-cost">· {usd(b.totalUsd)}</span>}
+      </button>
+    </>
+  );
+}
+
+const SHEET_MAX_W = 1600;
+const SHEET_MAX_CELL_H = 640;
+const SHEET_GAP = 16;
+const SHEET_LABEL = 48;
+
+/** The contact sheet's grid for `n` stills of `aspect`: up to 5 tall, 3 square or 2 wide stills a row, at most SHEET_MAX_W px wide, a label band under each. */
+export function sheetLayout(n: number, aspect: string) {
+  const [w, h] = aspect === '16:9' ? [16, 9] : aspect === '1:1' ? [1, 1] : [9, 16];
+  const cols = Math.max(1, Math.min(n, aspect === '16:9' ? 2 : aspect === '1:1' ? 3 : 5));
+  const cellW = Math.min(Math.floor((SHEET_MAX_W - SHEET_GAP * (cols + 1)) / cols), Math.floor((SHEET_MAX_CELL_H * w) / h));
+  const cellH = Math.round((cellW * h) / w);
+  const rows = Math.ceil(n / cols);
+  return { cols, cellW, cellH, width: cols * cellW + SHEET_GAP * (cols + 1), height: SHEET_GAP + rows * (cellH + SHEET_LABEL + SHEET_GAP) };
+}
+
+/** The stills shown on a board, in scene order with their scene number. */
+const stillsOf = (b: Board) => b.scenes.flatMap((x, i) => (x.imageJob?.status === 'succeeded' && x.imageJob.outputAssetId && !x.imageJob.gone ? [{ n: i + 1, assetId: x.imageJob.outputAssetId }] : []));
+
+/** Saves one JPEG of every still of the board in scene order, "Cảnh N" under each, drawn in the browser. */
+async function downloadContactSheet(b: Board) {
+  const shots = stillsOf(b);
+  const bitmaps = await Promise.all(
+    shots.map(async (x) => {
+      const res = await fetch(`/api/assets/${x.assetId}/content`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return createImageBitmap(await res.blob());
+    }),
+  );
+  const { cols, cellW, cellH, width, height } = sheetLayout(shots.length, b.aspect);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, width, height);
+  g.fillStyle = '#111';
+  g.font = '600 26px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  bitmaps.forEach((bm, k) => {
+    const x = SHEET_GAP + (k % cols) * (cellW + SHEET_GAP);
+    const y = SHEET_GAP + Math.floor(k / cols) * (cellH + SHEET_LABEL + SHEET_GAP);
+    const scale = Math.max(cellW / bm.width, cellH / bm.height); // cover: a still of another shape is cropped to the cell
+    g.drawImage(bm, (bm.width - cellW / scale) / 2, (bm.height - cellH / scale) / 2, cellW / scale, cellH / scale, x, y, cellW, cellH);
+    g.fillText(`Cảnh ${shots[k]!.n}`, x + cellW / 2, y + cellH + SHEET_LABEL / 2);
+    bm.close();
+  });
+  const blob = await new Promise<Blob>((done, fail) => canvas.toBlob((p) => (p ? done(p) : fail(new Error('no jpeg'))), 'image/jpeg', 0.9));
+  canvas.width = canvas.height = 0;
+  saveBlob(blob, `kich-ban-${b.id.slice(0, 8)}-cac-canh.jpg`);
 }
 
 /** A refusal's text: the storyboard routes answer in Vietnamese, so a 4xx in Vietnamese is shown as it is (with the jobs route's copy limit put in Vietnamese); else errorText. */
@@ -359,6 +460,8 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
   const tabs: BoardTab[] = [...(narrow ? (['create'] as const) : []), 'history', ...(example ? (['examples'] as const) : []), 'about'];
   const shown: BoardTab = narrow ? (tab ?? 'create') : tab === 'history' || (tab === 'examples' && example) ? tab : 'about';
   const panel = shown === 'create' ? 'about' : shown;
+  // On a phone a draft's next paid step takes the sticky run bar, and "Kịch bản mới" moves next to the state chip.
+  const stepBar = narrow && !loadFailed && !!boardId && board?.id === boardId && board.status === 'draft';
   const writeReason = photo.length === 0 ? 'Thêm 1 ảnh sản phẩm.' : idea.trim() === '' ? 'Viết vài dòng ý tưởng cho video.' : null;
 
   return (
@@ -401,7 +504,7 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
             ) : !board ? (
               <ListSkeleton text="Đang tải kịch bản…" />
             ) : (
-              <BoardView board={board} drafts={drafts} setDrafts={setDrafts} busy={busy} isAdmin={isAdmin} onSave={save} onAct={(path, body, method) => void act(path, body, method)} onVideo={() => void makeVideo(board)} />
+              <BoardView key={board.id} board={board} drafts={drafts} setDrafts={setDrafts} busy={busy} isAdmin={isAdmin} onSave={save} onAct={(path, body, method) => void act(path, body, method)} onVideo={() => void makeVideo(board)} onNew={stepBar ? () => setBoardId(null) : undefined} />
             )}
             {stalled && (
               <p className="help" role="status">
@@ -426,7 +529,9 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
             )}
           </div>
           <div className="runbar">
-            {boardId ? (
+            {stepBar && board ? (
+              <RunStep board={board} busy={busy} onImages={() => void act('/images')} onVideo={() => void makeVideo(board)} />
+            ) : boardId ? (
               <button type="button" className={s.again} disabled={busy} onClick={() => setBoardId(null)}>
                 Kịch bản mới
               </button>
@@ -490,7 +595,7 @@ export function StoryboardExamples({ busy, onPick }: { busy: boolean; onPick: ()
 
 /** One open board: its state, the scene cards and the actions the state allows. */
 export function BoardView({
-  board: b, drafts, setDrafts, busy, isAdmin, onSave, onAct, onVideo,
+  board: b, drafts, setDrafts, busy, isAdmin, onSave, onAct, onVideo, onNew,
 }: {
   board: Board;
   drafts: Record<string, Pick<Scene, 'vi' | 'image' | 'motion'>>;
@@ -500,18 +605,14 @@ export function BoardView({
   onSave: (scenes?: SceneText[]) => void;
   onAct: (path: string, body?: Record<string, unknown>, method?: string) => void;
   onVideo: () => void;
+  /** Leaves the board for a new one: on a phone's draft, whose run bar holds the next step instead. */
+  onNew?: () => void;
 }) {
   const reasonId = useId();
+  const [sheet, setSheet] = useState<'' | 'busy' | 'failed'>('');
   const draft = b.status === 'draft';
   const n = b.scenes.length;
-  const missing = b.scenes.filter((x) => !x.imageJob).length;
-  // The rest wait for scene 1's still, which they take as their second image (images route).
-  const firstMaking = !!b.scenes[0] && (b.scenes[0].submitting || (!!b.scenes[0].imageJob && RUNNING.includes(b.scenes[0].imageJob.status)));
-  // A failed or deleted scene 1 still holds the rest until scene 1 is redone (images route); with no redo left they go without it, at the one-input price.
-  const firstBroken = !!b.scenes[0] && failed(b.scenes[0].imageJob) && b.scenes[0].redosLeft > 0;
-  const anchorAhead = !b.scenes[0] || !failed(b.scenes[0].imageJob);
-  const imageUsdOf = (i: number) => (i > 0 && anchorAhead ? (b.imageAnchoredUsd ?? b.imageUsd) : b.imageUsd);
-  const missingUsd = b.scenes.reduce((sum, x, i) => sum + (x.imageJob ? 0 : Number(imageUsdOf(i))), 0);
+  const { missing, missingUsd, imageUsdOf, firstMaking, firstBroken } = missingStills(b);
   const reason = draft ? renderReason(b) : null;
   const texts = b.scenes.map((x) => ({ key: x.key, vi: x.vi, image: x.image, motion: x.motion }));
   const clip = b.models.find((m) => m.id === b.modelId);
@@ -549,8 +650,14 @@ export function BoardView({
         <span className={s.state} data-state={b.display} role="status" aria-live="polite">
           {STATUS_TEXT[b.display]}
         </span>{' '}
+        {onNew && (
+          <button type="button" className={`link-button ${s.newLink}`} disabled={busy} onClick={onNew}>
+            Kịch bản mới
+          </button>
+        )}{' '}
         {b.idea}
       </p>
+      {Number(b.spentUsd) > 0 && <p className={s.cost}>Đã tốn {usd(b.spentUsd)} cho kịch bản này, gồm ảnh, clip và AI viết kịch bản.</p>}
       {b.status === 'writing' && (
         <p className="help" role="status" aria-live="polite">
           AI đang viết lại một cảnh…
@@ -582,6 +689,7 @@ export function BoardView({
                     </span>
                   )}
                 </h3>
+                {Number(x.spentUsd) > 0 && <p className="muted">Đã tốn {usd(x.spentUsd)}</p>}
                 {draft && !rewriting ? (
                   <>
                     <label className="sr-only" htmlFor={`${x.key}-vi`}>
@@ -634,6 +742,20 @@ export function BoardView({
           );
         })}
       </ol>
+      <div className={s.actions}>
+        <button
+          type="button"
+          disabled={sheet === 'busy' || stillsOf(b).length === 0}
+          onClick={() => (setSheet('busy'), downloadContactSheet(b).then(() => setSheet(''), () => setSheet('failed')))}
+        >
+          {sheet === 'busy' ? 'Đang ghép ảnh các cảnh…' : 'Tải ảnh ghép các cảnh'}
+        </button>
+      </div>
+      {sheet === 'failed' && (
+        <p className="error" role="alert">
+          Không ghép được ảnh các cảnh. Hãy thử lại.
+        </p>
+      )}
 
       {draft && (
         <>
@@ -784,7 +906,12 @@ export function BoardList({
       <ul className={s.list}>
         {items.map((it) => (
           <li key={it.id} className={s.item} aria-current={it.id === openId || undefined}>
-            {it.status === 'succeeded' && it.outputAssetId && <video src={`/api/assets/${it.outputAssetId}/content`} controls playsInline preload="metadata" aria-label={`Video: ${it.idea}`} />}
+            {/* Scene 1's still, not a player: Mở opens the board with its video. */}
+            {it.stillAssetId && (
+              <div className={`${s.still} ${s.thumb}`} data-aspect={it.aspect}>
+                <img src={thumbUrl(it.stillAssetId)} alt="" loading="lazy" />
+              </div>
+            )}
             <p className={s.itemIdea}>{it.idea}</p>
             <p className="muted">
               {STATUS_TEXT[it.status]} · {it.scenes} cảnh · {new Date(it.createdAt).toLocaleDateString('vi-VN')}
