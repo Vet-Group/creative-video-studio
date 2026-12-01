@@ -634,6 +634,13 @@ export function ClipDetail({ clips, index, stores, admin, boards, makeApp = fals
     }, 'Không chạy lại được.');
     setRerunning(false);
   };
+  const flagged = clip.qc?.status === 'flagged';
+  const rerunButton = (label: string) => (
+    <button type="button" className="lightbox-reuse lightbox-rerun" disabled={rerunning} onClick={() => void rerun()}>
+      {label}
+      {clip.costUsd !== null && ` · ${usd(clip.costUsd)}`}
+    </button>
+  );
   const copy = () => act(async () => (await navigator.clipboard.writeText(copyText ?? ''), setNote('Đã sao chép.')), 'Không sao chép được.');
   // Chép ảnh (idea from atuizz/posewear, MIT): the picture as a PNG on the clipboard, to paste into Lark or Canva. The PNG goes in as a promise so Safari still counts the click.
   const copyImage = () =>
@@ -920,16 +927,11 @@ export function ClipDetail({ clips, index, stores, admin, boards, makeApp = fals
             </p>
           )}
           {clip.canEdit && <VerdictMarks key={clip.id} clip={clip} onChange={onChange} keys />}
-          <QcFlag qc={clip.qc?.status === 'flagged' ? clip.qc : null} />
+          {/* A new paid job: the quieter button, its price on it, beside Reuse; on a flagged result it reads Làm lại and sits by the reasons, as on a History card. */}
+          <QcFlag qc={flagged ? clip.qc : null}>{clip.mine && reuseHref(clip) && rerunButton('Làm lại')}</QcFlag>
           {reuseHref(clip) && (
             <div className="lightbox-foot-actions">
-              {/* A new paid job: the quieter button, its price on it, beside Reuse; on a flagged result it reads Làm lại. */}
-              {clip.mine && (
-                <button type="button" className="lightbox-reuse lightbox-rerun" disabled={rerunning} onClick={() => void rerun()}>
-                  {clip.qc?.status === 'flagged' ? 'Làm lại' : 'Chạy lại'}
-                  {clip.costUsd !== null && ` · ${usd(clip.costUsd)}`}
-                </button>
-              )}
+              {clip.mine && !flagged && rerunButton('Chạy lại')}
               {onUse ? (
                 <button type="button" className="lightbox-reuse" onClick={() => onUse(clip)}>
                   Dùng lại

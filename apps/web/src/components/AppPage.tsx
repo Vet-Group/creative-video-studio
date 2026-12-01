@@ -154,12 +154,28 @@ export function AppChoices({ current, search, onPick }: { current: string; searc
   );
 }
 
+/** The picker's search box over its cards. Modal renders its children only while open, so the search starts empty each time the picker opens. */
+export function AppPickerBody({ current, onPick }: { current: string; onPick: () => void }) {
+  const [search, setSearch] = useState('');
+  const searchId = useId();
+  return (
+    <>
+      <div className="apps-search">
+        <label htmlFor={searchId} className="sr-only">
+          Tìm ứng dụng
+        </label>
+        <Icon name="search" size={16} />
+        <input id={searchId} type="search" value={search} placeholder="Tìm ứng dụng..." onChange={(e) => setSearch(e.target.value)} />
+      </div>
+      <AppChoices current={current} search={search} onPick={onPick} />
+    </>
+  );
+}
+
 /** The change-app button of the header card and the picker it opens: a modal dialog, in the top layer, so the header's stacking context
  * (`isolation` under its sample loop) and the form's scroll can neither cover nor clip it as they did the old drop-down list. */
 function ChangeMenu({ current }: { current: string }) {
   const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState('');
-  const searchId = useId();
   const box = useRef<HTMLDivElement>(null);
   // The current app's card may sit far down the list (on a phone, a whole screen or more): show it, instantly, once the dialog is open. The focus stays where the dialog put it.
   useEffect(() => void (open && box.current?.querySelector('dialog [aria-current="page"]')?.scrollIntoView({ block: 'center' })), [open]);
@@ -173,14 +189,7 @@ function ChangeMenu({ current }: { current: string }) {
       <Modal open={open} onClose={() => setOpen(false)} label="Chọn ứng dụng" className="app-picker">
         <h2>Chọn ứng dụng</h2>
         <p className="modal-sub">Công cụ AI một chạm cho ảnh và video của công ty.</p>
-        <div className="apps-search">
-          <label htmlFor={searchId} className="sr-only">
-            Tìm ứng dụng
-          </label>
-          <Icon name="search" size={16} />
-          <input id={searchId} type="search" value={search} placeholder="Tìm ứng dụng..." onChange={(e) => setSearch(e.target.value)} />
-        </div>
-        <AppChoices current={current} search={search} onPick={() => setOpen(false)} />
+        <AppPickerBody current={current} onPick={() => setOpen(false)} />
       </Modal>
     </div>
   );
