@@ -652,3 +652,76 @@ describe('second review: a still being made holds the render and the edits that 
     expect(other.status).toBe(200);
   });
 });
+
+describe('what a board cost so far', () => {
+  /** A ledger row for `jobId`, on its user, team and workspace. */
+  const spend = (jobId: string, usd: string, kind = 'estimate') =>
+    pool.query(
+      `insert into cost_entries (kind, usd, month, day, user_id, team_id, job_id, workspace_id)
+       select $3, $2, to_char(now(), 'YYYY-MM'), current_date, user_id, team_id, id, workspace_id from jobs where id = $1`,
+      [jobId, usd, kind],
+    );
+  const writeCost = (ref: string, usd: string) =>
+    pool.query(
+      `insert into cost_entries (kind, usd, month, day, user_id, team_id, is_final, ref, workspace_id)
+       select 'llm', $2, to_char(now(), 'YYYY-MM'), current_date, id, team_id, true, $3, 'ws_vet' from users where id = $1`,
+      [userId, usd, ref],
+    );
+  type Costs = { spentUsd: string; scenes: { key: string; spentUsd: string }[] };
+  const costsOf = async (id: string) => (await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()) as Costs;
+
+  test('each scene counts its stills with the redos and its clips with the retries (net of a released one); the total adds the writer calls of this board only', async () => {
+    const { id, keys } = await board();
+    const firsts = (await boardOf(id)).scenes.map((s: { imageJobId: string }) => s.imageJobId);
+    for (const [i, usd] of ['0.0420', '0.0540', '0.0540'].entries()) await spend(firsts[i], usd);
+    await writeCost(`llm:storyboard:${id}:write:0`, '0.0010');
+    await writeCost(`llm:storyboard:${id}:write:3`, '0.0020');
+    await writeCost(`llm:storyboard:${randomUUID()}:write:0`, '0.5000'); // another board's write
+
+    // A redo of scene 1: its replaced still stays on the scene's cost.
+    expect((await doImages(id, { rev: 0, scene: keys[0] })).status).toBe(201);
+    const after = (await boardOf(id)).scenes[0] as { imageJobId: string; pastJobIds: string[] };
+    expect(after.pastJobIds).toEqual([firsts[0]]);
+    const { assetId } = await still(userId, randomUUID(), '9:16');
+    await pool.query(`update jobs set status = 'succeeded', output_asset_id = $2 where id = $1`, [after.imageJobId, assetId]);
+    expect(await costsOf(id)).toMatchObject({ spentUsd: '0.1950', scenes: keys.map((key, i) => ({ key, spentUsd: ['0.0840', '0.0540', '0.0540'][i] })) });
+
+    // The clips; scene 2's fails unbilled (released to 0) and its retry replaces it on the scene.
+    expect((await doRender(id, { rev: (await boardOf(id)).rev, maxUsd: 10 })).status).toBe(201);
+    const [, c2] = (await jobsOf(id)).map((j) => j.id as string);
+    await pool.query(`update jobs set status = 'failed' where id = $1`, [c2]);
+    await spend(c2!, '-0.1250', 'release');
+    expect((await doClip(id, keys[1]!, { rev: (await boardOf(id)).rev })).status).toBe(201);
+    expect((await boardOf(id)).scenes[1].pastJobIds).toEqual([c2]);
+    const costs = await costsOf(id);
+    expect(costs.scenes.map((s) => s.spentUsd)).toEqual(['0.2090', '0.1790', '0.1790']); // 0.042 + 0.042 + 0.125; 0.054 + 0 + 0.125; 0.054 + 0.125
+    expect(costs.spentUsd).toBe('0.5700'); // the scenes plus 0.003 of writes
+  });
+
+  test('a deleted scene’s still stays in the board’s total, and a board with nothing booked costs 0', async () => {
+    const { id, keys } = await board();
+    const firsts = (await boardOf(id)).scenes.map((s: { imageJobId: string }) => s.imageJobId);
+    await spend(firsts[2], '0.0540');
+    expect(await costsOf(id)).toMatchObject({ spentUsd: '0.0540', scenes: [{ spentUsd: '0.0000' }, { spentUsd: '0.0000' }, { spentUsd: '0.0540' }] });
+    const texts = (await boardOf(id)).scenes.map((s: { key: string; vi: string; image: string; motion: string }) => ({ key: s.key, vi: s.vi, image: s.image, motion: s.motion }));
+    const added = { vi: 'New', image: 'the product in a hand', motion: 'tilt up' };
+    expect((await doPatch(id, { rev: 0, scenes: [...texts.slice(0, 2), added] })).status).toBe(200);
+    const costs = await costsOf(id);
+    expect([costs.spentUsd, costs.scenes.map((s) => s.spentUsd), costs.scenes.some((s) => s.key === keys[2])]).toEqual(['0.0540', ['0.0000', '0.0000', '0.0000'], false]);
+  });
+
+  test('another member cannot read a board’s costs', async () => {
+    const { id } = await board();
+    expect((await one.GET(call(`/api/storyboards/${id}`, 'GET', undefined, otherCookie), ctx(id))).status).toBe(404);
+  });
+
+  test('the History list carries scene 1’s still for its thumbnail, and none once that still is deleted', async () => {
+    const { id } = await board();
+    const first = (await boardOf(id)).scenes[0].imageJobId as string;
+    const asset = (await pool.query('select output_asset_id from jobs where id = $1', [first])).rows[0].output_asset_id as string;
+    const listed = async () => ((await (await list.GET(call('/api/storyboards'))).json()) as { boards: { id: string; aspect: string; stillAssetId: string | null }[] }).boards.find((b) => b.id === id);
+    expect(await listed()).toMatchObject({ aspect: '9:16', stillAssetId: asset });
+    await pool.query('update jobs set deleted_at = now() where id = $1', [first]);
+    expect((await listed())!.stillAssetId).toBeNull();
+  });
+});

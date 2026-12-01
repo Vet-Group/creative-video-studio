@@ -24,7 +24,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const userId = g.session.user.id;
   const fal = await falBalance();
   type Plan = { retryOf: string } | { image: string; model: Awaited<ReturnType<typeof clipModels>>['models'][number] };
-  const claim = await withTransaction(pool, async (tx): Promise<Response | { plan: Plan; aspect: string; batch: string; motion: string; storeId: string | null }> => {
+  const claim = await withTransaction(pool, async (tx): Promise<Response | { plan: Plan; aspect: string; batch: string; motion: string; storeId: string | null; pastJobIds: string[] }> => {
     const b = await ownBoard(tx, id, userId, g.workspaceId, true);
     if (!b) return notFound();
     const i = b.scenes.findIndex((s) => s.key === key);
@@ -51,7 +51,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     await tx.query('update storyboards set rev = rev + 1 where id = $1', [id]);
     await patchScene(tx, id, key, { submitting: new Date().toISOString() });
-    return { plan, aspect: b.aspect, batch: b.id, motion: scene.motion, storeId: b.store_id };
+    // The clip it replaces stays on the scene's cost.
+    return { plan, aspect: b.aspect, batch: b.id, motion: scene.motion, storeId: b.store_id, pastJobIds: [...(scene.pastJobIds ?? []), ...(scene.clipJobId ? [scene.clipJobId] : [])] };
   });
   if (claim instanceof Response) return claim;
 
@@ -70,7 +71,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     if (res.status === 201) {
       const clipJobId = ((await res.clone().json()) as { id: string }).id;
-      await patchScene(pool, id, key, { clipJobId }, ['submitting']);
+      await patchScene(pool, id, key, { clipJobId, pastJobIds: claim.pastJobIds }, ['submitting']);
       await pool.query(`update storyboards set status = 'rendering', error = null, finished_at = null, status_at = now() where id = $1 and status in ('rendering', 'failed')`, [id]);
     }
   } finally {

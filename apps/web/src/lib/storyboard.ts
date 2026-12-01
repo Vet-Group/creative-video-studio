@@ -154,6 +154,27 @@ interface JobView {
 }
 
 /**
+ * What the board has cost so far, from the ledger (each job's rows net, so a running job counts its estimate and a settled one its cost): per scene key, its stills
+ * and clips (current and replaced, with their retries), and the board's total: every job of its image and clip batches (a deleted scene's too) plus its writer calls.
+ */
+export async function boardCosts(q: Queryable, b: Pick<BoardRow, 'id' | 'image_batch' | 'user_id' | 'scenes'>): Promise<{ scenes: Map<string, string>; totalUsd: string }> {
+  const owned = b.scenes.map((s) => ({ key: s.key, ids: [s.imageJobId, s.clipJobId, ...(s.pastJobIds ?? [])].filter(Boolean) }));
+  const { rows } = await q.query(
+    `with recursive own(key, id) as (
+       select e->>'key', x from jsonb_array_elements($3::jsonb) e cross join jsonb_array_elements_text(e->'ids') x
+       union
+       select o.key, j.id from own o join jobs j on j.retry_of = o.id and j.params->>'batch' = any($2::text[])
+     ),
+     spent as (select job_id, sum(usd) as usd from cost_entries where job_id in (select id from jobs where user_id = $1 and params->>'batch' = any($2::text[])) group by job_id)
+     select o.key, coalesce(sum(s.usd), 0)::numeric(12, 4)::text as usd from own o left join spent s on s.job_id = o.id group by o.key
+     union all
+     select null, ((select coalesce(sum(usd), 0) from spent) + (select coalesce(sum(usd), 0) from cost_entries where kind = 'llm' and ref like $4))::numeric(12, 4)::text`,
+    [b.user_id, [b.id, b.image_batch], JSON.stringify(owned), `llm:storyboard:${b.id}:%`],
+  );
+  return { scenes: new Map(rows.filter((r) => r.key !== null).map((r) => [r.key as string, r.usd as string])), totalUsd: rows.find((r) => r.key === null).usd };
+}
+
+/**
  * The board as the page reads it: its scenes with each one's image job and effective clip (the newest of its retry chain), the redos left, the clip models and the
  * chosen one's price, the image price and how many image jobs the board may still make, and the caller's clips today against the daily cap. `display` is the status
  * with `partial` for a render with a scene whose clip failed or was refused.
@@ -178,6 +199,7 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
   const image = await sceneImageModel(q, b.aspect, fal);
   const sent = await imagesSent(q, b);
   const today = await dailyClips(q, b.user_id);
+  const costs = await boardCosts(q, b);
   const model = models.find((m) => m.id === b.model_id) ?? null;
   const scenes = b.scenes.map((s, i) => ({
     key: s.key,
@@ -190,6 +212,7 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
     waiting: !!s.waiting,
     imageJob: (s.imageJobId && jobs.get(s.imageJobId)) || null,
     clipJob: (clips[i] && jobs.get(clips[i]!.jobId)) || null,
+    spentUsd: costs.scenes.get(s.key) ?? '0.0000',
   }));
   const partial = b.status === 'rendering' && scenes.some((s) => !s.submitting && (!s.clipJob || isFailed(s.clipJob.status) || s.clipJob.gone));
   return {
@@ -212,6 +235,7 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
     totalUsd: model ? (Number(model.estimateUsd) * scenes.length).toFixed(4) : null,
     imageUsd: image?.estimateUsd ?? null,
     imageAnchoredUsd: image?.anchoredUsd ?? null,
+    spentUsd: costs.totalUsd,
     cast: b.scenes[0]?.cast ?? '',
     imagesLeft: Math.max(0, MAX_BATCH - sent),
     clipsToday: { used: today.today, cap: today.cap },
