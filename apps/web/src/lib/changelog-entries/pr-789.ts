@@ -1,7 +1,7 @@
 import type { ChangeEntry } from '../changelog';
 
 export default {
-  at: '2026-12-01T21:40:00+07:00',
+  at: '2026-12-01T23:00:00+07:00',
   kind: 'new',
   title: 'Video theo kịch bản làm được video liền mạch trong một lần tạo',
   details: [
@@ -10,6 +10,6 @@ export default {
     'Cách làm cũ, mỗi cảnh một clip rồi ghép lại, vẫn giữ nguyên.',
   ],
   href: '/apps/storyboard-video',
-  prs: [],
+  prs: [789],
   audience: 'all',
 } satisfies ChangeEntry;
