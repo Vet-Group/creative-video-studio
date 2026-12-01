@@ -110,9 +110,23 @@ interface BoardItem {
 
 const RUNNING: JobStatus[] = ['queued', 'submitting', 'running'];
 const failed = (j: SceneJob | null) => !!j && (['failed', 'failed_unknown', 'timed_out'].includes(j.status) || j.gone);
-/** Polling: every 4 s while the AI writes or a still is being made or sent (at most 45 reads), every 10 s while the clips are made or joined (30 minutes), else none. */
+/** Polling: every 4 s while the AI writes or a still is being made, sent or product-checked (at most 45 reads), every 10 s while the clips are made or joined (30 minutes), else none. */
 export const pollPlan = (b: Board | null): { ms: number; tries: number } | null =>
-  !b ? null : b.status === 'writing' || (b.status === 'draft' && b.scenes.some((x) => x.submitting || (x.imageJob && RUNNING.includes(x.imageJob.status)))) ? { ms: 4000, tries: 45 } : b.status === 'rendering' || b.status === 'joining' ? { ms: 10_000, tries: 180 } : null;
+  !b ? null
+  : b.status === 'writing' || (b.status === 'draft' && b.scenes.some((x) => x.submitting || (x.imageJob && (RUNNING.includes(x.imageJob.status) || x.imageJob.qc?.status === 'pending')))) ? { ms: 4000, tries: 45 }
+  : b.status === 'rendering' || b.status === 'joining' ? { ms: 10_000, tries: 180 }
+  : null;
+
+/** Asks before the make-video button sends: once, naming the flagged stills with the price when the product check flagged any (never blocking, owner decision), else the usual price confirm. */
+export function confirmVideo(b: Board): Promise<boolean> {
+  const flagged = b.scenes.filter((x) => x.imageJob?.qc?.status === 'flagged').length;
+  if (flagged === 0) return confirmRun(b.totalUsd, `Làm video ${b.scenes.length} cảnh với giá ${usd(b.totalUsd ?? 0)}?`);
+  return confirmDialog({
+    title: `${flagged} cảnh có thể đã bị đổi sản phẩm. Vẫn làm video?`,
+    body: `Bạn có thể bấm Tạo lại ảnh ở cảnh đó để sửa trước. Video ${b.scenes.length} cảnh có giá ${usd(b.totalUsd ?? 0)}.`,
+    confirmLabel: 'Vẫn làm video',
+  });
+}
 
 /**
  * When the page asks for the waiting scenes' first stills: a draft whose scene 1 still succeeded, with a waiting scene that has no still yet. The answer is the board
@@ -330,7 +344,7 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
   }
 
   async function makeVideo(b: Board) {
-    if (!(await confirmRun(b.totalUsd, `Làm video ${b.scenes.length} cảnh với giá ${usd(b.totalUsd ?? 0)}?`))) return;
+    if (!(await confirmVideo(b))) return;
     await act('/render', { maxUsd: Number(b.totalUsd) });
   }
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { ENHANCE_URL } from './enhance';
-import { createFalChecker, PaidQcError, parseQc, qcPrompt, type QcInput, VISIBLE_SIDES } from './qc';
+import { ENHANCE_MODEL, ENHANCE_URL } from './enhance';
+import { createFalChecker, PaidQcError, parseQc, QC_MODEL, qcPrompt, type QcInput, VISIBLE_SIDES } from './qc';
 
 const listing: QcInput = { feature: 'listing_set', params: {} };
 const json = (verdict: string, ...types: string[]) => JSON.stringify({ verdict, issues: types.map((type) => ({ type, note: `${type} differs` })) });
@@ -87,6 +87,21 @@ test('the listing set, the generic image and multi-angle judge only the sides th
   }
 });
 
+test('a storyboard still allows a worn, angled, cropped or covered product, catches a print added to a plain one, and does not judge a second copy', () => {
+  const sb: QcInput = { feature: 'storyboard', params: {} };
+  const p = qcPrompt(sb);
+  expect(p).toContain('The first image is the product.');
+  expect(p).toContain('partly out of frame, folded, or partly covered by a hand, an arm');
+  expect(p).toContain('Judge only the parts of the product visible in the result.');
+  expect(p).toContain('a print, text, logo or graphic that was added where the product is plain');
+  expect(p).toContain('the product not in the scene at all');
+  // The generic rule would pass a print invented on a plain product (no graphic in both images), the failure seen on prod.
+  expect(p).not.toContain(VISIBLE_SIDES.trim());
+  expect(parseQc(json('changed', 'print'), sb)).toMatchObject({ status: 'flagged', reasons: ['print_changed'] });
+  expect(parseQc(json('changed', 'missing', 'color', 'shape'), sb)).toMatchObject({ status: 'flagged', reasons: ['deformed', 'off_colour'] });
+  expect(parseQc(json('changed', 'duplicated'), sb).status).toBe('ok');
+});
+
 test('the fal checker posts the product(s) then the result to the vision endpoint at temperature 0, with the call cost', async () => {
   const calls: { url: string; body: Record<string, unknown> }[] = [];
   const check = createFalChecker({
@@ -94,10 +109,12 @@ test('the fal checker posts the product(s) then the result to the vision endpoin
     fetch: async (url, init) => (calls.push({ url: String(url), body: JSON.parse(String(init!.body)) }), new Response(JSON.stringify({ output: json('changed', 'print'), usage: { cost: 0.0021 } }))),
   });
   const verdict = await check(listing, ['data:image/jpeg;base64,AAA', 'data:image/jpeg;base64,BBB'], 'data:image/jpeg;base64,OUT', []);
-  expect(verdict).toMatchObject({ status: 'flagged', reasons: ['print_changed'], costUsd: 0.0021, provider: 'fal' });
+  expect(verdict).toMatchObject({ status: 'flagged', reasons: ['print_changed'], costUsd: 0.0021, provider: 'fal', model: QC_MODEL });
   expect(calls).toHaveLength(1);
   expect(calls[0]!.url).toBe(`${ENHANCE_URL}/vision`);
-  expect(calls[0]!.body).toMatchObject({ temperature: 0, max_tokens: 300, image_urls: ['data:image/jpeg;base64,AAA', 'data:image/jpeg;base64,BBB', 'data:image/jpeg;base64,OUT'] });
+  // gemini-2.5-flash (ENHANCE_MODEL) is no longer served on fal's OpenRouter, so the check must not default to it
+  expect(QC_MODEL).not.toBe(ENHANCE_MODEL);
+  expect(calls[0]!.body).toMatchObject({ model: QC_MODEL, temperature: 0, max_tokens: 300, image_urls: ['data:image/jpeg;base64,AAA', 'data:image/jpeg;base64,BBB', 'data:image/jpeg;base64,OUT'] });
 });
 
 test('an unreadable answer is a PaidQcError carrying the cost; a fal error is a plain error', async () => {

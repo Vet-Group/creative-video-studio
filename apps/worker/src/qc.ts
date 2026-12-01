@@ -19,7 +19,8 @@ const MAX_GARMENTS = 3;
 
 /**
  * What a job's check compares: its product photo(s) by feature (the listing set's, recolor's, multi-angle's and Background Changer's first input, never the
- * reference scene; the mockup pack's design and its blank if given; Try On's garments; the generic image's first input that is a shelf photo of its workspace).
+ * reference scene; the mockup pack's design and its blank if given; Try On's garments; the generic image's first input that is a shelf photo of its workspace; a
+ * storyboard still's product photo, never scene 1's still sent after it).
  * Null when the job is not checked: a feature not listed, a workspace other than the company's (launch scope), a mock job unless the checker is the e2e
  * stand-in (`mock`), or no product photo.
  */
@@ -29,13 +30,17 @@ export async function qcTarget(pool: WorkerDeps['pool'], jobId: string, o: { fea
     await pool.query(
       `select j.feature, j.params, j.input_asset_ids, j.is_mock, j.workspace_id,
               case when j.feature = 'image' then (select u.a from unnest(j.input_asset_ids) with ordinality u(a, n)
-                where exists (select 1 from products p where p.workspace_id = j.workspace_id and u.a = any(p.asset_ids)) order by u.n limit 1) end as shelf
+                where exists (select 1 from products p where p.workspace_id = j.workspace_id and u.a = any(p.asset_ids)) order by u.n limit 1) end as shelf,
+              j.feature = 'image' and exists (select 1 from storyboards s where s.image_batch = j.params->>'batch' and s.workspace_id = j.workspace_id
+                and s.product_asset_id = j.input_asset_ids[1]) as storyboard
          from jobs j where j.id = $1`,
       [jobId],
     )
   ).rows[0];
-  if (!j || j.workspace_id !== COMPANY_WORKSPACE_ID || !o.features.includes(j.feature) || (j.is_mock && !o.mock)) return null;
-  const feature = j.feature as QcFeature;
+  if (!j) return null;
+  // A storyboard still (an image job of a board's image batch whose first input is the board's product photo) is checked as `storyboard`, never as `image`.
+  const feature = (j.storyboard ? 'storyboard' : j.feature) as QcFeature;
+  if (j.workspace_id !== COMPANY_WORKSPACE_ID || !o.features.includes(feature) || (j.is_mock && !o.mock)) return null;
   const inputs = j.input_asset_ids as string[];
   const garments = Number(j.params.garments);
   const products =

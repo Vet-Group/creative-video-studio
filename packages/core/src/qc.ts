@@ -1,11 +1,11 @@
 // The product check of an image result: one vision LLM call compares the member's product photo(s) with the result and says whether the product
 // itself changed. Best effort and conservative: an unsure answer passes, and only the issue types a feature is judged on can flag it.
-import { ENHANCE_MODEL, ENHANCE_URL } from './enhance';
+import { ENHANCE_URL } from './enhance';
 import { PRODUCT_VIEWS } from './models';
 import { sendJson, timeout, type Fetch } from './providers/http';
 
-/** The image features the check knows how to judge; CVS_QC_FEATURES picks which of them are checked. */
-export const QC_FEATURES = ['listing_set', 'mockup_pack', 'product_recolor', 'background_changer', 'multi_angle', 'image', 'try_on'] as const;
+/** The image features the check knows how to judge; CVS_QC_FEATURES picks which of them are checked. `storyboard` is the storyboard app's scene stills (image jobs of a board's image batch), checked apart from `image`. */
+export const QC_FEATURES = ['listing_set', 'mockup_pack', 'product_recolor', 'background_changer', 'multi_angle', 'image', 'try_on', 'storyboard'] as const;
 export type QcFeature = (typeof QC_FEATURES)[number];
 
 export const QC_ISSUES = ['color', 'print', 'shape', 'missing', 'duplicated'] as const;
@@ -48,6 +48,8 @@ export const QC_SYSTEM =
 function ignored(i: QcInput): QcIssue[] {
   if (i.feature === 'multi_angle' && !PRINT_VIEWS.includes(i.params.view ?? '')) return ['print'];
   if (i.feature === 'mockup_pack' && !i.blank) return ['color'];
+  // A scene may show the product twice (worn and on a rail); only a changed or missing product is a fault there.
+  if (i.feature === 'storyboard') return ['duplicated'];
   return [];
 }
 
@@ -84,6 +86,14 @@ export function qcPrompt(i: QcInput): string {
         'A garment photo may show several items: judge only the items that appear in the result and never report an item left out. ' +
         'Hats, caps, glasses, jewellery and other accessories not in the garment photos come from the model photo and are not issues. ' +
         `Each worn garment must keep its colour, print or pattern, and type. The person, pose, background and drape are not judged.${VISIBLE_SIDES}`
+      );
+    case 'storyboard':
+      return (
+        `The first image is the product. ${result} It is a scene of a video ad that must show that product, often worn or held by a person. ` +
+        'The product may be at an angle, partly out of frame, folded, or partly covered by a hand, an arm, hair, a bag or another garment: none of that is an issue. ' +
+        'Judge only the parts of the product visible in the result. Report only: a clearly different colour; a print, text, logo or graphic that was added where the product is plain, ' +
+        'or that is removed or changed; a different garment type or shape (for example a hoodie for a sweatshirt, or short sleeves for long ones); or the product not in the scene at all. ' +
+        'A print on a side the product photo does not show is not judged. The person, pose, setting, light, other clothes and accessories are not judged.'
       );
   }
 }
@@ -155,7 +165,10 @@ export type QcChecker = (input: QcInput, products: string[], output: string, nam
 export const QC_TIMEOUT_MS = 45_000;
 
 /** The check on fal's OpenRouter vision endpoint, the one Marketing Studio's stills go to (createFalSuggester); the product(s) first, then the result. */
-export function createFalChecker({ apiKey, fetch: f = fetch, model = ENHANCE_MODEL }: { apiKey: string; fetch?: Fetch; model?: string }): QcChecker {
+/** The check's vision model on fal's OpenRouter. ENHANCE_MODEL (gemini-2.5-flash) is no longer served there, and gemini-3.5-flash refuses calls without reasoning (both checked 2026-12-01). */
+export const QC_MODEL = 'google/gemini-3-flash-preview';
+
+export function createFalChecker({ apiKey, fetch: f = fetch, model = QC_MODEL }: { apiKey: string; fetch?: Fetch; model?: string }): QcChecker {
   return async (input, products, output) => {
     const out = (await sendJson(f, 'fal qc', `${ENHANCE_URL}/vision`, {
       method: 'POST',
