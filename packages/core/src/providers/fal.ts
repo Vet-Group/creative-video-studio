@@ -551,10 +551,11 @@ export function createFalImageProvider(opts: { apiKey: string; fetch?: Fetch; re
       if (!endpoint) throw new ImageReadError(`fal image: ${req.model.endpoint} needs an input image`);
       // Built before any network call, so a request the model cannot take submits nothing.
       // The app names its images [Image1].. (see imageTokens); no image schema reads that, so they get the plain words "image 1"..
-      // GenFill's mask must be the photo's size, and the reader may shrink the photo to inline it, so the mask is read to follow the photo as it is sent.
+      // GenFill's mask must be the photo's size, and the reader may shrink the photo to inline it, so the mask is read to follow the photo as it is sent. The member painted on the photo
+      // as the browser shows it, turned upright by its rotation tag, so the photo is sent upright too.
       const inputs =
         req.model.endpoint === GENFILL && req.imageUrls.length === 2
-          ? [...(await resolveImages(req.imageUrls.slice(0, 1), opts.readImage)), ...(await resolveImages(req.imageUrls.slice(1), opts.readImage, { like: req.imageUrls[0] }))]
+          ? [...(await resolveImages(req.imageUrls.slice(0, 1), opts.readImage, { upright: true })), ...(await resolveImages(req.imageUrls.slice(1), opts.readImage, { like: req.imageUrls[0] }))]
           : req.imageUrls.length > MAX_INLINE_INPUTS
             ? await uploadInputs(f, opts.apiKey, req.imageUrls, opts.readImage)
             : await resolveImages(req.imageUrls, opts.readImage);

@@ -83,9 +83,11 @@ export const assetReader = (pool: WorkerDeps['pool'], read: (key: string) => Pro
     // A mask is sent at the size its photo is sent at (the paint-to-fix app): fitForInline may have shrunk the photo, and the model refuses a mask of another size. Nearest-neighbour and a
     // threshold keep it two-tone, and it stays an opaque PNG however large, as fitForInline would turn it into a JPEG.
     if (opts?.like) {
-      const { width, height } = await sharp((await reader(opts.like)).bytes).metadata();
+      const { width, height } = await sharp((await reader(opts.like, { upright: true })).bytes).metadata();
       return { bytes: new Uint8Array(await sharp(bytes).flatten({ background: '#000000' }).resize(width, height, { fit: 'fill', kernel: 'nearest' }).greyscale().threshold(128).png().toBuffer()), contentType: 'image/png' };
     }
+    // The photo the member painted on (the paint-to-fix app) is the one the browser shows, turned upright by its rotation tag; fitForInline only does that when it re-encodes, so a small one is turned here.
+    if (opts?.upright && ((await sharp(bytes).metadata()).orientation ?? 1) > 1) return fitForInline(new Uint8Array(await sharp(bytes).rotate().toBuffer()), rows[0].mime);
     // A cutout's transparent backdrop is put on white, as padToRatio does for the end frame; the providers' handling of alpha is untested.
     if (!opts?.ratio && opts?.flatten && (await sharp(bytes).metadata()).hasAlpha) {
       return fitForInline(new Uint8Array(await sharp(bytes).rotate().flatten({ background: '#ffffff' }).jpeg({ quality: 92, mozjpeg: true }).toBuffer()), 'image/jpeg');

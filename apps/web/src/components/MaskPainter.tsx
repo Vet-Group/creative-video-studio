@@ -40,8 +40,14 @@ function paint(ctx: CanvasRenderingContext2D, strokes: Stroke[], scale: number, 
   ctx.restore();
 }
 
-/** The photo under a canvas the member paints on with the mouse, a finger or a pen, a size and the buttons to undo; "Xong" hands the finished mask to `onDone`. */
-function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img) => void }) {
+/** Whether the slot's mask no longer fits its photo: the photo changed and the mask did not, so it was painted on the old one. A refill that brings a new photo and a new mask together keeps its mask. */
+export const maskIsStale = (was: { photo?: string; mask?: string }, now: { photo?: string; mask?: string }): boolean => now.mask !== undefined && now.photo !== was.photo && now.mask === was.mask;
+
+/** Whether a finished upload may still become the slot's mask: the dialog it was painted in is still open, on the photo it was painted on (the member may have closed it, or changed the photo, while it was sent). */
+export const maskLands = (open: boolean, paintedOn: string, photoNow: string | undefined): boolean => open && paintedOn === photoNow;
+
+/** The photo under a canvas the member paints on with the mouse, a finger or a pen, a size and the buttons to undo; "Xong" hands the finished mask, with the photo it was painted on, to `onDone`. */
+function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn: string) => void }) {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [failed, setFailed] = useState(false);
   const [brush, setBrush] = useState(1);
@@ -51,6 +57,11 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img) => void })
   const strokes = useRef<Stroke[]>([]);
   const drawing = useRef<Stroke | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const live = useRef(true); // false once the dialog is closed or the photo changed (the painter is then unmounted)
+  useEffect(() => {
+    live.current = true;
+    return () => void (live.current = false);
+  }, []);
   const headId = useId();
   const helpId = useId();
   const sizeName = useId();
@@ -109,7 +120,7 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img) => void })
       const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/png'));
       if (!blob) return setError('Không tạo được vùng tô từ ảnh này. Hãy thử ảnh nhỏ hơn.');
       const [mask] = await uploadImages([new File([blob], 'vung-can-sua.png', { type: 'image/png' })]);
-      onDone(mask!);
+      if (live.current) onDone(mask!, photo.id); // not once the dialog is closed
     } catch (e) {
       setError(uploadError(e));
     } finally {
@@ -178,11 +189,14 @@ export function MaskSlot({ label, empty, photo, mask, busy, onMask }: { label: s
   const hydrated = useHydrated();
   const [open, setOpen] = useState(false);
   const labelId = useId();
-  const was = useRef(photo?.id);
+  const was = useRef({ photo: photo?.id, mask: mask?.id });
   useEffect(() => {
-    if (was.current !== photo?.id && was.current && mask) onMask(null);
-    was.current = photo?.id;
-  }, [photo?.id]);
+    if (maskIsStale(was.current, { photo: photo?.id, mask: mask?.id })) onMask(null);
+    was.current = { photo: photo?.id, mask: mask?.id };
+  }, [photo?.id, mask?.id]);
+  // What a finished upload is checked against: the dialog it was painted in must still be open, on the photo it was painted on.
+  const now = useRef({ open, photo: photo?.id });
+  now.current = { open, photo: photo?.id };
   const ready = hydrated && !!photo && !busy;
   return (
     <div className="field">
@@ -219,8 +233,10 @@ export function MaskSlot({ label, empty, photo, mask, busy, onMask }: { label: s
       {photo && (
         <Modal open={open} onClose={() => setOpen(false)} label="Tô vùng cần sửa">
           <Painter
+            key={photo.id}
             photo={photo}
-            onDone={(img) => {
+            onDone={(img, paintedOn) => {
+              if (!maskLands(now.current.open, paintedOn, now.current.photo)) return;
               onMask(img);
               setOpen(false);
             }}
