@@ -10,6 +10,14 @@ const toast = (page: Page, text: string) => page.getByRole('region', { name: 'Th
 const cards = (page: Page) => page.getByRole('list', { name: 'Danh sách ứng dụng' }).getByRole('link');
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 const runButton = (page: Page) => page.getByRole('button', { name: /^Chạy/ });
+const picker = (page: Page) => page.getByRole('dialog', { name: 'Chọn ứng dụng' });
+/** The serious axe findings once the colours a theme switch fades, the dialog's fade-in and the tab panel's fade-in have settled. */
+const blocking = async (page: Page) => {
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition || (a instanceof CSSAnimation && a.animationName === 'panel-in')).map((a) => a.finished.catch(() => {}))));
+  return (await new AxeBuilder({ page }).exclude('nextjs-portal').analyze()).violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`);
+};
 
 /** The Run button's reason, shown under the form. */
 const reasonOf = (page: Page) => page.locator('.form-message').getByRole('status');
@@ -569,28 +577,82 @@ test("an app's card art tops its About and fills its empty History; an app witho
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
-test('the change-app menu returns focus to its button on Escape, closes when focus leaves it, and shows a focus ring', async ({ page }) => {
+test('the change-app picker: app cards by category in a dialog over the header loop, a search box, Escape back to the button, and no serious axe finding', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, 'appsc');
-  await openApp(page, 'Đổi khuôn mặt', 'face-swap');
+  // A header loop makes the banner a stacking context of its own, and the old drop-down list drew under the form below it (Video Edit, 2026-12-01).
+  const loop = 'app-video-edit.mp4';
+  await page.route('**/api/samples', async (r) => r.fulfill({ json: { samples: [...((await (await r.fetch()).json()) as { samples: { name: string }[] }).samples, { name: loop, bytes: 1 }] } }));
+  await page.route(`**/api/samples/${loop}`, (r) => r.fulfill({ body: readFileSync(fileURLToPath(new URL('../public/fixtures/examples/example-1.mp4', import.meta.url))), contentType: 'video/mp4' }));
+  await page.goto('/apps/video-edit');
+  await expect(page.locator('.app-head .head-loop video')).toBeAttached();
   const change = page.getByRole('button', { name: 'Đổi ứng dụng' });
-  const list = page.getByRole('list', { name: 'Ứng dụng' });
+  const dialog = picker(page);
   await expect(async () => {
     await change.focus();
     await page.keyboard.press('Enter');
-    await expect(change).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 });
+    await expect(dialog).toBeVisible({ timeout: 1_000 });
   }).toPass();
-  await page.keyboard.press('Tab');
-  await expect(list.getByRole('link').first()).toBeFocused();
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Thời trang', 'Chỉnh ảnh', 'Video', 'Tiện ích']);
+  await expect(dialog.getByRole('link')).toHaveCount(25);
+  const current = dialog.getByRole('link', { name: /^Sửa video/ });
+  await expect(current).toHaveAttribute('aria-current', 'page');
+  await expect(current).toContainText('Đang dùng');
+  await expect(dialog.locator('video')).toHaveCount(0); // stills only in the picker
+  // Each card shown whole in the scroll area is the topmost element at its centre: nothing of the form draws over the picker.
+  const covered = () =>
+    dialog.getByRole('link').evaluateAll((els) =>
+      els
+        .filter((e) => {
+          const r = e.getBoundingClientRect(), box = e.closest('.app-picker-groups')!.getBoundingClientRect();
+          return r.top >= box.top && r.bottom <= box.bottom && !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        })
+        .map((e) => e.textContent),
+    );
+  expect(await covered()).toEqual([]);
+  expect(await dialog.getByRole('link').evaluateAll((els) => els.filter((e) => { const r = e.getBoundingClientRect(), box = e.closest('.app-picker-groups')!.getBoundingClientRect(); return r.top >= box.top && r.bottom <= box.bottom; }).length)).toBeGreaterThan(3);
+
+  // The browser keeps the focus inside the open dialog.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab');
+  expect(await dialog.evaluate((d) => d.contains(document.activeElement))).toBe(true);
+
+  const search = dialog.getByRole('searchbox', { name: 'Tìm ứng dụng' });
+  await search.fill('xoa nen'); // no diacritics, as on the Apps index
+  await expect(dialog.getByRole('link')).toHaveCount(1);
+  await expect(dialog.getByRole('link', { name: /^Xoá nền/ })).toBeVisible();
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Chỉnh ảnh']);
+  await search.fill('không có gì cả');
+  await expect(dialog.getByRole('status')).toHaveText('Không có ứng dụng nào khớp.');
+  await search.fill('');
+
   await page.keyboard.press('Escape');
-  await expect(list).toBeHidden();
+  await expect(dialog).toBeHidden();
   await expect(change).toBeFocused();
   expect(await change.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid'); // the ring is drawn on the dark card
   expect(await change.evaluate((el) => getComputedStyle(el).outlineColor)).toBe('rgb(255, 255, 255)');
 
-  await page.keyboard.press('Enter');
-  await expect(list).toBeVisible();
-  await page.getByRole('button', { name: 'Tải lên Khuôn mặt nguồn' }).focus(); // focus moves outside the menu
-  await expect(list).toBeHidden();
+  for (const [width, height, columns] of [[390, 844, 2], [820, 1180, 3], [1280, 900, 4]] as const) {
+    await page.setViewportSize({ width, height });
+    await change.click();
+    await expect(dialog).toBeVisible();
+    const box = (await dialog.boundingBox())!;
+    if (width === 390) expect(box, 'a full-screen sheet on a phone').toEqual({ x: 0, y: 0, width, height });
+    else expect(box.width).toBeLessThanOrEqual(960);
+    const lefts = await dialog.getByRole('list').first().getByRole('link').evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().left))).size);
+    expect(lefts, `columns at ${width}`).toBe(columns);
+    expect(await dialog.evaluate((d) => d.querySelector('.app-picker-groups')!.scrollWidth <= d.clientWidth), `no sideways scroll at ${width}`).toBe(true);
+    if (width === 390)
+      expect(await dialog.locator(':is(a, button, input)').evaluateAll((els) => els.filter((e) => Math.max(e.getBoundingClientRect().height, parseFloat(getComputedStyle(e, '::after').height) || 0) < 44).map((e) => e.outerHTML.slice(0, 60))), 'taps at 390').toEqual([]);
+    if (width !== 820)
+      for (const scheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        expect.soft(await blocking(page), `picker ${width} ${scheme}`).toEqual([]);
+      }
+    await dialog.getByRole('button', { name: 'Đóng' }).click();
+    await expect(dialog).toBeHidden();
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('each upload button names its slot, and the tray stays off the image-only optimizer', async ({ page }) => {
@@ -707,18 +769,19 @@ test('Run is disabled with a reason when the app has no enabled model, and "Đ�
   await expect(runButton(page)).toBeDisabled();
 
   const change = page.getByRole('button', { name: 'Đổi ứng dụng' });
+  const dialog = picker(page);
   await expect(async () => {
     await change.click();
-    await expect(change).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 });
+    await expect(dialog).toBeVisible({ timeout: 1_000 });
   }).toPass();
-  const list = page.getByRole('list', { name: 'Ứng dụng' });
-  await expect(list.getByRole('link')).toHaveCount(25);
-  await expect(list.getByRole('link', { name: 'Đổi người mẫu' })).toHaveAttribute('aria-current', 'page');
+  await expect(dialog.getByRole('link')).toHaveCount(25);
+  await expect(dialog.getByRole('link', { name: /^Đổi người mẫu/ })).toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('Escape');
-  await expect(list).toBeHidden();
+  await expect(dialog).toBeHidden();
   await change.click();
-  await list.getByRole('link', { name: 'Đổi nhân vật' }).click();
+  await dialog.getByRole('link', { name: /^Đổi nhân vật/ }).click();
   await expect(page).toHaveURL(/\/apps\/character-swap$/);
+  await expect(dialog).toBeHidden();
   await expect(page.getByRole('img', { name: 'a.png' })).toHaveCount(0); // a new app starts with empty slots
   await expect(reasonOf(page)).toHaveText('Tải lên ảnh: Nhân vật mới.');
 });

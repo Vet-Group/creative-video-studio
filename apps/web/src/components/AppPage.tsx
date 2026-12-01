@@ -3,9 +3,9 @@
 // (laid out like Try On). An app that is not built yet shows why instead of the form.
 import { FEATURE_PROMPTS, PRODUCT_VIEWS } from '@cvs/core/models';
 import Link from 'next/link';
-import { type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { createContext, type CSSProperties, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import { api, errorText, sendJson } from '@/lib/api';
-import { type AppConfig, appInputs, appMedia, appReason, jobImages, type AppCategory, BATCH_FEATURES, type BatchItem, cleanName, colorLabel, DEFAULT_VIEWS, DOG_BREEDS, itemLabel, itemPrompt, LISTING_SHOTS, MAX_BATCH, MAX_NAME, MAX_PICTURES, MAX_POSE_TEXT, MAX_POSES, MOCKUP_PRODUCTS, motionReason, OWN_POSE, parseHexColor, parseNames, PET_STYLES, POSE_BACKGROUNDS, POSE_PHOTOS, RECOLOR_COLORS, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, VIEW_LABELS, visibleApps } from '@/lib/apps';
+import { type AppConfig, appInputs, appMedia, appReason, jobImages, type AppCategory, BATCH_FEATURES, type BatchItem, CATEGORIES, cleanName, colorLabel, DEFAULT_VIEWS, DOG_BREEDS, filterApps, itemLabel, itemPrompt, LISTING_SHOTS, MAX_BATCH, MAX_NAME, MAX_PICTURES, MAX_POSE_TEXT, MAX_POSES, MOCKUP_PRODUCTS, motionReason, OWN_POSE, parseHexColor, parseNames, PET_STYLES, POSE_BACKGROUNDS, POSE_PHOTOS, RECOLOR_COLORS, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, VIEW_LABELS } from '@/lib/apps';
 import type { CustomAppConfig } from '@/lib/custom-apps';
 import { waitLabel } from '@/lib/explore';
 import { parseFashionTraits } from '@/lib/fashion-model';
@@ -31,6 +31,7 @@ import { CsvNames } from './CsvNames';
 import { Icon, type IconName } from './Icon';
 import { copyError, copySamples, fashionTiles, FormNotice, Gallery, type Img, PhotoDialog, photoImg, RATIO_LABEL, Slot, uploadError, uploadImages, UPLOAD_ERROR, type UploadKind, useImageChoice, useImageModels, useReuse, WorkTabs } from './image-tools';
 import { FormContext, type Photo, useApplier, useJobs } from './jobs';
+import { Modal } from './Modal';
 import { type ModelOption, ModelPicker } from './ModelPicker';
 import { PackChips } from './PackChips';
 import { PromptComposer } from './PromptComposer';
@@ -84,9 +85,13 @@ export function ItemChecks({ label, items, picked, onChange, single, fold, child
   );
 }
 
-/** The picture of an app on a card and in the page header: its sample loop or still, else a tinted tile with the icon of its category. The loop rests on its poster under reduced motion or when previews are paused (lib/preview-pause.ts). */
-export function AppArt({ app, page, lazy }: { app: AppConfig; page?: boolean; lazy?: boolean }) {
-  const media = appMedia(app, useSamples());
+/** The picture of an app on a card and in the page header: its sample loop or still, else a tinted tile with the icon of its category. The loop rests on its poster under reduced motion or when previews are paused (lib/preview-pause.ts).
+ * `still` (the change-app picker): the still's small thumbnail only, never the loop. */
+export function AppArt({ app, page, lazy, still }: { app: AppConfig; page?: boolean; lazy?: boolean; still?: boolean }) {
+  const have = useSamples();
+  const full = appMedia(app, have);
+  const jpg = `app-${app.slug}.jpg`;
+  const media = still ? { video: null, poster: have.has(jpg) ? sampleThumb(jpg) : full.poster } : full;
   const has = Boolean(media.video || media.poster);
   // On its own page an app with no art shows nothing rather than a bare tile; while the sample list loads, the empty box keeps the art's place, so the About text below does not jump down when the art arrives.
   if (page && !has && !samplesPending()) return null;
@@ -103,43 +108,76 @@ export function AppHistoryArt({ app, children }: { app: AppConfig; children: Rea
   return <HistoryArtContext.Provider value={media.video || media.poster ? <AppArt app={app} page /> : null}>{children}</HistoryArtContext.Provider>;
 }
 
-/** The change-app button of the header card and the list of apps it opens. */
+/** The workspace's published custom apps, which the Apps index lists after the built-in ones (read on the server in app/(app)/apps/[slug]/layout.tsx). */
+const CustomApps = createContext<AppConfig[]>([]);
+export function CustomAppsProvider({ apps, children }: { apps: AppConfig[]; children: ReactNode }) {
+  return <CustomApps.Provider value={apps}>{children}</CustomApps.Provider>;
+}
+
+/** The change-app picker's cards: the apps matching `search`, one section per category in the Apps index's order, the current app marked. */
+export function AppChoices({ current, search, onPick }: { current: string; search: string; onPick?: () => void }) {
+  const id = useId();
+  const smartRemake = useSmartRemakeEnabled();
+  const extra = useContext(CustomApps);
+  const groups = CATEGORIES.filter((c) => c.id !== 'all')
+    .map((c) => ({ ...c, apps: filterApps(c.id, search, smartRemake, extra) }))
+    .filter((g) => g.apps.length > 0);
+  if (groups.length === 0)
+    return (
+      <p className="muted" role="status">
+        Không có ứng dụng nào khớp.
+      </p>
+    );
+  return (
+    <div className="app-picker-groups">
+      {groups.map((g) => (
+        <section key={g.id} aria-labelledby={`${id}-${g.id}`}>
+          <h3 id={`${id}-${g.id}`}>{g.label}</h3>
+          <ul className="apps-grid">
+            {g.apps.map((a) => (
+              <li key={a.slug}>
+                <Link href={`/apps/${a.slug}`} className="app-card" aria-current={a.slug === current ? 'page' : undefined} onClick={onPick}>
+                  <AppArt app={a} still />
+                  <span className="app-card-head">
+                    <strong>{a.name}</strong>
+                    {a.slug === current ? <span className="badge-soon badge-current">Đang dùng</span> : a.soon && <span className="badge-soon">Sắp có</span>}
+                  </span>
+                  <span className="muted">{a.description}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** The change-app button of the header card and the picker it opens: a modal dialog, in the top layer, so the header's stacking context
+ * (`isolation` under its sample loop) and the form's scroll can neither cover nor clip it as they did the old drop-down list. */
 function ChangeMenu({ current }: { current: string }) {
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const listId = useId();
-  const smartRemake = useSmartRemakeEnabled();
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [open]);
+  const [search, setSearch] = useState('');
+  const searchId = useId();
   return (
-    <div
-      className="app-change"
-      ref={root}
-      onKeyDown={(e) => e.key === 'Escape' && open && (e.stopPropagation(), setOpen(false), trigger.current?.focus())}
-      onBlur={(e) => open && e.relatedTarget instanceof Node && !root.current?.contains(e.relatedTarget) && setOpen(false)} // a click elsewhere is handled below; this is the Tab key
-    >
+    <div className="app-change">
       {/* Short like the live "Change" chip and Create's banner chip; the name says what it changes. */}
-      <button ref={trigger} type="button" aria-label="Đổi ứng dụng" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setOpen(!open)}>
+      <button type="button" aria-label="Đổi ứng dụng" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         <Icon name="edit" size={12} />
         Đổi
       </button>
-      {open && (
-        <ul id={listId} className="app-change-list" aria-label="Ứng dụng">
-          {visibleApps(smartRemake).map((a) => (
-            <li key={a.slug}>
-              <Link href={`/apps/${a.slug}`} aria-current={a.slug === current ? 'page' : undefined} onClick={() => setOpen(false)}>
-                {a.name}
-                {a.soon && <span className="badge-soon">Sắp có</span>}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+      <Modal open={open} onClose={() => setOpen(false)} label="Chọn ứng dụng" className="app-picker">
+        <h2>Chọn ứng dụng</h2>
+        <p className="modal-sub">Công cụ AI một chạm cho ảnh và video của công ty.</p>
+        <div className="apps-search">
+          <label htmlFor={searchId} className="sr-only">
+            Tìm ứng dụng
+          </label>
+          <Icon name="search" size={16} />
+          <input id={searchId} type="search" value={search} placeholder="Tìm ứng dụng..." onChange={(e) => setSearch(e.target.value)} />
+        </div>
+        <AppChoices current={current} search={search} onPick={() => setOpen(false)} />
+      </Modal>
     </div>
   );
 }
