@@ -1,6 +1,7 @@
 /**
- * Calls `step` every `ms` while the tab is visible; `step` (which must not reject) resolves true to be called again, false to stop for good. A hidden tab
- * makes no call and, when it comes back, `step` runs once right away and the interval resumes. `immediate` makes the first call now instead of after `ms`.
+ * Calls `step` every `ms` while the tab is visible; `step` (which must not reject) resolves true to be called again, false to stop the interval. A hidden tab
+ * makes no call and, whenever it comes back, `step` runs once right away (even after a false, so a late video or a run started elsewhere is still seen)
+ * and the interval resumes if it answers true. `immediate` makes the first call now instead of after `ms`.
  * Returns the stop function for an effect's cleanup; a step that sets state must check its own `live` flag after awaiting.
  */
 export function pollVisible(step: () => Promise<boolean>, ms: number, immediate = false): () => void {
