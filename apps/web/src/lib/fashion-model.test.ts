@@ -41,7 +41,7 @@ describe('defaults and niches', () => {
   });
 
   it('pre-selects the traits a niche names and leaves the rest', () => {
-    expect(withNiche(DEFAULT_FASHION_TRAITS, 'melanin')).toMatchObject({ niche: 'melanin', ethnicity: 'black', skinTone: 'deep', age: 'adult' });
+    expect(withNiche(DEFAULT_FASHION_TRAITS, 'melanin')).toMatchObject({ niche: 'melanin', ethnicity: 'black', skinTone: 'monk9', age: 'adult' });
     expect(withNiche(DEFAULT_FASHION_TRAITS, 'heritage')).toMatchObject({ ethnicity: 'black', age: 'mature' });
     expect(withNiche({ ...DEFAULT_FASHION_TRAITS, ethnicity: 'white' }, 'faith')).toMatchObject({ niche: 'faith', ethnicity: VARIED_ETHNICITY, gender: 'female' });
   });
@@ -55,8 +55,8 @@ describe('defaults and niches', () => {
   it('names what a niche set, and drops a trait the member changed since', () => {
     expect(nicheSetBy(DEFAULT_FASHION_TRAITS)).toEqual([]);
     const melanin = withNiche(DEFAULT_FASHION_TRAITS, 'melanin');
-    expect(nicheSetBy(melanin)).toEqual([{ key: 'ethnicity', label: 'Da đen / gốc Phi' }, { key: 'skinTone', label: 'Sâu' }]);
-    expect(nicheSetBy({ ...melanin, ethnicity: 'white' })).toEqual([{ key: 'skinTone', label: 'Sâu' }]);
+    expect(nicheSetBy(melanin)).toEqual([{ key: 'ethnicity', label: 'Da đen / gốc Phi' }, { key: 'skinTone', label: 'Tông 9 · Nâu sẫm' }]);
+    expect(nicheSetBy({ ...melanin, ethnicity: 'white' })).toEqual([{ key: 'skinTone', label: 'Tông 9 · Nâu sẫm' }]);
     expect(nicheSetBy(withNiche(DEFAULT_FASHION_TRAITS, 'faith'))).toEqual([{ key: 'ethnicity', label: 'Đa dạng' }]);
   });
 
@@ -92,6 +92,9 @@ describe('parseFashionTraits', () => {
 
   it('refuses an unknown id, a wrong type, and extra text that is too long or has control characters', () => {
     expect(parseFashionTraits({ gender: 'robot' })).toBeNull();
+    expect(parseFashionTraits({ skinTone: 'deep' })?.skinTone).toBe('monk9'); // a job or saved model from before the Monk scale
+    expect(parseFashionTraits({ skinTone: 'light' })?.skinTone).toBe('monk2');
+    expect(parseFashionTraits({ skinTone: 'toString' })).toBeNull();
     expect(parseFashionTraits({ niche: 'constructor' })).toBeNull();
     expect(parseFashionTraits({ age: 3 })).toBeNull();
     expect(parseFashionTraits(null)).toBeNull();

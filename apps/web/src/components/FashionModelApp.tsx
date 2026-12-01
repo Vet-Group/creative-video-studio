@@ -43,10 +43,11 @@ const FIELDS: { key: Key; label: string }[] = [
 /** The names of the traits a niche can set, in its note: the chips' labels, and the origin select's. */
 const FIELD_LABEL: Record<string, string> = { ...Object.fromEntries(FIELDS.map((f) => [f.key, f.label])), ethnicity: 'Nguồn gốc' };
 
-/** One trait as a row of radio chips. */
-function Choice({ label, options, value, onChange }: { label: string; options: { id: string; label: string }[]; value: string; onChange: (id: string) => void }) {
+/** One trait as a row of radio chips. An option with a swatch (the skin tones) shows its colour and number, its full name under the row once chosen. */
+function Choice({ label, options, value, onChange }: { label: string; options: { id: string; label: string; swatch?: string }[]; value: string; onChange: (id: string) => void }) {
   const name = useId();
   const labelId = useId();
+  const chosen = options.find((o) => o.id === value);
   return (
     <div className="field">
       <span id={labelId} className="field-label">
@@ -54,12 +55,21 @@ function Choice({ label, options, value, onChange }: { label: string; options: {
       </span>
       <div className={`segmented theme-choice ${s.wrap}`} role="radiogroup" aria-labelledby={labelId}>
         {options.map((o) => (
-          <label key={o.id}>
+          <label key={o.id} title={o.swatch ? o.label : undefined}>
             <input type="radio" name={name} value={o.id} checked={value === o.id} onChange={() => onChange(o.id)} />
-            {o.label}
+            {o.swatch ? (
+              <>
+                <span className={s.swatch} style={{ background: o.swatch }} aria-hidden="true" />
+                <span aria-hidden="true">{o.label.split(' · ')[0]!.replace('Tông ', '')}</span>
+                <span className="sr-only">{o.label}</span>
+              </>
+            ) : (
+              o.label
+            )}
           </label>
         ))}
       </div>
+      {chosen?.swatch && <p className="help">{chosen.label}</p>}
     </div>
   );
 }

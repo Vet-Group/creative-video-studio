@@ -2,7 +2,7 @@
 // again from the traits and refuses a mismatch, so what a saved model records is what was asked for.
 
 /** `label` is what the member reads, `prompt` the English fragment that goes into the prompt. */
-export type FashionOption = { id: string; label: string; prompt: string };
+export type FashionOption = { id: string; label: string; prompt: string; swatch?: string };
 /** A niche also names the traits the page pre-selects when it is chosen (the member may still change them); its ethnicity may be VARIED_ETHNICITY. */
 export type FashionNiche = FashionOption & { defaults?: Partial<Omit<FashionTraits, 'extra' | 'niche'>> };
 
@@ -39,11 +39,19 @@ export const FASHION_OPTIONS = {
     { id: 'pacific_islander', label: 'Đảo Thái Bình Dương', prompt: 'of Pacific Islander descent' },
     { id: 'mixed', label: 'Lai nhiều dòng máu', prompt: 'of mixed heritage' },
   ],
+  // The 10 tones of the Monk Skin Tone Scale (Ellis Monk, Google, CC BY 4.0); `swatch` is its published colour, drawn beside the chip.
   skinTone: [
     { id: 'auto', label: 'Tự động', prompt: 'with a natural skin tone for the chosen heritage' },
-    { id: 'light', label: 'Sáng', prompt: 'with a light skin tone' },
-    { id: 'medium', label: 'Trung bình', prompt: 'with a medium skin tone' },
-    { id: 'deep', label: 'Sâu', prompt: 'with a deep skin tone' },
+    { id: 'monk1', label: 'Tông 1 · Rất sáng', prompt: 'with very fair, porcelain skin (Monk skin tone 1 of 10)', swatch: '#f6ede4' },
+    { id: 'monk2', label: 'Tông 2 · Sáng', prompt: 'with fair skin (Monk skin tone 2 of 10)', swatch: '#f3e7db' },
+    { id: 'monk3', label: 'Tông 3 · Sáng ấm', prompt: 'with light, warm-undertone skin (Monk skin tone 3 of 10)', swatch: '#f7ead0' },
+    { id: 'monk4', label: 'Tông 4 · Sáng vừa', prompt: 'with light-medium beige skin (Monk skin tone 4 of 10)', swatch: '#eadaba' },
+    { id: 'monk5', label: 'Tông 5 · Trung bình', prompt: 'with medium olive-beige skin (Monk skin tone 5 of 10)', swatch: '#d7bd96' },
+    { id: 'monk6', label: 'Tông 6 · Nâu nhạt', prompt: 'with light brown, tan skin (Monk skin tone 6 of 10)', swatch: '#a07e56' },
+    { id: 'monk7', label: 'Tông 7 · Nâu', prompt: 'with medium brown skin (Monk skin tone 7 of 10)', swatch: '#825c43' },
+    { id: 'monk8', label: 'Tông 8 · Nâu đậm', prompt: 'with rich brown skin (Monk skin tone 8 of 10)', swatch: '#604134' },
+    { id: 'monk9', label: 'Tông 9 · Nâu sẫm', prompt: 'with deep brown skin (Monk skin tone 9 of 10)', swatch: '#3a312a' },
+    { id: 'monk10', label: 'Tông 10 · Rất sẫm', prompt: 'with very deep, dark brown skin (Monk skin tone 10 of 10)', swatch: '#292420' },
   ],
   body: [
     { id: 'slim', label: 'Mảnh', prompt: 'a slim build' },
@@ -73,7 +81,7 @@ export const FASHION_OPTIONS = {
     { id: 'none', label: 'Không chọn', prompt: '' },
     { id: 'native_contemporary', label: 'Người bản địa (hiện đại)', prompt: 'long dark hair worn loose or in simple braids, small turquoise or beaded stud earrings, calm dignified contemporary everyday look', defaults: { ethnicity: 'native_american' } },
     { id: 'black_natural_hair', label: 'Gốc Phi, tóc tự nhiên', prompt: 'natural hair as a defined afro, twist-out, locs or neat box braids, small gold hoops, confident warm smile, lighting that renders the skin tone accurately', defaults: { ethnicity: 'black' } },
-    { id: 'melanin', label: 'Melanin', prompt: 'luminous evenly lit deep skin, minimal makeup, short natural coils or a sleek bun, simple gold jewelry, radiant self-assured expression', defaults: { ethnicity: 'black', skinTone: 'deep' } },
+    { id: 'melanin', label: 'Melanin', prompt: 'luminous evenly lit deep skin, minimal makeup, short natural coils or a sleek bun, simple gold jewelry, radiant self-assured expression', defaults: { ethnicity: 'black', skinTone: 'monk9' } },
     { id: 'heritage', label: 'Di sản / Black History', prompt: 'salt-and-pepper natural hair or gray locs, a groomed beard or a plain solid-color headwrap, proud thoughtful expression, timeless portrait light', defaults: { ethnicity: 'black', age: 'mature' } },
     { id: 'faith', label: 'Đức tin / Phúc âm', prompt: 'neat conservative grooming, soft natural makeup, an optional small plain cross pendant, gentle hopeful smile, bright airy light', defaults: { ethnicity: VARIED_ETHNICITY } },
     { id: 'americana', label: 'Yêu nước / Americana', prompt: 'friendly open face, classic all-American look with natural freckles or a light tan, classic haircut or relaxed waves, small simple stud earrings, everyday heartland casual vibe', defaults: { ethnicity: VARIED_ETHNICITY } },
@@ -130,13 +138,16 @@ export function fashionModelPrompt(t: FashionTraits): string {
   ].join(' ');
 }
 
+/** The three skin tones before the Monk scale, as the jobs and saved models made then still record them. */
+const LEGACY_SKIN: Record<string, string> = { light: 'monk2', medium: 'monk5', deep: 'monk9' };
+
 /** The traits from a client's value, with the defaults for any missing one; null when it is not an object, a value is not an option's id, or the extra text is too long or not plain text. */
 export function parseFashionTraits(value: unknown): FashionTraits | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const given = value as Record<string, unknown>;
   const out: FashionTraits = { ...DEFAULT_FASHION_TRAITS };
   for (const key of OPTION_KEYS) {
-    const id = given[key];
+    const id = key === 'skinTone' && typeof given[key] === 'string' && Object.hasOwn(LEGACY_SKIN, given[key]) ? LEGACY_SKIN[given[key]] : given[key];
     if (id === undefined) continue;
     if (typeof id !== 'string' || !FASHION_OPTIONS[key].some((o) => o.id === id)) return null;
     out[key] = id;
