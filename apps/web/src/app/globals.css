@@ -2203,10 +2203,10 @@ dialog.modal.template-sheet { width: 100%; max-width: none; margin: auto 0 0; bo
 .app-head[data-category='photo'] { background: var(--cat-photo-solid); }
 .app-head[data-category='video'] { background: var(--cat-video-solid); }
 .app-head[data-category='utility'] { background: var(--cat-utility-solid); }
-.app-head strong { padding: 0 12px; font-size: 24px; line-height: 28px; font-weight: 600; text-align: center; }
+.app-head > strong { padding: 0 12px; font-size: 24px; line-height: 28px; font-weight: 600; text-align: center; }
 /* An uploaded sample photo behind the header, darkened at the bottom so the title stays readable. */
 .app-head[data-photo] { background: linear-gradient(rgb(var(--shade) / .3), rgb(var(--shade) / .3)), var(--photo) center / cover no-repeat; }
-.app-head[data-photo] strong { text-shadow: 0 1px 8px rgb(var(--shade) / .45); }
+.app-head[data-photo] > strong { text-shadow: 0 1px 8px rgb(var(--shade) / .45); }
 /* The header's sample loop sits under the title and buttons, with the same shade as the photo. */
 .app-head:has(> .head-loop) { position: relative; isolation: isolate; }
 .head-loop { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; }
@@ -2214,13 +2214,37 @@ dialog.modal.template-sheet { width: 100%; max-width: none; margin: auto 0 0; bo
 .head-loop::after { content: ''; position: absolute; inset: 0; background: rgb(var(--shade) / .3); }
 .gallery-item > a { display: block; }
 .gallery-item .preview { border-radius: 0; }
-/* Change sits top-right on the banner, like the live Change chip; its menu opens under it. */
+/* Change sits top-right on the banner, like the live Change chip; it opens the app picker below. */
 .app-change { position: absolute; top: 8px; right: 8px; z-index: 2; }
 .app-change > button { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 4px 12px; border: 0; border-radius: 16px; background: transparent; font-weight: 600; text-shadow: 0 1px 4px rgb(var(--shade) / .6); color: var(--on-dark); font-size: 12px; line-height: 18px; }
 .app-change > button:focus-visible { outline: 2px solid var(--on-dark); outline-offset: 2px; }
-.app-change-list { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; width: 15rem; max-height: 60vh; margin: 0; padding: 4px; overflow: auto; list-style: none; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 32px rgb(var(--shade) / .16); }
-.app-change-list a { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; color: var(--ink); font-size: 14px; text-decoration: none; }
-.app-change-list a:hover, .app-change-list a[aria-current='page'] { background: var(--surface-zinc); }
+/* The app picker: the Apps index's cards by category in a dialog that scrolls inside, under a fixed title and search box. A full-screen sheet on a phone. */
+dialog.modal.app-picker { width: min(960px, calc(100vw - 32px)); max-width: none; height: min(760px, calc(100dvh - 32px)); overflow: hidden; }
+.app-picker .modal-body:has(> .modal-sub) { display: flex; flex-direction: column; height: 100%; padding-bottom: 0; }
+.app-picker .modal-sub { margin-bottom: 16px; }
+.app-picker .apps-search { flex: none; }
+.app-picker .apps-search input { height: 44px; }
+.app-picker .modal-body > [role='status'] { margin: 16px 0; }
+.app-picker-groups { flex: 1; min-height: 0; margin: 0 -24px; padding: 0 24px 24px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.app-picker-groups h3 { margin: 20px 0 10px; color: var(--ink-strong); font-size: 14px; line-height: 21px; font-weight: 600; }
+.app-picker .apps-grid { gap: 12px; }
+.app-picker .app-card { padding-bottom: 12px; }
+.app-picker .app-card > .app-card-head, .app-picker .app-card > .muted { margin-inline: 12px; }
+.app-picker .app-card .app-art { aspect-ratio: 16 / 10; }
+.app-picker .app-card-head { align-items: flex-start; }
+.app-picker .app-card-head strong { font-size: 14px; line-height: 20px; }
+.app-picker .app-card-head .badge-soon { margin: 1px 0 0; }
+.app-picker .app-card > .muted { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.app-picker .app-card[aria-current='page'] { border-color: var(--ink-strong); box-shadow: inset 0 0 0 1px var(--ink-strong); }
+.badge-soon.badge-current { background: var(--ink-strong); color: var(--surface); }
+@media (min-width: 600px) { .app-picker .apps-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .app-picker .apps-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 599.98px) {
+  dialog.modal.app-picker { width: 100%; height: 100dvh; max-height: none; margin: 0; border-radius: 0; }
+  .app-picker .modal-body:has(> .modal-sub) { padding: 16px 16px 0; }
+  .app-picker .modal-sub { margin-inline: -16px; padding-inline: 16px; }
+  .app-picker-groups { margin: 0 -16px; padding: 0 16px max(16px, env(safe-area-inset-bottom)); }
+}
 .app-slots { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 8px; align-items: end; }
 .app-slots[data-two='true'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .app-slots[data-two='true'] .slot { flex-direction: column; justify-content: center; min-height: 174px; text-align: center; }
@@ -3455,7 +3479,7 @@ dialog.modal.compare-two { width: min(1100px, calc(100vw - 32px)); max-width: no
 }
 
 /* Vietnamese line breaks: short centred text is balanced and longer text avoids a lone last word. */
-:is(.dropzone-hint, .slot-hint, .app-head strong, .banner-text strong, .explore-hero h1, .about h2, .about-start h3, .tutorials > h1, .about-pair figcaption, .library-empty, .admin-empty, .soon) { text-wrap: balance; }
+:is(.dropzone-hint, .slot-hint, .app-head > strong, .banner-text strong, .explore-hero h1, .about h2, .about-start h3, .tutorials > h1, .about-pair figcaption, .library-empty, .admin-empty, .soon) { text-wrap: balance; }
 :is(.about p, .about-lead, .about-cards > li, .about-steps > li, .help, .muted, .apps-sub, .library-sub, .changelog-sub, .explore-status) { text-wrap: pretty; }
 @media (max-width: 599px) { :is(.about > h2 + p, .tutorials > h1 + p) { text-align: left; } } /* seven centred lines are hard to read on a phone */
 
