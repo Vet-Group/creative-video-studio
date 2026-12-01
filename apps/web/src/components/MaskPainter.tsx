@@ -45,6 +45,18 @@ export function paint(ctx: CanvasRenderingContext2D, strokes: Stroke[], scale: n
   ctx.restore();
 }
 
+/**
+ * Whether a white-on-black mask has a pixel at least half white: the worker keeps mask pixels from 128 up (apps/worker real-providers), so the faint edges an eraser
+ * leaves do not count. Read in strips, so a large photo's mask is not copied out whole.
+ */
+export function hasWhite(ctx: Pick<CanvasRenderingContext2D, 'getImageData'>, width: number, height: number): boolean {
+  for (let y = 0; y < height; y += 256) {
+    const d = ctx.getImageData(0, y, width, Math.min(256, height - y)).data;
+    for (let i = 0; i < d.length; i += 4) if (d[i]! >= 128) return true;
+  }
+  return false;
+}
+
 export type PainterKey = 'undo' | 'redo' | 'smaller' | 'larger' | 'paint' | 'erase';
 /** The painter's keys, as in drawing apps: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo, [ and ] the brush size, B paint, E erase. Not while typing in a text box. */
 export function painterKey(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>, typing: boolean): PainterKey | null {
@@ -130,6 +142,7 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
     setCount(strokes.current.length);
   }
   const undo = (all: boolean) => {
+    setPeek(false); // the eye goes once nothing is left, and a held key's release would then reach nothing
     if (all) undone.current = [];
     else if (strokes.current.length > 0) undone.current.push(strokes.current.at(-1)!);
     strokes.current = all ? [] : strokes.current.slice(0, -1);
@@ -160,10 +173,6 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
 
   async function done() {
     if (!size || !painted) return;
-    // Erased strokes may have taken every painted pixel back: a blank mask would redraw nothing and still be billed. The worker keeps mask pixels from
-    // 128 up (apps/worker real-providers), so the faint edges an eraser leaves do not count.
-    const shown = canvas.current?.getContext('2d')?.getImageData(0, 0, canvas.current.width, canvas.current.height).data;
-    if (shown && !shown.some((v, i) => i % 4 === 3 && v >= 128)) return setError('Vùng tô đã bị tẩy hết. Hãy tô lại chỗ cần sửa.');
     setBusy(true);
     setError('');
     try {
@@ -175,6 +184,8 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
       ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, out.width, out.height);
       paint(ctx, strokes.current, 1, '#ffffff', '#000000');
+      // Erased strokes may have taken every painted pixel back: a blank mask would redraw nothing and still be billed.
+      if (!hasWhite(ctx, out.width, out.height)) return setError('Vùng tô đã bị tẩy hết. Hãy tô lại chỗ cần sửa.');
       const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/png'));
       if (!blob) return setError('Không tạo được vùng tô từ ảnh này. Hãy thử ảnh nhỏ hơn.');
       const [mask] = await uploadImages([new File([blob], 'vung-can-sua.png', { type: 'image/png' })]);
