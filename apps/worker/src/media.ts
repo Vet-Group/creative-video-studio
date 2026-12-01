@@ -183,26 +183,41 @@ async function hasAudio(file: string, o: { signal?: AbortSignal; timeout?: numbe
 /**
  * Clips joined end to end into one H.264 MP4 at the first clip's size, each fitted inside it, so clips of another size or rate still join. Silent unless
  * `audio` is set and a clip has sound: then each clip's sound (or silence for a silent clip) is cut or padded to its own video length, so the sound stays
- * in step clip after clip. Smart Remake passes no options and keeps its silent, untimed join; `timeoutMs` and `signal` kill ffmpeg.
+ * in step clip after clip. With `fade` (seconds) each join is a crossfade of that length, picture and sound, so the result is `fade` shorter per join; one
+ * clip is never faded. Smart Remake passes no options and keeps its silent, untimed hard cut; `timeoutMs` and `signal` kill ffmpeg.
  */
-export async function concatClips(clips: string[], out: string, { audio = false, signal, timeoutMs }: { audio?: boolean; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<void> {
+export async function concatClips(clips: string[], out: string, { audio = false, fade = 0, signal, timeoutMs }: { audio?: boolean; fade?: number; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<void> {
   const o = { signal, timeout: timeoutMs };
   const { width, height } = await probeSize(clips[0]!);
   const fit = clips.map((_, i) => `[${i}:v:0]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24[v${i}]`);
   const sound = audio ? await Promise.all(clips.map((c) => hasAudio(c, o))) : [];
+  const fading = fade > 0 && clips.length > 1;
+  const seconds = fading || sound.some(Boolean) ? await Promise.all(clips.map((c) => probeVideoSeconds(c))) : [];
+  // A crossfade is at most half the shortest clip. Each step joins the next clip onto the picture so far, which ends at `end`.
+  const f = fading ? Math.min(fade, ...seconds.map((s) => s / 2)) : 0;
+  const chain = (kind: 'v' | 'a', to: string) => {
+    let from = `${kind}0`;
+    let end = seconds[0]!;
+    return clips.slice(1).map((_, k) => {
+      const label = k === clips.length - 2 ? to : `${kind}x${k}`;
+      const step = `[${from}][${kind}${k + 1}]${kind === 'v' ? `xfade=transition=fade:duration=${f.toFixed(3)}:offset=${(end - f).toFixed(3)}` : `acrossfade=d=${f.toFixed(3)}`}[${label}]`;
+      from = label;
+      end += seconds[k + 1]! - f;
+      return step;
+    });
+  };
   if (!sound.some(Boolean)) {
-    const join = `${clips.map((_, i) => `[v${i}]`).join('')}concat=n=${clips.length}:v=1:a=0[out]`;
-    await run(requireFfmpeg(), ['-y', '-v', 'error', ...clips.flatMap((c) => ['-i', c]), '-filter_complex', [...fit, join].join(';'), '-map', '[out]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], o);
+    const join = fading ? chain('v', 'out') : [`${clips.map((_, i) => `[v${i}]`).join('')}concat=n=${clips.length}:v=1:a=0[out]`];
+    await run(requireFfmpeg(), ['-y', '-v', 'error', ...clips.flatMap((c) => ['-i', c]), '-filter_complex', [...fit, ...join].join(';'), '-map', '[out]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], o);
     return;
   }
-  const seconds = await Promise.all(clips.map((c) => probeVideoSeconds(c)));
   const tracks = clips.map((_, i) =>
     sound[i]
       ? `[${i}:a:0]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:${seconds[i]!.toFixed(3)},asetpts=PTS-STARTPTS[a${i}]`
       : `anullsrc=r=48000:cl=stereo,atrim=0:${seconds[i]!.toFixed(3)}[a${i}]`,
   );
-  const join = `${clips.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${clips.length}:v=1:a=1[out][aout]`;
-  await run(requireFfmpeg(), ['-y', '-v', 'error', ...clips.flatMap((c) => ['-i', c]), '-filter_complex', [...fit, ...tracks, join].join(';'), '-map', '[out]', '-map', '[aout]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out], o);
+  const join = fading ? [...chain('v', 'out'), ...chain('a', 'aout')] : [`${clips.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${clips.length}:v=1:a=1[out][aout]`];
+  await run(requireFfmpeg(), ['-y', '-v', 'error', ...clips.flatMap((c) => ['-i', c]), '-filter_complex', [...fit, ...tracks, ...join].join(';'), '-map', '[out]', '-map', '[aout]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out], o);
 }
 
 /**
