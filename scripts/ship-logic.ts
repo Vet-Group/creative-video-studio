@@ -156,6 +156,31 @@ export function parseStatus(out: string): { commit: string | null; active: Recor
   return { commit, active };
 }
 
+// Card art (`app-<slug>.jpg`) lives in the app's MinIO under `samples/` (lib/samples.ts), not in Git, so CI cannot see a missing one.
+/** Apps /apps hides by default (visibleApps in apps.ts: Smart Remake needs both REA flags), so a missing tile there is not a blank one. */
+const FLAG_GATED_APPS = ['smart-remake'];
+
+/** The slugs of the apps /apps shows by default, read from the text of apps/web/src/lib/apps.ts (one `slug: '…',` per APPS entry). */
+export function appSlugs(source: string): string[] {
+  return [...source.matchAll(/^ {4}slug: '([a-z0-9-]+)',/gm)].map((m) => m[1]!).filter((s) => !FLAG_GATED_APPS.includes(s));
+}
+
+// Run on the host with the app's own node and `--env-file`: the S3 settings are read by the process and never printed. It lists the
+// `samples/app-` keys (read-only) and ends with `done`, so a cut-off answer is not taken for an empty listing. Single quotes only, for ssh on Windows.
+const APP_DIR = '/opt/creative-video-studio';
+export const CARD_ART_SCRIPT =
+  "const {S3Client,ListObjectsV2Command}=require('@aws-sdk/client-s3');const e=process.env;" +
+  "const c=new S3Client({endpoint:e.S3_ENDPOINT,region:'us-east-1',forcePathStyle:true,credentials:{accessKeyId:e.S3_ACCESS_KEY_ID,secretAccessKey:e.S3_SECRET_ACCESS_KEY}});" +
+  "(async()=>{let t;do{const r=await c.send(new ListObjectsV2Command({Bucket:e.S3_BUCKET,Prefix:'samples/app-',ContinuationToken:t}));for(const o of r.Contents??[])console.log(o.Key);t=r.NextContinuationToken}while(t);console.log('done')})()" +
+  '.catch(x=>{console.error(x.name);process.exit(1)})';
+
+/** The slugs with no `samples/app-<slug>.jpg` in CARD_ART_SCRIPT's output, or null when the output is not a complete listing. */
+export function missingCardArt(slugs: string[], listing: string): string[] | null {
+  const lines = listing.trim().split('\n').map((l) => l.trim());
+  if (lines.at(-1) !== 'done') return null;
+  return slugs.filter((s) => !lines.includes(`samples/app-${s}.jpg`));
+}
+
 export const shortList = (prs: number[]) => (prs.length ? prs.map((n) => `#${n}`).join(', ') : 'no PRs');
 export const summaryLine = (sha: string, prs: number[]) => `deployed ${sha.slice(0, 8)} (${shortList(prs)}), verified`;
 
@@ -331,8 +356,20 @@ export async function ship(opts: Options, d: Deps): Promise<string> {
   const prs = prsBetween(target ?? mainHead);
   if (extraPr !== null && !prs.includes(extraPr)) prs.push(extraPr);
 
+  // A warning, never a failure: a blank tile does not stop a deploy. Read-only, so a dry run prints it too (for the target, else origin/main).
+  const checkCardArt = (rev: string) => {
+    const src = git('show', `${rev}:apps/web/src/lib/apps.ts`);
+    const slugs = src.code === 0 ? appSlugs(src.stdout) : [];
+    if (!slugs.length) return log(`WARN: card art not checked, no app slugs found in apps.ts at ${rev.slice(0, 8)}: ${src.stderr.trim()}`);
+    const r = ssh(`cd ${APP_DIR}/apps/web && ${APP_DIR}/node/bin/node --env-file=${APP_DIR}/.env -e ${shq(CARD_ART_SCRIPT)}`);
+    const missing = r.code === 0 ? missingCardArt(slugs, r.stdout) : null;
+    if (!missing) return log(`WARN: card art not checked, could not list samples on the host: ${r.stderr.trim() || `exit ${r.code}, no complete listing`}`);
+    log(missing.length ? `WARN: apps without card art app-<slug>.jpg: ${missing.join(', ')}` : `card art: all ${slugs.length} apps have app-<slug>.jpg`);
+  };
+
   if (dry) {
-    log(`plan: backup, then deploy ${target ?? 'the merge commit'}, then read back status, /login and the worker journal`);
+    checkCardArt(target ?? mainHead);
+    log(`plan: backup, then deploy ${target ?? 'the merge commit'}, then read back status, /login, the worker journal and card art`);
     const line = `dry run, would ship (${shortList(prs)}) on top of prod ${prev}`;
     log(line);
     return line;
@@ -374,6 +411,8 @@ export async function ship(opts: Options, d: Deps): Promise<string> {
   const j = ssh(`journalctl -u cvs-worker --since ${shq(since)} --no-pager | grep -ciE 'error|fatal' || true`);
   const errors = Number(j.stdout.trim());
   log(j.code === 0 && Number.isInteger(errors) ? `worker journal: ${errors} error/fatal lines since ${since}${errors ? ' (WARN: read them)' : ''}` : `WARN: could not count worker journal errors: ${j.stderr.trim()}`);
+
+  checkCardArt(actual);
 
   const line = summaryLine(actual, prs);
   log(line);

@@ -62,6 +62,9 @@ retries a merge or a deploy. In order:
 4. Read-back: `vet.sh status` shows the target commit, or a descendant of it when `main` moved before the gate ran (the gate deploys
    whatever `main` is at), with `cvs-web` and `cvs-worker` active, `/login` answers 200 publicly and on
    the host, and it counts `error|fatal` lines in the `cvs-worker` journal since the deploy started (a warning, not a failure).
+   It also lists the card art in the app's MinIO (read-only, one ssh call, no setting printed) and warns about every app of the deployed
+   commit that /apps shows by default (all but flag-gated Smart Remake) without an `app-<slug>.jpg` sample, since that art lives outside Git
+   and CI cannot catch a missing one; `--dry-run` prints the same check for `origin/main`, and a check that cannot run is only a warning too.
 
 Merge queue on `main` (squash; required checks "Typecheck, test, build, checks" and "E2E 1/6" to "E2E 6/6"):
 
