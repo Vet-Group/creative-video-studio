@@ -55,7 +55,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await guide.evaluate((el) => el.getAnimations().length)).toBe(0);
     });
 
-    test('Run is a grey the label reads on until the form is complete, then lights up to the brand colour', async ({ page }) => {
+    test('Run is a grey the label reads on until the form is complete, then switches to the brand colour at once', async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'no-preference' });
       const run = page.getByRole('button', { name: 'Tạo video' });
       await expect(run).toBeDisabled();
@@ -77,9 +77,11 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByLabel('Ảnh sản phẩm').setInputFiles({ name: 'run.png', mimeType: 'image/png', buffer: png() });
       await page.getByLabel('Mô tả chuyển động').fill('Slow turn of the shirt.');
       await expect(run).toBeEnabled();
-      // A fade, not a switch: the colour is still on its way right after, and the brand colour once it has run.
-      expect(await run.evaluate((el) => getComputedStyle(el).transitionProperty.includes('background-color'))).toBe(true);
-      await expect(run).toHaveCSS('background-color', 'rgb(220, 38, 38)');
+      // A switch, not a fade: a fade from the grey passes frames under 4.5:1 (white on a half-red), so right away it is the brand colour at full contrast.
+      expect(await run.evaluate((el) => getComputedStyle(el).transitionProperty.includes('background-color'))).toBe(false);
+      const on = await colours();
+      expect(on.bg).toBe('rgb(220, 38, 38)');
+      expect(contrast(rgb(on.fg), rgb(on.bg))).toBeGreaterThanOrEqual(4.5);
     });
 
     test('a press shrinks an enabled control to 0.97 and lets go on release', async ({ page }) => {
