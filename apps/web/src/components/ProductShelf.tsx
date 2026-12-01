@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect, useId, useState } from 'react';
 import { api, ApiError, errorText, sendJson, thumbUrl } from '@/lib/api';
 import { PRODUCT_TYPES } from '@/lib/product-types';
-import { MAX_PRODUCT_NAME, MAX_PRODUCT_PHOTOS, MAX_PRODUCTS, MIN_PRODUCT_PHOTOS, PRODUCT_LIMIT, PRODUCT_NAME_TAKEN, type ProductItem } from '@/lib/products';
+import { MAX_PRODUCT_NAME, MAX_PRODUCT_PHOTOS, MAX_PRODUCTS, MIN_PRODUCT_PHOTOS, PRODUCT_LIMIT, PRODUCT_NAME_TAKEN, type ProductItem, shopifyJsonUrl, shopifyProduct } from '@/lib/products';
 import { confirmDialog } from './Confirm';
 import { type Img, Slot, uploadError, uploadImages } from './image-tools';
 import { LoadError } from './LoadError';
@@ -16,6 +16,8 @@ import s from './ProductShelf.module.css';
 
 const NO_PRODUCTS = 'Chưa có sản phẩm nào. Bấm Thêm sản phẩm để lưu 2–4 ảnh của một sản phẩm cùng tên và cửa hàng, rồi chọn lại ở Tạo video, Thử đồ, Ứng dụng và Marketing Studio.';
 const NO_STORE_PRODUCTS = 'Chưa có sản phẩm nào của cửa hàng này. Chọn "Tất cả cửa hàng" để xem mọi sản phẩm.';
+const LINK_BAD = 'Link cần là trang một sản phẩm, dạng https://tên-cửa-hàng/products/tên-sản-phẩm.';
+const LINK_FAILED = 'Không đọc được sản phẩm từ link này: cửa hàng phải là Shopify và đang mở công khai. Bạn vẫn tải ảnh lên được như thường.';
 
 /** The form's words for a refused save: the two codes of POST and PATCH, then the shared reasons (another team's store, too many requests). */
 const saveError = (e: unknown) =>
@@ -74,6 +76,42 @@ function ProductForm({ product, stores, onClose, onSaved }: { product: ProductIt
   const [images, setImages] = useState<Img[]>(product?.photos ?? []);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const linkId = useId();
+  const linkHelpId = useId();
+  const [link, setLink] = useState('');
+
+  /** Fills the form from a Shopify product page: the browser reads the store's public JSON and its photos (both allow any origin), and the photos are
+   * uploaded as the member's own, as a picked file is; the name and type only fill when still empty. */
+  async function fromLink() {
+    const json = shopifyJsonUrl(link);
+    if (!json) return setProblem(LINK_BAD);
+    setBusy(true);
+    setProblem('');
+    let files: File[];
+    try {
+      const res = await fetch(json, { credentials: 'omit', signal: AbortSignal.timeout(15_000) });
+      const got = res.ok ? shopifyProduct(await res.json()) : null;
+      if (!got || got.images.length === 0) throw new Error('no product');
+      files = await Promise.all(
+        got.images.slice(0, MAX_PRODUCT_PHOTOS - images.length).map(async (src) => {
+          const r = await fetch(src, { credentials: 'omit', signal: AbortSignal.timeout(30_000) });
+          if (!r.ok) throw new Error(`photo ${r.status}`);
+          const blob = await r.blob();
+          return new File([blob], decodeURIComponent(new URL(src).pathname.split('/').pop() || 'shopify.jpg'), { type: blob.type });
+        }),
+      );
+      // Read when the downloads end, so a name or type typed meanwhile is kept.
+      setName((cur) => (cur.trim() ? cur : got.name));
+      if (got.productType) setType((cur) => cur || got.productType!);
+    } catch {
+      setProblem(LINK_FAILED);
+      setBusy(false);
+      return;
+    }
+    setLink('');
+    if (files.length > 0) await add(files);
+    else setBusy(false);
+  }
 
   async function add(files: File[]) {
     setBusy(true);
@@ -102,6 +140,36 @@ function ProductForm({ product, stores, onClose, onSaved }: { product: ProductIt
   return (
     <div className={s.form}>
       <h2>{product ? 'Sửa sản phẩm' : 'Thêm sản phẩm'}</h2>
+      {!product && (
+        <div className="field">
+          <label className="field-label" htmlFor={linkId}>
+            Lấy từ link Shopify (không bắt buộc)
+          </label>
+          <div className={s.linkRow}>
+            <input
+              id={linkId}
+              type="url"
+              inputMode="url"
+              placeholder="https://tên-cửa-hàng/products/tên-sản-phẩm"
+              value={link}
+              aria-describedby={linkHelpId}
+              onChange={(e) => setLink(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !busy && link.trim()) {
+                  e.preventDefault();
+                  void fromLink();
+                }
+              }}
+            />
+            <button type="button" disabled={busy || !link.trim()} onClick={() => void fromLink()}>
+              Lấy ảnh
+            </button>
+          </div>
+          <p id={linkHelpId} className="help">
+            Dán link trang sản phẩm trên cửa hàng Shopify: tên, loại và tối đa {MAX_PRODUCT_PHOTOS} ảnh được điền sẵn, bạn xem lại rồi bấm Lưu.
+          </p>
+        </div>
+      )}
       <div className="field">
         <label className="field-label" htmlFor={nameId}>
           Tên sản phẩm
