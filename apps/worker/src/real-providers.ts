@@ -74,13 +74,20 @@ export async function padToRatio(bytes: Uint8Array, ratio: string): Promise<{ by
 }
 
 /** `asset://<id>` is an input asset in MinIO: the adapters inline an image as a data URL before any call to the provider, cropped or padded when asked, shrunk by fitForInline. A video or an audio clip passes as it is (fal uploads it). */
-export const assetReader =
-  (pool: WorkerDeps['pool'], read: (key: string) => Promise<Uint8Array> = getObject): ReadImage =>
-  async (url, opts) => {
+export const assetReader = (pool: WorkerDeps['pool'], read: (key: string) => Promise<Uint8Array> = getObject): ReadImage => {
+  const reader: ReadImage = async (url, opts) => {
     const { rows } = await pool.query('select s3_key, mime from assets where id = $1 and deleted_at is null', [url.replace(/^asset:\/\//, '')]);
     if (!rows[0]) throw new Error('asset not found');
     const bytes = await read(rows[0].s3_key);
     if (rows[0].mime.startsWith('video/') || rows[0].mime.startsWith('audio/')) return { bytes, contentType: rows[0].mime };
+    // A mask is sent at the size its photo is sent at (the paint-to-fix app): fitForInline may have shrunk the photo, and the model refuses a mask of another size. Nearest-neighbour and a
+    // threshold keep it two-tone, and it stays an opaque PNG however large, as fitForInline would turn it into a JPEG.
+    if (opts?.like) {
+      const { width, height } = await sharp((await reader(opts.like, { upright: true })).bytes).metadata();
+      return { bytes: new Uint8Array(await sharp(bytes).flatten({ background: '#000000' }).resize(width, height, { fit: 'fill', kernel: 'nearest' }).greyscale().threshold(128).png().toBuffer()), contentType: 'image/png' };
+    }
+    // The photo the member painted on (the paint-to-fix app) is the one the browser shows, turned upright by its rotation tag; fitForInline only does that when it re-encodes, so a small one is turned here.
+    if (opts?.upright && ((await sharp(bytes).metadata()).orientation ?? 1) > 1) return fitForInline(new Uint8Array(await sharp(bytes).rotate().toBuffer()), rows[0].mime);
     // A cutout's transparent backdrop is put on white, as padToRatio does for the end frame; the providers' handling of alpha is untested.
     if (!opts?.ratio && opts?.flatten && (await sharp(bytes).metadata()).hasAlpha) {
       return fitForInline(new Uint8Array(await sharp(bytes).rotate().flatten({ background: '#ffffff' }).jpeg({ quality: 92, mozjpeg: true }).toBuffer()), 'image/jpeg');
@@ -89,6 +96,8 @@ export const assetReader =
     const fitted = await (opts.pad ? padToRatio : cropToRatio)(bytes, opts.ratio);
     return fitForInline(fitted.bytes, fitted.contentType);
   };
+  return reader;
+};
 
 /**
  * fal, Vertex and BytePlus serve video and image models. Vertex has one provider per account (a key file each), and a new job

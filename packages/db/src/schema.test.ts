@@ -360,7 +360,7 @@ describe('migration 0035 user choices', () => {
 
 describe('migration 0007 image models', () => {
   test('seeds the seven fal image models disabled, each with its prices, ratios and features', async () => {
-    const { rows } = await pool.query(`select id, endpoint, features, ratios, durations_sec, max_images, image_prices, usd_per_second, enabled, sources from model_configs where kind = 'image' and cardinality(features) > 0 and not features && ARRAY['character_swap', 'model_swap', 'background_changer', 'reframe', 'image_upscale', 'face_swap', 'background_remover', 'multi_angle']::text[] and id not like 'gpt-image-2.5%' and id <> 'seedream-5.5' and provider = 'fal' order by id`);
+    const { rows } = await pool.query(`select id, endpoint, features, ratios, durations_sec, max_images, image_prices, usd_per_second, enabled, sources from model_configs where kind = 'image' and cardinality(features) > 0 and not features && ARRAY['character_swap', 'model_swap', 'background_changer', 'reframe', 'image_upscale', 'face_swap', 'background_remover', 'multi_angle', 'area_fix']::text[] and id not like 'gpt-image-2.5%' and id <> 'seedream-5.5' and provider = 'fal' order by id`);
     expect(rows.map((r) => [r.id, r.endpoint, r.features, r.image_prices])).toEqual([
       ['fashn-v1.6', 'fal-ai/fashn/tryon/v1.6', ['try_on'], { '1K': '0.075' }],
       ['gpt-image-2', 'openai/gpt-image-2/edit', ['image'], { '1K': '0.281', '2K': '0.301', '4K': '0.530' }],
@@ -1414,5 +1414,20 @@ describe('migration 0134 listing keep exactly', () => {
   test('adds the listing set to Bria Background Replace, neither enabled nor repriced, keeping its background changer', async () => {
     const r = (await pool.query(`select features, enabled, image_prices from model_configs where id = 'bria-background-replace'`)).rows[0];
     expect([r.features, r.enabled, r.image_prices]).toEqual([['background_changer', 'listing_set'], false, { '1K': '0.04' }]);
+  });
+});
+
+describe('migration 0137 area fix', () => {
+  test('adds Bria GenFill as the one enabled row of the paint-to-fix app (photo, then mask, a flat 0.04 under 1K), a 50 USD soft cap, and accepts the feature on a job', async () => {
+    const { rows } = await pool.query(`select id, provider, endpoint, features, ratios, max_images, image_prices, enabled, sources->'imagePrices' as price_source from model_configs where 'area_fix' = any(features) order by id`);
+    expect(rows).toEqual([
+      { id: 'bria-genfill', provider: 'fal', endpoint: 'fal-ai/bria/genfill', features: ['area_fix'], ratios: ['auto'], max_images: 2, image_prices: { '1K': '0.04' }, enabled: true, price_source: { url: 'https://fal.ai/models/fal-ai/bria/genfill', readAt: '2026-12-01' } },
+    ]);
+    expect((await pool.query(`select monthly_usd::int as usd from feature_caps where feature = 'area_fix'`)).rows[0].usd).toBe(50);
+    expect(FEATURES).toContain('area_fix');
+    const id = await insertJob(userId);
+    await pool.query(`update jobs set feature = 'area_fix' where id = $1`, [id]);
+    await pool.query(`update jobs set feature = 'seamless_pattern' where id = $1`, [id]); // the features before it stay allowed
+    await expect(pool.query(`update jobs set feature = 'area' where id = $1`, [id])).rejects.toThrow(/jobs_feature_check/);
   });
 });

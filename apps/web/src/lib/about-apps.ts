@@ -1462,6 +1462,55 @@ export const APP_ABOUT: Record<string, AboutPage> = {
       },
     ],
   },
+  'area-fix': {
+    title: 'Tô lên chỗ sai, AI chỉ vẽ lại đúng chỗ đó',
+    sections: [
+      {
+        title: 'Sửa bằng cọ là gì?',
+        blocks: [
+          'Ảnh có một chỗ sai nhỏ: chữ méo, logo đổi hình, một chi tiết sản phẩm bị đổi (ví dụ chỗ bước kiểm tra sản phẩm tự động báo "Sản phẩm có thể đã bị đổi"). Bạn tô lên chỗ đó và ghi cần vẽ gì ở đó, AI chỉ vẽ lại vùng đã tô.',
+          `Phần ngoài vùng tô được giữ nguyên, ảnh kết quả cùng kích thước với ảnh cần sửa. ${APP_COST}`,
+        ],
+      },
+      {
+        title: 'Sửa trong 3 bước',
+        lead: 'Tô chỗ cần sửa, ghi cần vẽ gì ở đó, rồi bấm Chạy.',
+        blocks: [
+          {
+            steps: [
+              { title: 'Tô', text: 'Tải lên ảnh cần sửa, hoặc bấm "Sửa bằng cọ" trên một ảnh trong Lịch sử hay Thư viện. Rồi bấm "Tô vùng cần sửa" và tô lên đúng chỗ sai bằng chuột, ngón tay hoặc bút. Bấm "Xong" khi đã tô đủ.' },
+              { title: 'Ghi', text: 'Ở ô Mô tả, ghi thứ cần xuất hiện ở vùng đã tô, ví dụ "chữ VET GROUP in phẳng màu trắng, đúng như ảnh gốc".' },
+              { title: 'Chạy', text: 'Bấm Chạy và xem ảnh trong tab Lịch sử. Còn chỗ sai khác thì mở ảnh mới, tô và sửa tiếp.' },
+            ],
+          },
+        ],
+      },
+      {
+        title: 'Mẹo để sửa đúng',
+        blocks: [
+          {
+            list: [
+              'Tô rộng hơn chỗ sai một chút để AI có chỗ nối vào phần còn lại của ảnh; tô quá rộng thì AI vẽ lại cả những chi tiết đúng.',
+              'Mỗi lần sửa một chỗ. Nhiều chỗ sai thì sửa lần lượt, mỗi lần một vùng.',
+              'Chữ trong vùng đã tô có thể vẫn sai chính tả: hãy đọc lại chữ trên ảnh trước khi đăng bán.',
+            ],
+          },
+        ],
+      },
+      {
+        title: 'Câu hỏi thường gặp',
+        blocks: [
+          {
+            faq: [
+              ['Một lần sửa tốn bao nhiêu?', `${APP_COST} Mỗi lần chạy tạo một ảnh.`],
+              ['Phần ngoài vùng tô có đổi không?', 'Chỉ vùng đã tô được vẽ lại. Ảnh vẫn được lưu lại thành ảnh mới, nên có thể có sai khác rất nhỏ ở một vài điểm ảnh bên ngoài vùng tô; bằng mắt thường gần như không thấy.'],
+              ['Tô bằng bàn phím được không?', 'Chưa: việc tô cần chuột, màn hình cảm ứng hoặc bút. Các nút Xoá nét cuối, Xoá hết và Xong bấm được bằng bàn phím.'],
+            ],
+          },
+        ],
+      },
+    ],
+  },
   'storyboard-video': {
     title: 'Video sản phẩm nhiều cảnh từ một ý tưởng',
     sections: [

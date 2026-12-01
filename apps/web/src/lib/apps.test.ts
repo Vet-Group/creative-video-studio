@@ -2,8 +2,9 @@ import { FEATURE_PROMPTS, PRODUCT_VIEWS } from '@cvs/core/models';
 import { FEATURES } from '@cvs/db';
 import { describe, expect, it } from 'vitest';
 import { APP_ABOUT } from './about-apps';
+import { basePrompt } from './prompt-limit';
 import { GARMENT_PRESETS, POSE_PRESETS, POSES } from './try-on-stock';
-import { APPS, appBySlug, appInputs, appReason, type AppDraft, BATCH_FEATURES, breedSwapPrompt, cleanName, colorLabel, csvNames, DEFAULT_VIEWS, DOG_BREEDS, filterApps, EDIT_BACKGROUNDS, HOOK_EFFECTS, hookEffect, hookEffectPrompt, hookReason, isBatchId, isHexColor, isNewApp, itemLabel, itemPrompt, JOB_APPS, jobImages, KEEP_MODEL, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, MAX_MODELS, MAX_PICTURES, MAX_POSES, MOCKUP_PRODUCTS, mockupPrompt, motionReason, nameColumn, nameOk, nameSwapPrompt, OWN_POSE, parseHexColor, parseNames, PET_STYLES, petPortraitPrompt, POSE_BACKGROUNDS, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt, REF_POSE, relatedApps, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, videoEditPrompt, videoEditReason, VIEW_LABELS, visibleApps } from './apps';
+import { APPS, appBySlug, appInputs, appReason, type AppDraft, BATCH_FEATURES, breedSwapPrompt, cleanName, clearMaskAfter, colorLabel, csvNames, DEFAULT_VIEWS, DOG_BREEDS, filterApps, EDIT_BACKGROUNDS, HOOK_EFFECTS, hookEffect, hookEffectPrompt, hookReason, isBatchId, isHexColor, isNewApp, itemLabel, itemPrompt, JOB_APPS, jobImages, KEEP_MODEL, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, MAX_MODELS, MAX_PICTURES, MAX_POSES, MOCKUP_PRODUCTS, mockupPrompt, motionReason, nameColumn, nameOk, nameSwapPrompt, OWN_POSE, parseHexColor, parseNames, PET_STYLES, petPortraitPrompt, POSE_BACKGROUNDS, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt, REF_POSE, relatedApps, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, videoEditPrompt, videoEditReason, VIEW_LABELS, visibleApps } from './apps';
 import { byPacks, PACKS, packState } from './seasons';
 
 const img = (id: string) => ({ id });
@@ -11,12 +12,12 @@ const draft = (images: string[][], prompt = '', maxImages = 2): AppDraft => ({ i
 const reason = (slug: string, images: string[][], prompt?: string, maxImages?: number) => appReason(appBySlug(slug)!, draft(images, prompt, maxImages));
 
 describe('the app list', () => {
-  it('has twenty-six apps with unique slugs, known features and (for the built image apps) a default prompt', () => {
-    expect(APPS).toHaveLength(26);
-    expect(new Set(APPS.map((a) => a.slug)).size).toBe(26);
+  it('has twenty-seven apps with unique slugs, known features and (for the built image apps) a default prompt', () => {
+    expect(APPS).toHaveLength(27);
+    expect(new Set(APPS.map((a) => a.slug)).size).toBe(27);
     for (const a of APPS) {
       expect(FEATURES as readonly string[]).toContain(a.feature);
-      if (!a.soon && a.feature !== 'motion_control' && a.feature !== 'media_optimizer' && a.feature !== 'fashion_model' && !['breed_swap', 'pet_portrait', 'mockup_pack', 'name_swap', 'pose_generator', 'product_recolor', 'listing_set', 'hook_effect', 'video_edit'].includes(a.feature) && a.slug !== 'smart-remake' && a.slug !== 'storyboard-video') expect(FEATURE_PROMPTS).toHaveProperty(a.feature);
+      if (!a.soon && a.feature !== 'motion_control' && a.feature !== 'media_optimizer' && a.feature !== 'fashion_model' && !['breed_swap', 'pet_portrait', 'mockup_pack', 'name_swap', 'pose_generator', 'product_recolor', 'listing_set', 'hook_effect', 'video_edit', 'area_fix'].includes(a.feature) && a.slug !== 'smart-remake' && a.slug !== 'storyboard-video') expect(FEATURE_PROMPTS).toHaveProperty(a.feature);
     }
   });
 
@@ -24,13 +25,13 @@ describe('the app list', () => {
     expect(appBySlug('smart-remake')).toMatchObject({ slots: [], feature: 'video', category: 'video' });
   });
 
-  it('offers Smart Remake only when its flags are on: the first twenty-five apps keep their places and it comes last', () => {
-    expect(visibleApps(false)).toHaveLength(25);
+  it('offers Smart Remake only when its flags are on: the first twenty-six apps keep their places and it comes last', () => {
+    expect(visibleApps(false)).toHaveLength(26);
     expect(visibleApps(false).map((a) => a.slug)).not.toContain('smart-remake');
     expect(visibleApps(true).at(-1)!.slug).toBe('smart-remake');
-    expect(filterApps('all', '')).toHaveLength(25); // off unless asked for
+    expect(filterApps('all', '')).toHaveLength(26); // off unless asked for
     expect(filterApps('video', '').map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit', 'storyboard-video']);
-    expect(filterApps('all', '', true)).toHaveLength(26);
+    expect(filterApps('all', '', true)).toHaveLength(27);
     expect(filterApps('video', '', true).map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit', 'storyboard-video', 'smart-remake']);
     expect(filterApps('all', 'remake', true).map((a) => a.slug)).toEqual(['smart-remake']);
     expect(filterApps('all', 'remake')).toEqual([]);
@@ -124,7 +125,7 @@ describe('relatedApps', () => {
 
   it('offers the next apps of the same group, wrapping round the list', () => {
     expect(slugs('character-swap')).toEqual(['model-swap', 'face-swap', 'jewelry-try-on']);
-    expect(slugs('listing-set')).toEqual(['print-fix', 'seamless-pattern', 'background-changer']);
+    expect(slugs('listing-set')).toEqual(['print-fix', 'seamless-pattern', 'area-fix']);
   });
 
   it('tops a group of one up with photo apps, offers Smart Remake only when it is on, and nothing for an unknown page', () => {
@@ -138,8 +139,8 @@ describe('relatedApps', () => {
 
 describe('filterApps', () => {
   it('filters by category and by name or description, ignoring accents and case', () => {
-    expect(filterApps('all', '')).toHaveLength(25);
-    expect(filterApps('all', '').at(-1)!.slug).toBe('seamless-pattern'); // ours comes after the live apps, which keep their order
+    expect(filterApps('all', '')).toHaveLength(26);
+    expect(filterApps('all', '').at(-1)!.slug).toBe('area-fix'); // ours comes after the live apps, which keep their order
     expect(filterApps('fashion', '').map((a) => a.slug)).toEqual(['character-swap', 'model-swap', 'face-swap', 'jewelry-try-on', 'lingerie-try-on', 'ai-fashion-model', 'pose-generator']);
     expect(filterApps('video', '').map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit', 'storyboard-video']);
     expect(filterApps('all', 'DOI NEN').map((a) => a.slug)).toEqual(['background-changer']);
@@ -858,7 +859,7 @@ describe('Sửa lại hình in', () => {
     const slugs = APPS.map((a) => a.slug);
     expect(slugs.indexOf('seamless-pattern')).toBe(slugs.indexOf('print-fix') + 1);
     expect(app).toMatchObject({ feature: 'print_fix', category: 'photo', name: 'Sửa lại hình in', prompt: 'optional', added: '2026-11-27', notePlaceholder: 'Ví dụ: hình in ở lưng áo, hoặc chỉ sửa dòng chữ trên ngực' });
-    expect(APPS.filter((a) => a.notePlaceholder).map((a) => a.slug)).toEqual(['print-fix', 'seamless-pattern']); // the other note boxes keep the generic placeholder
+    expect(APPS.filter((a) => a.notePlaceholder).map((a) => a.slug)).toEqual(['print-fix', 'seamless-pattern', 'area-fix']); // the other note boxes keep the generic placeholder
     expect(app.slots.map((s) => [s.label, s.inputLabel, !!s.optional, !!s.many])).toEqual([['Ảnh cần sửa', 'Ảnh cần sửa hình in', false, false], ['File design gốc', 'Ảnh design gốc', false, false]]);
     expect(JOB_APPS.map((a) => a.slug)).toContain('print-fix');
     expect(BATCH_FEATURES).not.toContain('print_fix'); // one job per Run
@@ -891,9 +892,9 @@ describe('Sửa lại hình in', () => {
 
 describe('Ảnh lặp liền mạch', () => {
   const app = appBySlug('seamless-pattern')!;
-  it('sits after the print fix and before Smart Remake, as a photo app on its own feature, new from 2026-11-28, with one optional motif slot, a description box, a resolution field and a square tile', () => {
+  it('sits after the print fix and before the area fix, as a photo app on its own feature, new from 2026-11-28, with one optional motif slot, a description box, a resolution field and a square tile', () => {
     const slugs = APPS.map((a) => a.slug);
-    expect(slugs.indexOf('smart-remake')).toBe(slugs.indexOf('seamless-pattern') + 1);
+    expect(slugs.indexOf('area-fix')).toBe(slugs.indexOf('seamless-pattern') + 1);
     expect(app).toMatchObject({ feature: 'seamless_pattern', category: 'photo', name: 'Ảnh lặp liền mạch', prompt: 'optional', added: '2026-11-28', fixedRatio: '1:1', resolution: true, notePlaceholder: 'Ví dụ: hoa cúc vàng nhỏ trên nền xanh navy' });
     expect(APPS.filter((a) => a.fixedRatio).map((a) => a.slug)).toEqual(['seamless-pattern']);
     expect(app.slots.map((s) => [s.label, s.inputLabel, !!s.optional, !!s.many])).toEqual([['Hoạ tiết (tuỳ chọn)', 'Ảnh hoạ tiết', true, false]]);
@@ -929,5 +930,55 @@ describe('the storyboard video app', () => {
     expect(appBySlug('storyboard-video')).toMatchObject({ feature: 'video', category: 'video', name: 'Video theo kịch bản', slots: [], added: '2026-12-01' });
     expect(JOB_APPS.map((a) => a.slug)).not.toContain('storyboard-video');
     expect(filterApps('all', 'kich ban').map((a) => a.slug)).toEqual(['storyboard-video']);
+  });
+});
+
+describe('Sửa bằng cọ', () => {
+  const app = appBySlug('area-fix')!;
+  it('sits after the seamless pattern and before Smart Remake, as a photo app on its own feature, new from 2026-12-01, with the photo first and a painted mask second', () => {
+    const slugs = APPS.map((a) => a.slug);
+    expect(slugs.indexOf('smart-remake')).toBe(slugs.indexOf('area-fix') + 1);
+    expect(app).toMatchObject({ feature: 'area_fix', category: 'photo', name: 'Sửa bằng cọ', prompt: 'required', added: '2026-12-01', notePlaceholder: 'Ví dụ: chữ VET GROUP in phẳng màu trắng, đúng như ảnh gốc' });
+    expect(app.slots.map((s) => [s.label, s.inputLabel, !!s.optional, !!s.many, !!s.mask])).toEqual([['Ảnh cần sửa', 'Ảnh cần sửa bằng cọ', false, false, false], ['Vùng cần sửa', 'Vùng cần sửa', false, false, true]]);
+    expect(APPS.filter((a) => a.slots.some((s) => s.mask)).map((a) => a.slug)).toEqual(['area-fix']);
+    expect(JOB_APPS.map((a) => a.slug)).toContain('area-fix');
+    expect(BATCH_FEATURES).not.toContain('area_fix'); // one job per Run
+    expect(FEATURE_PROMPTS).not.toHaveProperty('area_fix'); // the member's words are the whole prompt
+    expect(isNewApp(app, Date.parse('2026-12-01T23:30:00+07:00'))).toBe(true);
+    expect(filterApps('all', 'inpaint').map((a) => a.slug)).toEqual(['area-fix']);
+    expect(filterApps('all', 'sua vung').map((a) => a.slug)).toEqual(['area-fix']);
+  });
+
+  it('asks for the photo, then the painted area, then what to draw there, and sends both images in that order with the words trimmed', () => {
+    expect(reason('area-fix', [[], []], 'chữ')).toBe('Tải lên ảnh: Ảnh cần sửa.');
+    expect(reason('area-fix', [['p'], []], 'chữ')).toBe('Tô vùng cần sửa trên ảnh.');
+    expect(reason('area-fix', [['p'], ['m']])).toBe('Nhập điều cần vẽ ở vùng đã tô.');
+    expect(reason('area-fix', [['p'], ['m']], '   ')).toBe('Nhập điều cần vẽ ở vùng đã tô.');
+    expect(reason('area-fix', [['p'], ['m']], 'chữ VET GROUP')).toBeNull();
+    expect(reason('area-fix', [['p'], ['m']], 'chữ VET GROUP', 1)).toBe('Mô hình này nhận tối đa 1 ảnh.');
+    expect(appInputs(app, { images: [[img('p')], [img('m')]], prompt: ' chữ VET GROUP ' })).toEqual({ assetIds: ['p', 'm'], prompt: 'chữ VET GROUP' });
+  });
+
+  it('puts the member’s words to the model as they are, with no fixed instruction before them', () => {
+    expect(basePrompt('area_fix', 'chữ VET GROUP in phẳng màu trắng')).toBe('chữ VET GROUP in phẳng màu trắng');
+    expect(basePrompt('area_fix', undefined)).toBeUndefined();
+  });
+});
+
+describe('the area fix mask', () => {
+  const app = appBySlug('area-fix')!;
+  const slots = (photo: string[], mask: string[]) => [photo, mask];
+
+  it('goes when the member replaces or removes the photo before it, whatever its id, and only then', () => {
+    const before = slots(['photo-a'], ['mask-a']);
+    expect(clearMaskAfter(app, [['photo-b'], ['mask-a']], 0)).toEqual([['photo-b'], []]); // replaced: the same mask id is no excuse, as byte-identical masks share an id
+    expect(clearMaskAfter(app, [[], ['mask-a']], 0)).toEqual([[], []]); // removed
+    expect(clearMaskAfter(app, before, 1)).toBe(before); // painting or removing the mask itself keeps the photo and the mask slot as they are
+    expect(clearMaskAfter(appBySlug('print-fix')!, [['p'], ['d']], 0)).toEqual([['p'], ['d']]); // an app with no mask slot is untouched
+  });
+
+  it('is kept by a refill, which sets both slots from the job and never goes through the member’s changes, even when the mask is the one the page already holds', () => {
+    const job = ['photo-b', 'mask-a'].map((id) => ({ id }));
+    expect(splitImages(app, job)).toEqual([[{ id: 'photo-b' }], [{ id: 'mask-a' }]]);
   });
 });

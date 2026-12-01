@@ -20,6 +20,8 @@ const IMAGE_TOOLS = (
     // Any result that may show the seller's printed product, a clip's first frame too; not a cutout or an upscale (its print is the source's), nor an AI model, a pet portrait (a design itself),
     // jewelry or lingerie, nor a hook effect, whose first frame is the start of the effect and whose remake would lose it.
     { slug: 'print-fix', icon: 'edit', not: ['background_remover', 'image_upscale', 'fashion_model', 'pet_portrait', 'jewelry_try_on', 'lingerie_try_on', 'hook_effect'], video: true },
+    // Paint over one wrong area of any image result (the automatic product check's flag, a garbled word) and say what belongs there.
+    { slug: 'area-fix', icon: 'wand' },
   ] as Tool[]
 ).flatMap(({ slug, ...tool }) => {
   const app = appBySlug(slug);
@@ -32,7 +34,7 @@ export const resultTools = (feature: string, video = false): string[] =>
 
 /**
  * Background Remover, Image Upscale, Background Changer and Reframe on an image result (the member's own on a History card, any member's in a Library detail), except the one that made it,
- * the pose generator on an AI model's or a Try On's result, and the print fix on a result that may show a print (`video`: `assetId` is a clip's poster, its first frame): the
+ * the pose generator on an AI model's or a Try On's result, the print fix on a result that may show a print (`video`: `assetId` is a clip's poster, its first frame) and the area fix: the
  * result is copied into a new input of the member's (POST /api/assets/copy), which the app's page puts in its first slot.
  * `act` runs the copy and shows its failure, as the caller's other actions do.
  */

@@ -720,7 +720,7 @@ describe('POST /api/jobs for an image feature', () => {
       ['app-up', 'image_upscale', 1, 'auto'], ['app-face', 'face_swap', 2, 'auto'], ['app-rm', 'background_remover', 1, 'auto'], ['app-jewel', 'jewelry_try_on', 4, 'auto'], ['app-lingerie', 'lingerie_try_on', 4, 'auto'], ['app-fashion', 'fashion_model', 1, '3:4,auto'],
       ['app-angles', 'multi_angle', 1, 'auto'], ['app-breeds', 'breed_swap', 1, 'auto'], ['app-pets', 'pet_portrait', 1, 'auto'], ['app-mockups', 'mockup_pack', 3, 'auto'], ['app-names', 'name_swap', 1, 'auto'],
       ['app-poses', 'pose_generator', 2, 'auto'], ['app-recolor', 'product_recolor', 2, 'auto'], ['app-listing', 'listing_set', 2, 'auto'],
-      ['app-print', 'print_fix', 3, 'auto'],
+      ['app-print', 'print_fix', 3, 'auto'], ['app-area', 'area_fix', 3, 'auto'],
     ];
     beforeAll(async () => {
       for (const [id, feature, max, ratios] of appModels) {
@@ -774,6 +774,15 @@ describe('POST /api/jobs for an image feature', () => {
       const noted = await app('print_fix', 2, { prompt: ' hình in ở lưng áo ', params: { resolution: '1K', brief: 'hình in ở lưng áo' } });
       expect([noted.status, noted.job?.prompt, noted.job?.params]).toEqual([201, `${FEATURE_PROMPTS.print_fix}. hình in ở lưng áo`, { resolution: '1K', brief: 'hình in ở lưng áo' }]);
       expect((await app('print_fix', 2, { params: { resolution: '1K', color: '#111111' } })).error).toBe('params may hold only resolution, quality, thinking and brief, as text');
+    });
+
+    test('the area fix takes exactly two images, the photo then its mask, even on a model that takes more, and a prompt that goes to the model as written', async () => {
+      const refused = 'the area fix takes exactly two images: the photo to fix, then its mask';
+      expect(await app('area_fix', 1, { prompt: 'chữ VET GROUP' })).toMatchObject({ status: 400, error: refused });
+      expect(await app('area_fix', 3, { prompt: 'chữ VET GROUP' })).toMatchObject({ status: 400, error: refused });
+      for (const prompt of [undefined, '', '   ']) expect(await app('area_fix', 2, { prompt })).toMatchObject({ status: 400, error: 'the area fix needs a prompt: what to draw in the painted area' });
+      const ok = await app('area_fix', 2, { prompt: ' chữ VET GROUP in phẳng màu trắng ', params: { resolution: '1K', brief: 'chữ VET GROUP in phẳng màu trắng' } });
+      expect([ok.status, ok.job]).toEqual([201, { feature: 'area_fix', model: 'app-area', prompt: 'chữ VET GROUP in phẳng màu trắng', aspect: 'auto', params: { resolution: '1K', brief: 'chữ VET GROUP in phẳng màu trắng' } }]);
     });
 
     test('the seamless pattern takes a motif photo, a description or both, at most one image, ratio 1:1 at 1K or 2K only, and is estimated at two images', async () => {

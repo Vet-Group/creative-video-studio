@@ -344,6 +344,19 @@ describe('fal image submit', () => {
       });
     });
 
+    test('Bria GenFill sends the photo, then its mask read to follow the photo, and the prompt as written; it needs both and a prompt', async () => {
+      const genfill = app('fal-ai/bria/genfill', '0.04');
+      expect((await bodyFor(req(genfill, { ...two, prompt: 'chữ VET GROUP in phẳng', ratio: 'auto' }))).body).toEqual({ image_url: 'https://img/1.jpg', mask_url: 'https://img/2.jpg', prompt: 'chữ VET GROUP in phẳng', num_images: 1 });
+      // Each is inlined in slot order; the photo is read upright, as the member saw it to paint, and only the mask is read with the photo named, so the reader gives it the size the photo is sent at.
+      const reads: [string, unknown][] = [];
+      const readImage = async (url: string, opts?: { like?: string; upright?: boolean }) => (reads.push([url, opts]), { bytes: new Uint8Array([1, 2, 3]), contentType: 'image/png' });
+      const sent = (await bodyFor(req(genfill, { imageUrls: ['asset://photo', 'asset://mask'], prompt: 'x', ratio: 'auto' }), readImage)).body;
+      expect(sent).toMatchObject({ image_url: 'data:image/png;base64,AQID', mask_url: 'data:image/png;base64,AQID' });
+      expect(reads).toEqual([['asset://photo', { upright: true }], ['asset://mask', { like: 'asset://photo' }]]);
+      await refuses(req(genfill, { ...one, prompt: 'x', ratio: 'auto' }), /photo and its mask/);
+      await refuses(req(genfill, { ...two, prompt: '  ', ratio: 'auto' }), /needs a prompt/);
+    });
+
     test('Background Remover sends the image only, even if a prompt is stored', async () => {
       expect((await bodyFor(req(app('fal-ai/bria/background/remove', '0.018'), { ...one, prompt: FEATURE_PROMPTS.background_remover, ratio: 'auto' }))).body).toEqual({ image_url: 'https://img/1.jpg' });
     });

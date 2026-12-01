@@ -1,0 +1,14 @@
+/* The photo with a canvas over it: the strokes are drawn opaque and faded as a whole, so crossing strokes do not darken. The stage keeps the photo's shape and fits the dialog (at most 60 vh tall). */
+.stage { position: relative; min-height: 160px; margin: 12px auto; max-width: 100%; border-radius: 12px; overflow: hidden; background: var(--fill); }
+.stage img, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.stage img { object-fit: fill; user-select: none; }
+.stage canvas { opacity: .55; cursor: crosshair; touch-action: none; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tools button { min-height: 36px; margin: 0; }
+.done { margin-left: auto; }
+/* Phones and touch screens: 44 px taps for the buttons and the brush sizes. */
+@media (max-width: 480px), (pointer: coarse) {
+  .tools { row-gap: 12px; }
+  .tools button, .brushes label { min-height: 44px; }
+  .brushes label { display: inline-flex; align-items: center; }
+}
