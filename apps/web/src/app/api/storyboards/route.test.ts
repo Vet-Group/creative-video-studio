@@ -263,6 +263,7 @@ describe('POST /api/storyboards/:id/images', () => {
     let jobs = await jobsOf(imageBatch);
     expect(jobs.map((j) => [j.feature, j.model, j.params.resolution])).toEqual([['image', 'sb-image', '1K']]);
     expect(await sent(jobs[0].id)).toEqual({ prompt: `the product on a table, take 1 ${cast} ${STORYBOARD_KEEP}`, input_asset_ids: ['prod'] });
+    expect((await boardOf(id)).scenes.map((s: { waiting?: boolean }) => !!s.waiting)).toEqual([false, true, true]); // the page asks for them, after a reload too
     // The rest wait while scene 1's still is being made, then go with a copy of it after the product photo.
     const early = await doImages(id, { rev: 1 });
     expect([early.status, await errorOf(early)]).toEqual([409, 'Ảnh cảnh 1 đang được tạo. Các cảnh còn lại sẽ được tạo khi ảnh này xong.']);
@@ -277,8 +278,24 @@ describe('POST /api/storyboards/:id/images', () => {
     expect(two.input_asset_ids).toHaveLength(2);
     expect(two.input_asset_ids[0]).toBe('prod');
     expect(three.input_asset_ids).toEqual(two.input_asset_ids);
-    expect((await boardOf(id)).scenes.map((s: { redos: number }) => s.redos)).toEqual([0, 0, 0]);
+    expect((await boardOf(id)).scenes.map((s: { redos: number; waiting?: boolean }) => [s.redos, !!s.waiting])).toEqual(Array(3).fill([0, false]));
     expect((await ledgerOf(imageBatch)).map((c) => c.usd)).toEqual(['0.0420', '0.0420', '0.0420']);
+  });
+
+  test('a still sent with scene 1’s still is priced with its second input on a model that charges per input', async () => {
+    await pool.query(
+      `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, image_prices, sources, enabled) values
+         ('sb-seed', 'fal', 'bytedance/seedream/v5.5/edit', 'Seed', 'image', '{image}', '{9:16}', '{}', 10, '{"1K": "0.0300"}', '{}', true)`,
+    );
+    try {
+      expect(await sceneImageModel(pool, '9:16', await falBalance())).toMatchObject({ id: 'sb-seed', estimateUsd: '0.0300', anchoredUsd: '0.0420', maxImages: 10 });
+      const { id } = await board();
+      expect(await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()).toMatchObject({ imageUsd: '0.0300', imageAnchoredUsd: '0.0420' });
+      await pool.query(`update model_configs set max_images = 1 where id = 'sb-seed'`);
+      expect(await sceneImageModel(pool, '9:16', await falBalance())).toMatchObject({ anchoredUsd: '0.0300' });
+    } finally {
+      await pool.query(`update model_configs set enabled = false where id = 'sb-seed'`);
+    }
   });
 
   test('a redo of scene 1 makes its still alone without the anchor; a redo of a later scene takes scene 1’s still, unless the image model takes one image', async () => {
@@ -555,7 +572,7 @@ describe('review fixes: a made job always keeps its scene, and a scene being sub
     );
     try {
       await pool.query('update settings set vertex_active_project = null where id = 1');
-      expect(await sceneImageModel(pool, '9:16', await falBalance())).toEqual({ id: 'sb-fimg', resolution: '1K', estimateUsd: '0.0300', maxImages: 2 });
+      expect(await sceneImageModel(pool, '9:16', await falBalance())).toEqual({ id: 'sb-fimg', resolution: '1K', estimateUsd: '0.0300', maxImages: 2, anchoredUsd: '0.0300' });
     } finally {
       await pool.query(`update model_configs set enabled = false where id in ('sb-vimg', 'sb-fimg')`);
     }

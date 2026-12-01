@@ -15,8 +15,8 @@ import { boardView, clearSubmitting, IMAGES_FULL, imagesSent, isFailed, notFound
  * The scenes are claimed under the board's lock (rev + 1 and a `submitting` mark on each), so two requests at once make the images once; the jobs are made after the
  * lock is let go, and each id (with its redo) is stored on its scene as soon as its job exists. A job the jobs route refuses stops the rest and its answer is returned
  * (the batch limit in Vietnamese); the images made before it are kept.
- * Same person and setting across scenes: without `scene`, scene 1 goes first and alone while it has no image (the page asks for the rest once it succeeded), and the
- * rest wait while it is being made. Any image of scenes 2..N is sent with scene 1's still, when it has succeeded and the image model takes 2 inputs, copied into an
+ * Same person and setting across scenes: without `scene`, scene 1 goes first and alone while it has no image, the rest marked `waiting` (the page asks for them once
+ * it succeeded, after a reload too), and the rest are refused while it is being made. Any image of scenes 2..N is sent with scene 1's still, when it has succeeded and the image model takes 2 inputs, copied into an
  * input (copyResult, as a render copies each still) as the second image after the product photo, with STORYBOARD_ANCHOR in its prompt.
  */
 export async function POST(request: Request, { params }: RouteContext) {
@@ -53,15 +53,18 @@ export async function POST(request: Request, { params }: RouteContext) {
     } else {
       targets = b.scenes.filter((s) => !s.imageJobId && !submittingNow(s));
       if (targets.length === 0) return refuse('Mọi cảnh đã có ảnh.');
-      if (targets[0] === first) targets = [first];
-      else if (submittingNow(first) || (firstJob && firstJob.status !== 'succeeded' && !isFailed(firstJob.status))) return refuse('Ảnh cảnh 1 đang được tạo. Các cảnh còn lại sẽ được tạo khi ảnh này xong.');
+      if (targets[0] === first) {
+        for (const s of targets.slice(1)) await patchScene(tx, id, s.key, { waiting: true });
+        targets = [first];
+      } else if (submittingNow(first) || (firstJob && firstJob.status !== 'succeeded' && !isFailed(firstJob.status))) return refuse('Ảnh cảnh 1 đang được tạo. Các cảnh còn lại sẽ được tạo khi ảnh này xong.');
     }
     if ((await imagesSent(tx, b)) + targets.length > MAX_BATCH) return refuse(IMAGES_FULL);
     const model = await sceneImageModel(tx, b.aspect, fal);
     if (!model) return refuse('Chưa có mô hình ảnh nào làm được tỉ lệ này.');
     await tx.query('update storyboards set rev = rev + 1 where id = $1', [id]);
     const at = new Date().toISOString();
-    for (const s of targets) await patchScene(tx, id, s.key, { submitting: at });
+    // A claimed scene waits no more, so a job the jobs route refuses is not asked for again by itself.
+    for (const s of targets) await patchScene(tx, id, s.key, { submitting: at }, ['waiting']);
     const anchor = model.maxImages >= 2 && firstJob?.status === 'succeeded' && !firstJob.gone ? firstJob.output_asset_id : null;
     return { targets, model, aspect: b.aspect, product: b.product_asset_id, batch: b.image_batch, storeId: b.store_id, first: first.key, anchor };
   });

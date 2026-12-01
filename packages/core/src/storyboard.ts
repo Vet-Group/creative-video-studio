@@ -42,6 +42,8 @@ export interface StoryboardScene extends StoryboardSceneText {
    * no board-level jsonb for it, so each scene's image prompt carries it.
    */
   cast?: string;
+  /** The first stills began with scene 1 alone: this scene's first image is made once scene 1's still succeeded (apps/web images route and StoryboardApp). */
+  waiting?: boolean;
   /** The image no longer matches a rewritten prompt. */
   stale?: boolean;
   imageJobId?: string;

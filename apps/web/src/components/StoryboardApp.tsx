@@ -58,6 +58,8 @@ interface Scene {
   stale: boolean;
   /** A render or a retry is still sending this scene's clip (or a request its still): its retry waits. */
   submitting: boolean;
+  /** Its first still is made once scene 1's still succeeded (images route). */
+  waiting: boolean;
   redosLeft: number;
   imageJob: SceneJob | null;
   clipJob: SceneJob | null;
@@ -88,6 +90,8 @@ export interface Board {
   clipUsd: string | null;
   totalUsd: string | null;
   imageUsd: string | null;
+  /** A still of scenes 2..N, sent with scene 1's still as a second image. */
+  imageAnchoredUsd: string | null;
   imagesLeft: number;
   clipsToday: { used: number; cap: number };
   joinBlocker: string | null;
@@ -107,6 +111,12 @@ const failed = (j: SceneJob | null) => !!j && (['failed', 'failed_unknown', 'tim
 /** Polling: every 4 s while the AI writes or a still is being made or sent (at most 45 reads), every 10 s while the clips are made or joined (30 minutes), else none. */
 export const pollPlan = (b: Board | null): { ms: number; tries: number } | null =>
   !b ? null : b.status === 'writing' || (b.status === 'draft' && b.scenes.some((x) => x.submitting || (x.imageJob && RUNNING.includes(x.imageJob.status)))) ? { ms: 4000, tries: 45 } : b.status === 'rendering' || b.status === 'joining' ? { ms: 10_000, tries: 180 } : null;
+
+/** Whether the page asks for the waiting scenes' first stills now: a draft whose scene 1 still succeeded, with a waiting scene that has no still yet. */
+export const restDue = (b: Board): boolean => {
+  const first = b.scenes[0]?.imageJob;
+  return b.status === 'draft' && first?.status === 'succeeded' && !first.gone && b.scenes.some((x) => x.waiting && !x.imageJob && !x.submitting);
+};
 
 /** What a clip chip says. */
 export const clipLabel = (j: SceneJob | null): string => (!j ? 'Chưa có clip' : failed(j) ? 'Lỗi' : j.status === 'succeeded' ? 'Xong' : j.status === 'running' ? 'Đang làm' : 'Đang chờ');
@@ -170,8 +180,8 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
   const latest = useRef<Board | null>(null);
   const selected = useRef<string | null>(boardId);
   const saving = useRef<Promise<unknown>>(Promise.resolve());
-  /** The board whose first stills began with scene 1 alone: the rest are asked for once its still is done (see the effect below). */
-  const rest = useRef<string | null>(null);
+  /** The board and rev the waiting scenes' stills were last asked for at, so a refusal is not asked again by itself. */
+  const asked = useRef('');
   const ideaId = useId();
   const aspectId = useId();
   const reasonId = useId();
@@ -234,13 +244,12 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
     };
   }, [board?.id, planKey, reloads]);
 
-  // The first stills make scene 1 alone (images route); once its still succeeded the rest are made with it as their second image, so they show the same person and
-  // setting. A failed still stops here: the button makes the rest. A redo of scene 1 never sets `rest`, so it redoes no other scene.
+  // The first stills make scene 1 alone and mark the rest waiting (images route); once its still succeeded they are asked for, with it as their second image, also
+  // after a reload. A redo of scene 1 marks no scene, so it redoes no other one.
   useEffect(() => {
-    const first = board?.scenes[0];
-    if (!board || !first || rest.current !== board.id || busy || first.submitting || !first.imageJob || RUNNING.includes(first.imageJob.status)) return;
-    rest.current = null;
-    if (first.imageJob.status === 'succeeded' && board.status === 'draft' && board.scenes.some((x) => !x.imageJob)) void act('/images');
+    if (!board || busy || !restDue(board) || asked.current === `${board.id}:${board.rev}`) return;
+    asked.current = `${board.id}:${board.rev}`;
+    void act('/images');
   }, [board, busy]);
 
   /** Sends one change to the board and shows the board it answers with; a refusal shows its reason and reads the board again. */
@@ -253,7 +262,6 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
     try {
       const answer = await sendAction(b, path, body, method, () => selected.current);
       if (answer) show(answer);
-      if (answer && path === '/images' && body.scene === undefined && answer.scenes.some((x) => !x.imageJob)) rest.current = answer.id;
     } catch (e) {
       if (selected.current !== b.id) return; // a refusal for a board no longer open
       setError(boardError(e, 'Không thực hiện được, hãy thử lại.'));
@@ -479,6 +487,8 @@ export function BoardView({
   const missing = b.scenes.filter((x) => !x.imageJob).length;
   // The rest wait for scene 1's still, which they take as their second image (images route).
   const firstMaking = !!b.scenes[0] && (b.scenes[0].submitting || (!!b.scenes[0].imageJob && RUNNING.includes(b.scenes[0].imageJob.status)));
+  const imageUsdOf = (i: number) => (i === 0 ? b.imageUsd : (b.imageAnchoredUsd ?? b.imageUsd));
+  const missingUsd = b.scenes.reduce((sum, x, i) => sum + (x.imageJob ? 0 : Number(imageUsdOf(i))), 0);
   const reason = draft ? renderReason(b) : null;
   const texts = b.scenes.map((x) => ({ key: x.key, vi: x.vi, image: x.image, motion: x.motion }));
   const clip = b.models.find((m) => m.id === b.modelId);
@@ -572,7 +582,7 @@ export function BoardView({
                 <div className={s.actions}>
                   {draft && x.imageJob && (
                     <button type="button" disabled={busy || imageRunning || x.redosLeft === 0 || b.imagesLeft === 0} onClick={() => onAct('/images', { scene: x.key })}>
-                      Tạo lại ảnh{b.imageUsd && ` – ${usd(b.imageUsd)}`} (còn {x.redosLeft} lần)
+                      Tạo lại ảnh{imageUsdOf(i) && ` – ${usd(imageUsdOf(i)!)}`} (còn {x.redosLeft} lần)
                     </button>
                   )}
                   {draft && (
@@ -605,7 +615,7 @@ export function BoardView({
             </button>
             {missing > 0 && (
               <button type="button" className="primary" disabled={busy || b.imagesLeft < missing || firstMaking} onClick={() => onAct('/images')}>
-                Tạo ảnh {missing} cảnh{b.imageUsd && ` – ${usd(Number(b.imageUsd) * missing)}`}
+                Tạo ảnh {missing} cảnh{b.imageUsd && ` – ${usd(missingUsd)}`}
               </button>
             )}
           </div>
