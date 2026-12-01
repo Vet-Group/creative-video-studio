@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { devNull } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { canSkipCi, checkPr, ciVerdict, IN_FLIGHT_SQL, parseInFlight, parseStatus, prsFromLog, ship, ShipError, summaryLine, TERMINAL, type Deps, type Options } from './ship-logic.ts';
+import { appSlugs, canSkipCi, CARD_ART_SCRIPT, checkPr, ciVerdict, IN_FLIGHT_SQL, missingCardArt, parseInFlight, parseStatus, prsFromLog, ship, ShipError, summaryLine, TERMINAL, type Deps, type Options } from './ship-logic.ts';
 
 const HEAD = 'a'.repeat(40);
 const MERGE = 'b'.repeat(40);
@@ -309,6 +309,75 @@ describe('ship', () => {
     const h = harness([[/gh pr view 5/, ok(pr({}, running))], [/git -C \/repo fetch/, ok()], [/rev-parse origin\/main/, ok(MAIN)], [/gh run list/, ok(JSON.stringify(green))], ...prod], { pr: 5, watch: true, dryRun: true });
     expect(await h.run()).toContain('would ship (#11, #12, #5)');
     expect(h.logs.join('\n')).toContain('would poll every 60 s');
+    expect(names(h.calls)).toEqual([]);
+  });
+});
+
+describe('card art check', () => {
+  const apps = readFileSync(join(import.meta.dirname, '../apps/web/src/lib/apps.ts'), 'utf8');
+  const listing = (slugs: string[]) => [...slugs.map((s) => `samples/app-${s}.jpg`), 'samples/app-x.mp4', 'done'].join('\n');
+
+  test('appSlugs reads every APPS entry of the real apps.ts and leaves out the flag-gated Smart Remake', () => {
+    const slugs = appSlugs(apps);
+    expect(slugs).toContain('storyboard-video');
+    expect(slugs).not.toContain('smart-remake');
+    // A reformat of apps.ts must not make the check silently shrink: every slug line but Smart Remake's is read.
+    expect(slugs).toHaveLength([...apps.matchAll(/^\s+slug: '/gm)].length - 1);
+    expect(appSlugs("    slug: 'a-b',\n    slug: 'smart-remake',\n  slug: 'c',")).toEqual(['a-b']);
+  });
+
+  test('missingCardArt lists the slugs without a .jpg and refuses an unfinished listing', () => {
+    expect(missingCardArt(['a', 'b'], listing(['a']))).toEqual(['b']);
+    expect(missingCardArt(['a', 'b'], listing(['a', 'b']))).toEqual([]);
+    expect(missingCardArt(['a'], 'samples/app-a.mp4\ndone\n')).toEqual(['a']);
+    expect(missingCardArt(['a'], 'samples/app-a.jpg\n')).toBeNull();
+    expect(missingCardArt(['a'], '')).toBeNull();
+  });
+
+  test('the host script only lists, prints no setting and has no double quote', () => {
+    expect(CARD_ART_SCRIPT).not.toContain('"');
+    expect(CARD_ART_SCRIPT).toContain('ListObjectsV2Command');
+    expect(CARD_ART_SCRIPT).not.toMatch(/Put|Delete|Copy/);
+    expect(CARD_ART_SCRIPT.match(/console\.\w+\([^)]*\)/g)).toEqual(['console.log(o.Key)', "console.log('done')", 'console.error(x.name)']);
+  });
+
+  const src = "    slug: 'a-b',\n    slug: 'c',\n";
+  const art = (handler: [RegExp, () => object]) => [[/git -C \/repo show .*apps\.ts/, ok(src)], handler] as [RegExp, () => object][];
+  const run = async (extra: [RegExp, () => object][]) => {
+    const h = harness([...extra, ...merged(), ...readback, ...prod.slice(0, 1), [/vet\.sh status/, statusSeq()], ...prod.slice(2)], { pr: 5 });
+    const result = await h.run();
+    return { logs: h.logs.join('\n'), calls: h.calls, result };
+  };
+
+  test('read-back warns about the apps without art and still succeeds', async () => {
+    const r = await run(art([/ssh .*samples\/app-/, ok('samples/app-a-b.jpg\ndone\n')]));
+    expect(r.logs).toContain('WARN: apps without card art app-<slug>.jpg: c');
+    expect(r.result).toContain('verified');
+    expect(r.calls).toContain(`git -C /repo show ${MERGE}:apps/web/src/lib/apps.ts`);
+    expect(r.calls.filter((c) => c.startsWith('ssh') && c.includes('node --env-file'))).toHaveLength(1);
+    expect(r.calls.find((c) => c.includes('node --env-file'))).toContain('/opt/creative-video-studio/node/bin/node --env-file=/opt/creative-video-studio/.env');
+  });
+
+  test('read-back says all apps have art when none is missing', async () => {
+    const r = await run(art([/ssh .*samples\/app-/, ok('samples/app-a-b.jpg\nsamples/app-c.jpg\ndone\n')]));
+    expect(r.logs).toContain('card art: all 2 apps have app-<slug>.jpg');
+  });
+
+  test('a card art check that cannot run is a WARN, not a failure', async () => {
+    const broken = await run(art([/ssh .*samples\/app-/, () => ({ code: 1, stderr: 'AccessDenied' })]));
+    expect(broken.logs).toContain('WARN: card art not checked, could not list samples on the host: AccessDenied');
+    const cutOff = await run(art([/ssh .*samples\/app-/, ok('samples/app-a-b.jpg\n')]));
+    expect(cutOff.logs).toContain('WARN: card art not checked');
+    const noSource = await run([[/git -C \/repo show .*apps\.ts/, () => ({ code: 128, stderr: 'fatal: path missing' })]]);
+    expect(noSource.logs).toContain('WARN: card art not checked, no app slugs found');
+    expect(noSource.result).toContain('verified');
+  });
+
+  test('a dry run prints the check for origin/main and changes nothing', async () => {
+    const h = harness([[/rev-parse origin\/main/, ok(MAIN)], [/git -C \/repo fetch/, ok()], [/gh run list/, ok(JSON.stringify(green))], ...art([/ssh .*samples\/app-/, ok('samples/app-c.jpg\ndone\n')]), ...prod], { dryRun: true });
+    await h.run();
+    expect(h.logs.join('\n')).toContain('WARN: apps without card art app-<slug>.jpg: a-b');
+    expect(h.calls).toContain(`git -C /repo show ${MAIN}:apps/web/src/lib/apps.ts`);
     expect(names(h.calls)).toEqual([]);
   });
 });
