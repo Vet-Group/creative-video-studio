@@ -11,6 +11,8 @@ export const STORYBOARD_IDEA_MAX = 500;
 export const STORYBOARD_VI_MAX = 200;
 /** The longest image or motion prompt kept from the writer; the render checks each against its model's own limit. */
 export const STORYBOARD_PROMPT_MAX = 1000;
+/** The longest cast line kept from the writer: with the image prompt, STORYBOARD_KEEP and STORYBOARD_ANCHOR it stays under an image model's usual 2000 characters. */
+export const STORYBOARD_CAST_MAX = 400;
 /** Image jobs per scene after its first (redo, re-image after a rewrite, retry of a failed image). */
 export const STORYBOARD_MAX_REDOS = 3;
 /** Scene writes (whole board or one scene) a member may make per ICT day, counted from the `llm:storyboard:%` ledger rows. */
@@ -22,6 +24,9 @@ export const STORYBOARD_TARGET_SECONDS = 5;
 export const STORYBOARD_KEEP =
   'Keep the product exactly as in the reference photo: the same shape, colours, print and text. If a person appears, keep their natural body proportions. Add no text, captions or logos.';
 
+/** Appended to the image prompt of scenes 2..N sent with scene 1's still as their second image, so every scene shows the same person and setting. */
+export const STORYBOARD_ANCHOR = 'The same person, outfit and setting as in image 2; the product exactly as in image 1, the product photo.';
+
 /** What the writer answers per scene: the seller's Vietnamese reading, the English image prompt and the English motion prompt. */
 export interface StoryboardSceneText {
   vi: string;
@@ -32,6 +37,13 @@ export interface StoryboardSceneText {
 /** One scene as the board keeps it (storyboards.scenes). Job states are always read from `jobs`. */
 export interface StoryboardScene extends StoryboardSceneText {
   key: string;
+  /**
+   * The board's cast line from the writer (who appears and the setting style they share, or '' with no person). Every scene holds the same line, as storyboards has
+   * no board-level jsonb for it, so each scene's image prompt carries it.
+   */
+  cast?: string;
+  /** The first stills began with scene 1 alone: this scene's first image is made once scene 1's still succeeded (apps/web images route and StoryboardApp). */
+  waiting?: boolean;
   /** The image no longer matches a rewritten prompt. */
   stale?: boolean;
   imageJobId?: string;
@@ -56,11 +68,16 @@ const RULES =
   'Per scene give "vi": one or two plain Vietnamese sentences (at most 200 characters) telling the seller what the scene shows; ' +
   '"image": an English prompt for the still (setting, people if any, framing, lighting) that names the product generically, never describing its colours, print or text, which the photo carries; ' +
   '"motion": one short English paragraph on how the camera and the subject move during the clip, with no cuts. ' +
+  'In each clip the motion begins a moment after the start and settles before the end, so the cuts between scenes land on calm frames. ' +
+  'Nothing is swapped within a scene: the props, the clothes and the product stay the same from start to end. Each scene has one clear camera move. ' +
   'No on-screen text, captions, logos or brand names. Never write Chinese or Japanese.';
 
-const WRITE_SYSTEM = `${RULES} You get a JSON object {"idea","aspect","seconds","product"}. Reply with only a JSON object {"scenes":[{"vi","image","motion"}]} of ${STORYBOARD_MIN_SCENES} to ${STORYBOARD_MAX_SCENES} scenes.`;
+const WRITE_SYSTEM =
+  `${RULES} Also give one "cast" for the whole board: one English line on whoever appears across the scenes (age range, gender, hair, and the outfit apart from the product) ` +
+  'and the setting style they share, so every still shows the same people in the same kind of place; an empty string when no person appears. ' +
+  `You get a JSON object {"idea","aspect","seconds","product"}. Reply with only a JSON object {"cast","scenes":[{"vi","image","motion"}]} of ${STORYBOARD_MIN_SCENES} to ${STORYBOARD_MAX_SCENES} scenes.`;
 
-const REWRITE_SYSTEM = `${RULES} You get a JSON object {"idea","aspect","seconds","product","scenes","rewrite"}: rewrite only the scene at index "rewrite" (0-based) so it fits between its neighbours. Reply with only a JSON object {"scenes":[{"vi","image","motion"}]} holding that one scene.`;
+const REWRITE_SYSTEM = `${RULES} You get a JSON object {"idea","aspect","seconds","product","cast","scenes","rewrite"}: rewrite only the scene at index "rewrite" (0-based) so it fits between its neighbours, with the people and setting of "cast". Reply with only a JSON object {"scenes":[{"vi","image","motion"}]} holding that one scene.`;
 
 const MAX_TOKENS = 2000;
 
@@ -86,26 +103,35 @@ export function parseStoryboard(text: string, min = STORYBOARD_MIN_SCENES, max =
   return scenes;
 }
 
+/** The writer's cast line, or '' when it gives none or writes Chinese or Japanese; read once parseStoryboard accepted the same answer. */
+export function parseCast(text: string): string {
+  const cast = str((JSON.parse(unfence(text)) as { cast?: unknown } | null)?.cast).slice(0, STORYBOARD_CAST_MAX);
+  return CJK.test(cast) ? '' : cast;
+}
+
 const userJson = (input: StoryboardInput, extra: object = {}) =>
   JSON.stringify({ idea: input.idea, aspect: input.aspect, seconds: input.seconds, product: input.product ?? 'the product', ...extra });
 
 /** A whole new board: fresh scene keys, no images or clips yet. Throws on a bad answer (the chat's cost is the caller's to book either way). */
 export async function writeStoryboard(input: StoryboardInput, chat: Chat): Promise<StoryboardScene[]> {
   const { text } = await chat(WRITE_SYSTEM, userJson(input), MAX_TOKENS);
-  return parseStoryboard(text).map((s) => ({ ...s, key: crypto.randomUUID().slice(0, 8), redos: 0 }));
+  const scenes = parseStoryboard(text);
+  const cast = parseCast(text);
+  return scenes.map((s) => ({ ...s, key: crypto.randomUUID().slice(0, 8), cast, redos: 0 }));
 }
 
 /** The board with scene `index` rewritten: it keeps its key, jobs and redo count, and an image made from the old prompt is marked stale. */
 export async function rewriteScene(input: StoryboardInput, scenes: StoryboardScene[], index: number, chat: Chat): Promise<StoryboardScene[]> {
   if (!scenes[index]) throw new Error(`storyboard: no scene ${index}`);
   const current = scenes.map(({ vi, image, motion }) => ({ vi, image, motion }));
-  const { text } = await chat(REWRITE_SYSTEM, userJson(input, { scenes: current, rewrite: index }), MAX_TOKENS);
+  const { text } = await chat(REWRITE_SYSTEM, userJson(input, { cast: scenes[index]!.cast ?? '', scenes: current, rewrite: index }), MAX_TOKENS);
   const [next] = parseStoryboard(text, 1, 1);
   return scenes.map((s, i) => (i === index ? { ...s, ...next!, ...(s.imageJobId ? { stale: true } : {}) } : s));
 }
 
-/** The prompt a scene's image job is sent with. */
-export const storyboardImagePrompt = (scene: Pick<StoryboardSceneText, 'image'>): string => `${scene.image.trim()} ${STORYBOARD_KEEP}`;
+/** The prompt a scene's image job is sent with: its image prompt, the board's cast line, the keep rule and, when scene 1's still goes with it as image 2, the anchor line. */
+export const storyboardImagePrompt = (scene: Pick<StoryboardScene, 'image' | 'cast'>, anchored = false): string =>
+  [scene.image.trim(), scene.cast?.trim(), STORYBOARD_KEEP, anchored && STORYBOARD_ANCHOR].filter(Boolean).join(' ');
 
 /** The supported duration nearest `target`, ties to the longer; undefined when there is none. */
 export function nearestDuration(durations: readonly number[], target = STORYBOARD_TARGET_SECONDS): number | undefined {

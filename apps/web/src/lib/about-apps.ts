@@ -1480,7 +1480,7 @@ export const APP_ABOUT: Record<string, AboutPage> = {
             steps: [
               { title: 'Ý tưởng và ảnh sản phẩm', text: 'Chọn một ảnh rõ nét của sản phẩm, viết vài dòng ý tưởng và chọn khung dọc, vuông hoặc ngang. Bấm Viết kịch bản.' },
               { title: 'Sửa kịch bản', text: 'Đọc mô tả từng cảnh và sửa lại cho đúng ý. Có thể thêm hoặc xoá cảnh (3–5 cảnh), hoặc bấm AI viết lại cảnh. Người rành có thể mở Prompt tiếng Anh để sửa prompt ảnh và chuyển động.' },
-              { title: 'Tạo và xem ảnh từng cảnh', text: 'Bấm tạo ảnh cho các cảnh. Ảnh nào chưa đẹp thì bấm Tạo lại ảnh; mỗi cảnh được tạo lại tối đa 3 lần, giá hiện ngay trên nút.' },
+              { title: 'Tạo và xem ảnh từng cảnh', text: 'Bấm tạo ảnh cho các cảnh. Ảnh cảnh 1 được tạo trước; khi xong, các cảnh còn lại tự được tạo theo ảnh đó để giữ cùng người và bối cảnh. Ảnh nào chưa đẹp thì bấm Tạo lại ảnh; mỗi cảnh được tạo lại tối đa 3 lần, giá hiện ngay trên nút.' },
               { title: 'Làm video', text: 'Chọn mô hình video nếu muốn, xem tổng giá và số lượt clip còn trong ngày, rồi bấm Làm video. Mỗi cảnh thành một clip; khi mọi clip xong, video được ghép tự động và hiện ngay trên trang.' },
             ],
           },
@@ -1493,7 +1493,7 @@ export const APP_ABOUT: Record<string, AboutPage> = {
             list: [
               'Ý tưởng càng cụ thể (ai dùng, ở đâu, cảm giác gì) thì các cảnh càng sát ý bạn.',
               'Ảnh sản phẩm nền trơn, rõ chi tiết giúp ảnh từng cảnh giữ đúng màu và hình in.',
-              'Người trong các cảnh có thể khác nhau giữa các cảnh vì mỗi cảnh là một ảnh riêng; nên để sản phẩm là nhân vật chính.',
+              'Các cảnh sau lấy ảnh cảnh 1 làm mẫu cho người và bối cảnh, nên hãy tạo lại ảnh cảnh 1 cho đến khi ưng trước khi tạo lại các cảnh khác. Tạo lại ảnh cảnh 1 không tự tạo lại các cảnh khác.',
               'Clip giữ âm thanh khi mô hình có tạo tiếng; ứng dụng không thêm nhạc nền.',
             ],
           },

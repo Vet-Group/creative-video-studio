@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { appBySlug } from '@/lib/apps';
 import { ApiError } from '@/lib/api';
-import { type Board, BoardList, BoardView, boardError, clipLabel, fresher, pollPlan, renderReason, STORYBOARD_EXAMPLE, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
+import { type Board, BoardList, BoardView, boardError, clipLabel, fresher, pollPlan, renderReason, restDue, STORYBOARD_EXAMPLE, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
 
 const samples = vi.hoisted(() => ({ have: new Set<string>() }));
 const fetched = vi.hoisted(() => ({ answer: null as unknown }));
@@ -16,13 +16,13 @@ const app = appBySlug('storyboard-video')!;
 type Scene = Board['scenes'][number];
 const job = (status: string, o: object = {}) =>
   ({ id: `j-${status}`, status, error: null, failureReason: null, resolution: '1K', unbilled: false, outputAssetId: status === 'succeeded' ? 'out' : null, gone: false, qc: null, ...o }) as NonNullable<Scene['imageJob']>;
-const scene = (i: number, o: object = {}): Scene => ({ key: `k${i}`, vi: `Scene ${i}`, image: `still ${i}`, motion: `push ${i}`, stale: false, submitting: false, redosLeft: 3, imageJob: job('succeeded'), clipJob: null, ...o });
+const scene = (i: number, o: object = {}): Scene => ({ key: `k${i}`, vi: `Scene ${i}`, image: `still ${i}`, motion: `push ${i}`, stale: false, submitting: false, waiting: false, redosLeft: 3, imageJob: job('succeeded'), clipJob: null, ...o });
 const board = (o: Partial<Board> = {}): Board =>
   ({
     id: 'b1', idea: 'a cosy hoodie', aspect: '9:16', status: 'draft', display: 'draft', writingScene: null, rendered: false, rev: 1, error: null,
     scenes: [scene(1), scene(2), scene(3)],
     modelId: 'turbo', models: [{ id: 'turbo', label: 'MiniMax Turbo 480p', isMock: false, resolution: '480p', durationSec: 5, estimateUsd: '0.1250', audio: true }],
-    clipUsd: '0.1250', totalUsd: '0.3750', imageUsd: '0.0420', imagesLeft: 22, clipsToday: { used: 1, cap: 10 }, joinBlocker: null, outputAssetId: null, ...o,
+    clipUsd: '0.1250', totalUsd: '0.3750', imageUsd: '0.0420', imageAnchoredUsd: '0.0540', cast: '', imagesLeft: 22, clipsToday: { used: 1, cap: 10 }, joinBlocker: null, outputAssetId: null, ...o,
   }) as Board;
 const view = (b: Board) =>
   renderToStaticMarkup(<BoardView board={b} drafts={{}} setDrafts={() => {}} busy={false} isAdmin={false} onSave={() => {}} onAct={() => {}} onVideo={() => {}} />);
@@ -36,6 +36,23 @@ describe('the helpers', () => {
     expect(pollPlan(board({ status: 'joining' }))).toEqual({ ms: 10_000, tries: 180 });
     expect(pollPlan(board({ status: 'succeeded' }))).toBeNull();
     expect(pollPlan(null)).toBeNull();
+  });
+
+  test('the waiting scenes are asked for once scene 1’s still succeeded, never while it runs, failed or is gone, nor with no scene waiting', () => {
+    const rest = [scene(2, { imageJob: null, waiting: true }), scene(3, { imageJob: null, waiting: true })];
+    expect(restDue(board({ scenes: [scene(1), ...rest] }))).toBe('b1:j-succeeded');
+    expect(restDue(board({ scenes: [scene(1, { imageJob: job('running') }), ...rest] }))).toBeNull();
+    expect(restDue(board({ scenes: [scene(1, { imageJob: job('failed') }), ...rest] }))).toBeNull();
+    expect(restDue(board({ scenes: [scene(1, { imageJob: job('succeeded', { gone: true }) }), ...rest] }))).toBeNull();
+    expect(restDue(board({ scenes: [scene(1), scene(2, { imageJob: null }), scene(3)] }))).toBeNull(); // a scene added later, or a redo of scene 1
+    expect(restDue(board({ status: 'rendering', scenes: [scene(1), ...rest] }))).toBeNull();
+  });
+
+  test('a refused ask for the waiting scenes is not repeated by a new rev, only by a new scene 1 still', () => {
+    const rest = [scene(2, { imageJob: null, waiting: true }), scene(3, { imageJob: null, waiting: true })];
+    const asked = restDue(board({ rev: 4, scenes: [scene(1), ...rest] }));
+    expect(restDue(board({ rev: 5, scenes: [scene(1), ...rest] }))).toBe(asked);
+    expect(restDue(board({ rev: 6, scenes: [scene(1, { imageJob: job('succeeded', { id: 'j-redo' }) }), ...rest] }))).not.toBe(asked);
   });
 
   test('turns "Làm video" off with the reason: a scene without its still, no price, or too few clips left today', () => {
@@ -80,7 +97,32 @@ describe('the board view', () => {
     const html = view(board({ scenes: [scene(1, { stale: true }), scene(2, { imageJob: null }), scene(3)] }));
     expect(html).toContain('Cần cập nhật prompt');
     expect(html).toContain('Chưa có ảnh');
-    expect(html).toContain('Tạo ảnh 1 cảnh – $0.042');
+    expect(html).toContain('Tạo ảnh 1 cảnh – $0.054'); // a later scene goes with scene 1's still as its second image
+  });
+
+  test('scenes 2..N are priced with scene 1’s still as their second image, and the rest wait while scene 1’s still is being made', () => {
+    const fresh = view(board({ scenes: [scene(1, { imageJob: null }), scene(2, { imageJob: null }), scene(3, { imageJob: null })] }));
+    expect(fresh).toContain('Tạo ảnh 3 cảnh – $0.15'); // $0.042 + 2 × $0.054
+    expect(view(board())).toContain('Tạo lại ảnh – $0.054 (còn 3 lần)');
+    const waiting = view(board({ scenes: [scene(1, { imageJob: job('running') }), scene(2, { imageJob: null, waiting: true }), scene(3, { imageJob: null, waiting: true })] }));
+    expect(waiting).toMatch(/disabled=""[^>]*>Tạo ảnh 2 cảnh/);
+    const redoing = view(board({ scenes: [scene(1, { imageJob: job('running') }), scene(2), scene(3)] }));
+    expect(redoing.match(/disabled=""[^>]*>Tạo lại ảnh – \$0.054/g)).toHaveLength(2); // a redo of a later scene waits for scene 1 too
+  });
+
+  test('a failed scene 1 still holds the rest with the reason and the one-input price; with no redo left they go at that price', () => {
+    const broken = view(board({ scenes: [scene(1, { imageJob: job('failed') }), scene(2, { imageJob: null }), scene(3)] }));
+    expect(broken).toMatch(/disabled=""[^>]*>Tạo ảnh 1 cảnh – \$0.042/);
+    expect(broken).toMatch(/disabled=""[^>]*>Tạo lại ảnh – \$0.042 \(còn 3 lần\)/); // scene 3's redo
+    expect(broken).toContain('hãy tạo lại ảnh cảnh 1 trước');
+    const spent = view(board({ scenes: [scene(1, { imageJob: job('failed'), redosLeft: 0 }), scene(2, { imageJob: null }), scene(3)] }));
+    expect(spent).toMatch(/class="primary">Tạo ảnh 1 cảnh – \$0.042/);
+    expect(spent).not.toContain('hãy tạo lại ảnh cảnh 1 trước');
+  });
+
+  test('the cast line shows read-only under the English prompts when the writer gave one', () => {
+    expect(view(board({ cast: 'A woman in her 20s; a snowy street.' }))).toContain('Nhân vật chung: <span lang="en">A woman in her 20s; a snowy street.</span>');
+    expect(view(board())).not.toContain('Nhân vật chung');
   });
 
   test('a render with a failed clip shows the chips and Thử lại cảnh with its price', () => {

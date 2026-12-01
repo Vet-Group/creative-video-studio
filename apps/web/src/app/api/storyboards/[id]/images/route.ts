@@ -3,7 +3,7 @@ import { STORYBOARD_MAX_REDOS, type StoryboardScene, storyboardImagePrompt } fro
 import { MAX_BATCH } from '@/lib/apps';
 import { type RouteContext, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
-import { runJob } from '@/lib/in-process';
+import { copyResult, runJob } from '@/lib/in-process';
 import { falBalance } from '@/lib/provider-credit';
 import { guard } from '@/lib/session';
 import { boardView, clearSubmitting, IMAGES_FULL, imagesSent, isFailed, notFound, ownBoard, patchScene, refuse, sceneImageModel, STALE, submittingNow } from '@/lib/storyboard';
@@ -15,7 +15,12 @@ import { boardView, clearSubmitting, IMAGES_FULL, imagesSent, isFailed, notFound
  * The scenes are claimed under the board's lock (rev + 1 and a `submitting` mark on each), so two requests at once make the images once; the jobs are made after the
  * lock is let go, and each id (with its redo) is stored on its scene as soon as its job exists. A job the jobs route refuses stops the rest and its answer is returned
  * (the batch limit in Vietnamese); the images made before it are kept.
+ * Same person and setting across scenes: without `scene`, scene 1 goes first and alone while it has no image, the rest marked `waiting` (the page asks for them once
+ * it succeeded, after a reload too). Any image of scenes 2..N is refused while scene 1's still is being made, and while it failed or is gone with a redo left. Any image of scenes 2..N is sent with scene 1's still, when it has succeeded and the image model takes 2 inputs, copied into an
+ * input (copyResult, as a render copies each still) as the second image after the product photo, with STORYBOARD_ANCHOR in its prompt.
  */
+const FIRST_BROKEN = 'Ảnh cảnh 1 bị lỗi hoặc đã bị xoá. Hãy tạo lại ảnh cảnh 1 trước, các cảnh còn lại sẽ theo ảnh đó.';
+
 export async function POST(request: Request, { params }: RouteContext) {
   const g = await guard(request, 'member');
   if (g.error) return g.error;
@@ -24,17 +29,30 @@ export async function POST(request: Request, { params }: RouteContext) {
   if (!Number.isInteger(body?.rev) || (body!.scene !== undefined && typeof body!.scene !== 'string')) return refuse('Gửi rev và, nếu chỉ tạo lại một cảnh, khoá của cảnh đó.', 400);
   const userId = g.session.user.id;
   const fal = await falBalance();
-  const claim = await withTransaction(pool, async (tx): Promise<Response | { targets: StoryboardScene[]; model: { id: string; resolution: string }; aspect: string; product: string; batch: string; storeId: string | null }> => {
+  const claim = await withTransaction(pool, async (tx): Promise<Response | { targets: StoryboardScene[]; model: { id: string; resolution: string }; aspect: string; product: string; batch: string; storeId: string | null; first: string; anchor: string | null }> => {
     const b = await ownBoard(tx, id, userId, g.workspaceId, true);
     if (!b) return notFound();
     if (b.status !== 'draft' || b.rev !== body!.rev) return refuse(b.status === 'writing' ? 'AI đang viết kịch bản. Hãy đợi xong rồi tạo ảnh.' : STALE);
     if (!b.product_asset_id) return refuse('Ảnh sản phẩm của kịch bản đã bị xoá. Hãy tạo kịch bản mới.');
+    const first = b.scenes[0]!;
+    const firstJob = first.imageJobId
+      ? ((await tx.query('select status, output_asset_id, (deleted_at is not null or purged_at is not null) as gone from jobs where id = $1', [first.imageJobId])).rows[0] as
+          | { status: string; output_asset_id: string | null; gone: boolean }
+          | undefined)
+      : undefined;
+    // An image of scenes 2..N waits while scene 1's still is being made, and asks for scene 1 to be redone when its still failed or is gone, so it is never made
+    // without the anchor by surprise; once scene 1 has no redo left, the rest go without it.
+    const firstMaking = submittingNow(first) || (!!firstJob && firstJob.status !== 'succeeded' && !isFailed(firstJob.status));
+    const firstBroken = !!firstJob && (isFailed(firstJob.status) || (firstJob.status === 'succeeded' && (firstJob.gone || !firstJob.output_asset_id))) && first.redos < STORYBOARD_MAX_REDOS;
     let targets: StoryboardScene[];
+    let waiting: StoryboardScene[] = [];
     if (body!.scene !== undefined) {
       const i = b.scenes.findIndex((s) => s.key === body!.scene);
       if (i < 0) return refuse('Không có cảnh này.', 404);
       const s = b.scenes[i]!;
       if (submittingNow(s)) return refuse(`Ảnh cảnh ${i + 1} đang được tạo.`);
+      if (i > 0 && firstMaking) return refuse('Ảnh cảnh 1 đang được tạo. Hãy đợi xong rồi tạo lại ảnh cảnh này, để giữ cùng người và bối cảnh.');
+      if (i > 0 && firstBroken) return refuse(FIRST_BROKEN);
       if (s.imageJobId) {
         const status = (await tx.query('select status from jobs where id = $1', [s.imageJobId])).rows[0]?.status as string | undefined;
         if (status && status !== 'succeeded' && !isFailed(status)) return refuse(`Ảnh cảnh ${i + 1} đang được tạo.`);
@@ -44,24 +62,43 @@ export async function POST(request: Request, { params }: RouteContext) {
     } else {
       targets = b.scenes.filter((s) => !s.imageJobId && !submittingNow(s));
       if (targets.length === 0) return refuse('Mọi cảnh đã có ảnh.');
+      if (targets[0] === first) {
+        waiting = targets.slice(1);
+        targets = [first];
+      } else if (firstMaking) return refuse('Ảnh cảnh 1 đang được tạo. Các cảnh còn lại sẽ được tạo khi ảnh này xong.');
+      else if (firstBroken) return refuse(FIRST_BROKEN);
     }
     if ((await imagesSent(tx, b)) + targets.length > MAX_BATCH) return refuse(IMAGES_FULL);
     const model = await sceneImageModel(tx, b.aspect, fal);
     if (!model) return refuse('Chưa có mô hình ảnh nào làm được tỉ lệ này.');
     await tx.query('update storyboards set rev = rev + 1 where id = $1', [id]);
     const at = new Date().toISOString();
-    for (const s of targets) await patchScene(tx, id, s.key, { submitting: at });
-    return { targets, model, aspect: b.aspect, product: b.product_asset_id, batch: b.image_batch, storeId: b.store_id };
+    for (const s of waiting) await patchScene(tx, id, s.key, { waiting: true });
+    // A claimed scene waits no more, so a job the jobs route refuses is not asked for again by itself.
+    for (const s of targets) await patchScene(tx, id, s.key, { submitting: at }, ['waiting']);
+    // A stale scene 1 still (its prompt rewritten since) still anchors: it shows the person and setting the seller kept, and a redo of scene 1 replaces it.
+    const anchor = model.maxImages >= 2 && firstJob?.status === 'succeeded' && !firstJob.gone ? firstJob.output_asset_id : null;
+    return { targets, model, aspect: b.aspect, product: b.product_asset_id, batch: b.image_batch, storeId: b.store_id, first: first.key, anchor };
   });
   if (claim instanceof Response) return claim;
 
   let made = 0;
   let refused: Response | undefined;
+  let anchorInput: string | undefined;
   try {
     for (const s of claim.targets) {
+      const anchored = !!claim.anchor && s.key !== claim.first;
+      if (anchored && !anchorInput) {
+        const copy = await copyResult(userId, g.workspaceId, claim.anchor!);
+        if (copy.error) {
+          refused = refuse(copy.error.status === 429 ? 'Bạn đã tạo quá nhiều tệp trong một giờ. Hãy thử lại sau.' : 'Không lấy được ảnh cảnh 1 làm mẫu. Hãy tạo lại ảnh cảnh 1 rồi thử lại.', copy.error.status);
+          break;
+        }
+        anchorInput = copy.asset.id;
+      }
       const res = await runJob(request, {
-        feature: 'image', modelId: claim.model.id, prompt: storyboardImagePrompt(s), ratio: claim.aspect, assetIds: [claim.product], storeId: claim.storeId, enhance: false,
-        params: { resolution: claim.model.resolution, batch: claim.batch },
+        feature: 'image', modelId: claim.model.id, prompt: storyboardImagePrompt(s, anchored), ratio: claim.aspect, assetIds: anchored ? [claim.product, anchorInput] : [claim.product],
+        storeId: claim.storeId, enhance: false, params: { resolution: claim.model.resolution, batch: claim.batch },
       });
       if (res.status !== 201) {
         const error = ((await res.clone().json().catch(() => ({}))) as { error?: string }).error ?? '';
