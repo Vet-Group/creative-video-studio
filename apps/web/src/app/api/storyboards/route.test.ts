@@ -285,16 +285,21 @@ describe('POST /api/storyboards/:id/images', () => {
   test('a still sent with scene 1’s still is priced with its second input on a model that charges per input', async () => {
     await pool.query(
       `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, image_prices, sources, enabled) values
-         ('sb-seed', 'fal', 'bytedance/seedream/v5.5/edit', 'Seed', 'image', '{image}', '{9:16}', '{}', 10, '{"1K": "0.0300"}', '{}', true)`,
+         ('sb-seed', 'fal', 'bytedance/seedream/v5.5/edit', 'Seed', 'image', '{image}', '{9:16}', '{}', 10, '{"1K": "0.0300"}', '{}', true),
+         ('sb-flat', 'fal', 'x-flat', 'Flat', 'image', '{image}', '{9:16}', '{}', 2, '{"1K": "0.0340"}', '{}', true)`,
     );
     try {
       expect(await sceneImageModel(pool, '9:16', await falBalance())).toMatchObject({ id: 'sb-seed', estimateUsd: '0.0300', anchoredUsd: '0.0420', maxImages: 10 });
+      // fal credit for a one-input still but not an anchored one moves the board to a row that can make every scene.
+      const open = (await pool.query(`select coalesce(sum(c.usd), 0)::float as usd from cost_entries c join jobs j on j.id = c.job_id where c.kind = 'estimate' and j.provider = 'fal' and not j.is_mock and j.status in ('queued', 'submitting', 'running')`)).rows[0].usd as number;
+      const low = { ...(await falBalance()), ok: true, currency: 'USD', balance: open + 0.035 } as Awaited<ReturnType<typeof falBalance>>; // 0.035 left after the jobs still running
+      expect(await sceneImageModel(pool, '9:16', low)).toMatchObject({ id: 'sb-flat', anchoredUsd: '0.0340' });
       const { id } = await board();
       expect(await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()).toMatchObject({ imageUsd: '0.0300', imageAnchoredUsd: '0.0420' });
       await pool.query(`update model_configs set max_images = 1 where id = 'sb-seed'`);
       expect(await sceneImageModel(pool, '9:16', await falBalance())).toMatchObject({ anchoredUsd: '0.0300' });
     } finally {
-      await pool.query(`update model_configs set enabled = false where id = 'sb-seed'`);
+      await pool.query(`update model_configs set enabled = false where id in ('sb-seed', 'sb-flat')`);
     }
   });
 

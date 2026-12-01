@@ -127,9 +127,9 @@ export async function sceneImageModel(q: Queryable, aspect: string, fal: FalBala
       anchoredUsd: (Number(price) + extraInputUsd(r.endpoint, Math.min(2, r.max_images))).toFixed(4),
     })),
   }));
-  // A row is locked when fal cannot pay even its cheapest resolution.
-  const locked = (r: (typeof priced)[number]) => r.options.length === 0 || r.options.every((o) => overCredit(r.provider, o.estimateUsd, credit));
-  const options = (await onePerPair(q, priced, locked)).filter((r) => !locked(r)).flatMap((r) => r.options.filter((o) => !overCredit(r.provider, o.estimateUsd, credit)));
+  // A row is locked when fal cannot pay even its cheapest resolution, with scene 1's still as a second input (the dearer job a board sends), so every scene can run on it.
+  const locked = (r: (typeof priced)[number]) => r.options.length === 0 || r.options.every((o) => overCredit(r.provider, o.anchoredUsd, credit));
+  const options = (await onePerPair(q, priced, locked)).filter((r) => !locked(r)).flatMap((r) => r.options.filter((o) => !overCredit(r.provider, o.anchoredUsd, credit)));
   return options.find((o) => o.id === STORYBOARD_IMAGE_MODEL && o.resolution === STORYBOARD_IMAGE_RESOLUTION) ?? options.sort((a, b) => Number(a.estimateUsd) - Number(b.estimateUsd))[0];
 }
 
