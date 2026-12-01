@@ -123,7 +123,14 @@ test('area fix: the eraser takes paint back out of the mask, keys undo and redo,
   // Ctrl+Z takes the stroke back and Ctrl+Shift+Z brings it again; the brush outline follows the mouse.
   await stroke(at(0.1, 0.5), at(0.9, 0.5));
   expect((await canvas.boundingBox())!.y).toBe(box.y); // the centred dialog keeps its height, so the photo stays under the hand
-  await expect(dialog.locator('[class*="ring"]')).toBeVisible();
+  const outline = dialog.locator('[class*="ring"]');
+  await expect(outline).toBeVisible();
+  // ] picks the next size, and the outline grows where the mouse rests.
+  const before = (await outline.boundingBox())!.width;
+  await page.keyboard.press(']');
+  await expect(dialog.getByRole('radio', { name: 'Lớn' })).toBeChecked();
+  expect((await outline.boundingBox())!.width).toBeGreaterThan(before * 2);
+  await page.keyboard.press('[');
   await page.keyboard.press('Control+z');
   await expect(done).toBeDisabled();
   await page.keyboard.press('Control+Shift+z');

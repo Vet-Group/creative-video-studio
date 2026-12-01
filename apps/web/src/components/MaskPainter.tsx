@@ -84,6 +84,7 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
   const drawing = useRef<Stroke | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const ring = useRef<HTMLDivElement>(null); // the brush outline that follows a mouse or pen
+  const pointer = useRef<{ clientX: number; clientY: number; pointerType: string } | null>(null); // where the outline was last put
   const live = useRef(true); // false once the dialog is closed or the photo changed (the painter is then unmounted)
   useEffect(() => {
     live.current = true;
@@ -110,15 +111,18 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
   const brushWidth = (i: number) => BRUSHES[i]![1] * Math.max(size?.width ?? 0, size?.height ?? 0); // in the photo's pixels
   const at = (r: DOMRect, e: { clientX: number; clientY: number }): [number, number] => [((e.clientX - r.left) / r.width) * size!.width, ((e.clientY - r.top) / r.height) * size!.height];
   /** Puts the brush outline under a mouse or pen at the brush's real width on screen; a finger hides it (there is no hover, and the finger covers it). */
-  function follow(e: PointerEvent<HTMLCanvasElement>, i = brush) {
+  function follow(e: { clientX: number; clientY: number; pointerType: string }) {
     const el = ring.current;
-    if (!el || !size) return;
+    if (!el || !size || !canvas.current) return;
+    pointer.current = e;
     if (e.pointerType === 'touch') return void (el.hidden = true);
-    const r = e.currentTarget.getBoundingClientRect();
-    const d = brushWidth(i) * (r.width / size.width);
+    const r = canvas.current.getBoundingClientRect();
+    const d = brushWidth(brush) * (r.width / size.width);
     Object.assign(el.style, { width: `${d}px`, height: `${d}px`, transform: `translate(${e.clientX - r.left - d / 2}px, ${e.clientY - r.top - d / 2}px)` });
     el.hidden = false;
   }
+  // A size picked by key or radio redraws the outline where the pointer rests, so a click without moving covers what the outline shows.
+  useLayoutEffect(() => void (pointer.current && !ring.current?.hidden && follow(pointer.current)), [brush]);
   function down(e: PointerEvent<HTMLCanvasElement>) {
     if (!size || busy || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.currentTarget.setPointerCapture(e.pointerId);
