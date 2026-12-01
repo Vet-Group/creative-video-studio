@@ -2,7 +2,7 @@
 // The sectioned prompt of Create and Marketing Studio: ① Hook, the first 0-2 s; ② Body, the page's own prompt box; ③ Ending, the
 // last shot. Each section has its rule (in line with the suggestions' PRINCIPLES, core/suggest.ts) and its own AI suggestions; the templates dialog fills all
 // three (and lists the member's recent hooks and endings, which fill one section), and free writing keeps the page's one box. The page composes the prompt (lib/marketing.ts); PromptPreview shows the English it sends.
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { api, errorText } from '@/lib/api';
 import { cardSample } from '@/lib/examples';
 import { MAX_ENDING, MAX_HOOK, type ParamFormat } from '@/lib/marketing';
@@ -14,6 +14,7 @@ import { reloadSamples, useSamples, versionedSample } from '@/lib/use-samples';
 import { confirmDialog } from './Confirm';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
+import { PackGroups } from './PackChips';
 import { PresetOrOwn } from './PresetOrOwn';
 import { Preview } from './Preview';
 import { PromptComposer } from './PromptComposer';
@@ -106,6 +107,9 @@ export function PromptSections({ feature, format, mode, onMode, hook, ending, en
     if (!open) return;
     void api<{ canEdit: boolean }>('/api/presets').then((r) => setCanEdit(r.canEdit), () => undefined);
   }, [open]);
+  const kindRow = useRef<HTMLDivElement>(null);
+  // The chip the dialog opened on may sit off screen in the phone's scrolling row.
+  useEffect(() => void (open && kindRow.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' })), [open]);
   useEffect(() => {
     if (!open) return;
     setRecent({ hook: [], ending: [] });
@@ -139,7 +143,8 @@ export function PromptSections({ feature, format, mode, onMode, hook, ending, en
       <h2>Khung prompt</h2>
       <p className="modal-sub">Điền sẵn Hook · Diễn biến · Cảnh kết để bạn sửa tiếp.</p>
       {kinds.length > 0 && (
-        <div className="kinds kinds-wrap" role="group" aria-label="Lọc theo loại hàng">
+        // One scrolling row on a phone (the shared .kinds wraps from 768 px), so the templates start near the top of the sheet.
+        <div ref={kindRow} className="kinds" role="group" aria-label="Lọc theo loại hàng">
           {[{ label: 'Tất cả' }, ...kinds].map((k, i) => (
             <button key={k.label} type="button" aria-pressed={kind === i - 1} onClick={() => setKind(i - 1)}>
               {k.label}
@@ -150,11 +155,12 @@ export function PromptSections({ feature, format, mode, onMode, hook, ending, en
       {packs && (
         <select className="pack-select prompt-template-pack" aria-label="Mùa / ngách" value={pack ?? ''} data-picked={pack ? true : undefined} onChange={(e) => setPack(isPackId(e.target.value) ? e.target.value : null)}>
           <option value="">Tất cả mùa và ngách</option>
-          {[...packs.chips, ...packs.more].map((id) => (
+          {packs.chips.map((id) => (
             <option key={id} value={id}>
               {packById(id)!.label}
             </option>
           ))}
+          <PackGroups ids={packs.more} />
         </select>
       )}
       <div className="choice-grid prompt-template-grid" role="group" aria-label="Khung prompt">
@@ -180,6 +186,14 @@ export function PromptSections({ feature, format, mode, onMode, hook, ending, en
           );
         })}
       </div>
+      {shown.length === 0 && (
+        <p className="muted prompt-template-empty" role="status">
+          Không có khung nào cho bộ lọc này.{' '}
+          <button type="button" className="link-button" onClick={() => (setKind(-1), setPack(null))}>
+            Bỏ lọc
+          </button>
+        </p>
+      )}
       {recents.length > 0 && (
         <section className="prompt-recent" aria-label="Gần đây">
           <h3>Gần đây</h3>

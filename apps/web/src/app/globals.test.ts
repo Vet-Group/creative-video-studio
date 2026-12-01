@@ -144,6 +144,19 @@ test('a not-ready Run is a neutral grey whose label reads 4.5:1 in light and in 
   }
 });
 
+// Create's template cards drew their 12 px line in --text-subtle, 3.9:1 on white (the 2026-12-01 audit, axe color-contrast).
+test("a prompt template card's line under its name reads 4.5:1 on the card in light and in dark", () => {
+  const css = readFileSync(new URL('./globals.css', import.meta.url), 'utf8');
+  const { root, dark } = tokenBlocks(css);
+  const fg = css.match(/^\.prompt-template-grid \.choice-desc \{ color: var\((--[\w-]+)\); \}/m)![1]!;
+  const bg = css.match(/^\.prompt-template-grid \.prompt-template \{[^}]*background: var\((--[\w-]+)\)/m)![1]!;
+  const six = (hex: string) => (hex.length === 4 ? `#${[...hex.slice(1)].map((c) => c + c).join('')}` : hex);
+  for (const [theme, block] of [['light', root], ['dark', dark]] as const) {
+    const token = (name: string) => six(toHex((declarations(block![1]!).find((d) => d.startsWith(`${name}:`)) ?? declarations(root![1]!).find((d) => d.startsWith(`${name}:`)))!.split(': ')[1]!));
+    expect(contrast(token(fg), token(bg)), theme).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
 // Motion is opt-out for the people who asked for less: the view transitions and the loading sweep animate only inside the no-preference query, and a reduce query
 // switches every view-transition animation off, so a browser that starts one anyway swaps the page at once.
 test('view transitions and the .skeleton sweep animate only under no-preference, and reduced motion turns every view-transition animation off', () => {

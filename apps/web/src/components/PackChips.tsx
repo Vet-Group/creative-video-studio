@@ -5,7 +5,6 @@ import { isPackId, type PackId, packById } from '@/lib/seasons';
 
 export function PackChips({ chips, more, value, onChange }: { chips: PackId[]; more?: PackId[]; value: PackId | null; onChange: (id: PackId | null) => void }) {
   const inMore = value !== null && !chips.includes(value);
-  const group = (kind: 'niche' | 'season') => (more ?? []).filter((id) => packById(id)!.kind === kind);
   return (
     <div className="kinds kinds-wrap" role="group" aria-label="Bộ mẫu">
       {[null, ...chips].map((id) => (
@@ -16,22 +15,28 @@ export function PackChips({ chips, more, value, onChange }: { chips: PackId[]; m
       {more && (
         <select className="pack-select" aria-label="Bộ khác" value={inMore ? value : ''} data-picked={inMore || undefined} onChange={(e) => onChange(isPackId(e.target.value) ? e.target.value : null)}>
           <option value="">Bộ khác…</option>
-          {(
-            [
-              ['Ngách', group('niche')],
-              ['Mùa khác', group('season')],
-            ] as const
-          ).map(([label, ids]) => (
-            <optgroup key={label} label={label}>
-              {ids.map((id) => (
-                <option key={id} value={id}>
-                  {packById(id)!.label}
-                </option>
-              ))}
-            </optgroup>
-          ))}
+          <PackGroups ids={more} />
         </select>
       )}
     </div>
   );
+}
+
+/** The options of a pack select for `ids`: the niches, then the other seasons, one group each (also Create's template filter). */
+export function PackGroups({ ids }: { ids: PackId[] }) {
+  const group = (kind: 'niche' | 'season') => ids.filter((id) => packById(id)!.kind === kind);
+  return (
+    [
+      ['Ngách', group('niche')],
+      ['Mùa khác', group('season')],
+    ] as const
+  ).map(([label, list]) => (
+    <optgroup key={label} label={label}>
+      {list.map((id) => (
+        <option key={id} value={id}>
+          {packById(id)!.label}
+        </option>
+      ))}
+    </optgroup>
+  ));
 }
