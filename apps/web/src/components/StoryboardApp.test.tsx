@@ -1,18 +1,20 @@
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { appBySlug } from '@/lib/apps';
 import { ApiError } from '@/lib/api';
-import { type Board, BoardList, BoardView, boardError, clipLabel, confirmVideo, fresher, pollPlan, RunStep, renderReason, restDue, sheetLayout, STORYBOARD_EXAMPLE, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
+import { type Board, BoardList, BoardView, boardError, clipLabel, clipsTodayText, confirmVideo, fresher, listCovers, pollPlan, RunStep, renderReason, restDue, sheetLayout, STORYBOARD_EXAMPLE, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
 
-const samples = vi.hoisted(() => ({ have: new Set<string>() }));
+const samples = vi.hoisted(() => ({ have: new Set<string>(), pending: false }));
 const fetched = vi.hoisted(() => ({ answer: null as unknown }));
 const asks = vi.hoisted(() => ({ dialog: [] as unknown[], run: [] as unknown[] }));
 vi.mock('./Confirm', async (orig) => ({ ...(await orig<typeof import('./Confirm')>()), confirmDialog: async (o: unknown) => (asks.dialog.push(o), true) }));
 vi.mock('@/lib/run-guard', async (orig) => ({ ...(await orig<typeof import('@/lib/run-guard')>()), confirmRun: async (...a: unknown[]) => (asks.run.push(a), true) }));
 vi.mock('@/lib/api', async (orig) => ({ ...(await orig<typeof import('@/lib/api')>()), api: async () => fetched.answer }));
-vi.mock('@/lib/use-samples', async (orig) => ({ ...(await orig<typeof import('@/lib/use-samples')>()), useSamples: () => samples.have }));
+vi.mock('@/lib/use-samples', async (orig) => ({ ...(await orig<typeof import('@/lib/use-samples')>()), useSamples: () => samples.have, samplesPending: () => samples.pending }));
 beforeEach(() => {
   samples.have = new Set();
+  samples.pending = false;
 });
 
 const app = appBySlug('storyboard-video')!;
@@ -163,9 +165,17 @@ test('the app opens on the write form: the product slot, the idea box and the th
 describe('the Examples tab', () => {
   const tabs = (html: string) => [...html.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((m) => m[1]);
 
-  test('is absent until the example clip is uploaded', () => {
+  test('is absent once the sample list loaded without the example clip', () => {
     samples.have = new Set([STORYBOARD_EXAMPLE.product]);
     expect(tabs(renderToStaticMarkup(<StoryboardApp app={app} />))).toEqual(['Lịch sử', 'Giới thiệu']);
+  });
+
+  test('shows from the start while the sample list loads, with a loading state in its panel', () => {
+    samples.pending = true;
+    expect(tabs(renderToStaticMarkup(<StoryboardApp app={app} />))).toEqual(['Lịch sử', 'Ví dụ', 'Giới thiệu']);
+    const html = renderToStaticMarkup(<StoryboardExamples busy={false} onPick={() => {}} />);
+    expect(html).toContain('Đang tải ví dụ…');
+    expect(html).not.toContain('<video');
   });
 
   test('sits between History and About once the clip is uploaded', () => {
@@ -372,5 +382,42 @@ describe('the seamless video', () => {
     const done = view(seamless({ status: 'succeeded', display: 'succeeded', rendered: true, seamlessJob: job('succeeded'), outputAssetId: 'v1' }));
     expect(done).toContain('href="/api/assets/v1/download"');
     expect(done).toContain('Xem trong Lịch sử');
+  });
+});
+
+describe('the audit leftovers', () => {
+  const css = readFileSync(new URL('./StoryboardApp.module.css', import.meta.url), 'utf8');
+
+  test('the result video keeps the board’s shape before its metadata arrives', () => {
+    expect(css).toMatch(/\.result video \{ aspect-ratio: 9 \/ 16; \}/);
+    expect(css).toMatch(/\.result video\[data-aspect='1:1'\] \{ aspect-ratio: 1; \}/);
+    expect(css).toMatch(/\.result video\[data-aspect='16:9'\] \{ aspect-ratio: 16 \/ 9; \}/);
+  });
+
+  test('"Xem thêm" and "Viết lại" get a 44 px tap target on touch screens', () => {
+    expect(css).toMatch(/@media \(pointer: coarse\) \{ \.tap \{ min-height: 44px; \} \}/);
+    const item = { id: 'b1', idea: 'a hoodie', aspect: '9:16', status: 'draft' as const, scenes: 3, outputAssetId: null, stillAssetId: null, createdAt: '2026-12-01T03:00:00Z' };
+    const more = renderToStaticMarkup(<BoardList app={app} openId={null} onOpen={() => {}} onRemove={async () => false} onStart={() => {}} initial={{ boards: [item], next: 'b1' }} />);
+    expect(more).toMatch(/<button type="button" class="[^"]*tap[^"]*">Xem thêm<\/button>/);
+    expect(view(board({ status: 'failed', display: 'failed', rendered: false }))).toMatch(/<button type="button" class="primary [^"]*tap[^"]*">Viết lại<\/button>/);
+  });
+
+  test('the cost line keeps a member’s real cap and leaves out an effectively unlimited one', () => {
+    expect(clipsTodayText({ used: 12, cap: 100 })).toBe('dùng 12/100 lượt hôm nay');
+    expect(clipsTodayText({ used: 12, cap: 9999 })).toBe('dùng 12/9999 lượt hôm nay');
+    expect(clipsTodayText({ used: 12, cap: 10_000 })).toBe('dùng 12 lượt hôm nay');
+    expect(clipsTodayText({ used: 12, cap: 100_000 })).toBe('dùng 12 lượt hôm nay');
+    expect(view(board({ clipsToday: { used: 1, cap: 10 } }))).toContain('dùng 1/10 lượt hôm nay');
+    expect(view(board({ clipsToday: { used: 12, cap: 100_000 } }))).toContain('ghép miễn phí · dùng 12 lượt hôm nay');
+  });
+
+  test('History reads the list again only when the open board is not in it', () => {
+    const item = (id: string) => ({ id, idea: 'x', aspect: '9:16', status: 'draft' as const, scenes: 3, outputAssetId: null, stillAssetId: null, createdAt: '2026-12-01T03:00:00Z' });
+    expect(listCovers(null, null)).toBe(false); // nothing read yet
+    expect(listCovers(null, 'b1')).toBe(false);
+    expect(listCovers([item('b1'), item('b2')], 'b2')).toBe(true); // opening a listed board
+    expect(listCovers([item('b1')], null)).toBe(true); // a board closed or deleted
+    expect(listCovers([item('b1')], 'new')).toBe(false); // a board just made
+    expect(listCovers([], 'new')).toBe(false);
   });
 });
