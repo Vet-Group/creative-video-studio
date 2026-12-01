@@ -17,7 +17,7 @@ const RETRYABLE: JobStatus[] = ['failed', 'failed_unknown', 'timed_out'];
 /** The one manual retry, which sends the same inputs again: not offered once retried, for a retry itself, or when the provider refused the input image. */
 export const canRetry = (job: TrayJob): boolean => RETRYABLE.includes(job.status) && !job.retried && !job.retryOf && !job.failureReason && !job.seamless;
 
-/** A seamless storyboard video is made again only from its board: History links to it (the job's `batch` is the board's id) instead of Thử lại and Chạy lại. */
+/** A seamless storyboard video is made again only from its board: History links to it (the job's `batch` is the board's id) instead of a retry or rerun button. */
 export const boardHref = (job: Pick<TrayJob, 'seamless' | 'batch'>): string | null => (job.seamless && job.batch ? `/apps/storyboard-video?board=${encodeURIComponent(job.batch)}` : null);
 
 /** A job BytePlus refused for a real person or for its sound can be sent once to its fal twin (POST /api/jobs `onTwin`). */
