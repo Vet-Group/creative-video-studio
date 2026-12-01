@@ -5,13 +5,14 @@
 import { STORYBOARD_IDEA_MAX, STORYBOARD_MAX_SCENES, STORYBOARD_MIN_SCENES, STORYBOARD_PROMPT_MAX, STORYBOARD_SEAMLESS_SCENE_SEC, STORYBOARD_VI_MAX } from '@cvs/core/storyboard';
 import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ApiError, api, errorText, type JobStatus, sendJson, thumbUrl, type TrayJob } from '@/lib/api';
+import { ApiError, api, errorText, type JobStatus, sendJson, thumbUrl } from '@/lib/api';
 import type { AppConfig } from '@/lib/apps';
+import type { FailureReason } from '@/lib/job-failure';
 import { save as saveBlob } from '@/lib/compress-download';
 import type { QcView } from '@/lib/qc';
 import { confirmRun, usd } from '@/lib/run-guard';
 import { NARROW, useMediaQuery } from '@/lib/use-media-query';
-import { useSamples, versionedSample } from '@/lib/use-samples';
+import { samplesPending, useSamples, versionedSample } from '@/lib/use-samples';
 import { AppAbout, AppArt, AppHeader, TAB_LABEL } from './AppPage';
 import { confirmDialog } from './Confirm';
 import { copyError, copySamples, type Img, Slot, uploadError, uploadImages, WorkTabs } from './image-tools';
@@ -44,7 +45,7 @@ interface SceneJob {
   id: string;
   status: JobStatus;
   error: string | null;
-  failureReason: string | null;
+  failureReason: FailureReason | null;
   resolution: string | null;
   unbilled: boolean;
   outputAssetId: string | null;
@@ -155,6 +156,12 @@ export const restDue = (b: Board): string | null => {
   const first = b.scenes[0]?.imageJob;
   return b.status === 'draft' && first?.status === 'succeeded' && !first.gone && b.scenes.some((x) => x.waiting && !x.imageJob && !x.submitting) ? `${b.id}:${first.id}` : null;
 };
+
+/** A cap this high is an Admin's, in effect none: the cost line leaves it out. */
+const UNLIMITED_CLIP_CAP = 10_000;
+
+/** The day's clip use for the cost line: "dùng used/cap lượt hôm nay", without the cap when it is effectively unlimited. */
+export const clipsTodayText = ({ used, cap }: Board['clipsToday']): string => `dùng ${used}${cap >= UNLIMITED_CLIP_CAP ? '' : `/${cap}`} lượt hôm nay`;
 
 /** What a clip chip says. */
 export const clipLabel = (j: SceneJob | null): string => (!j ? 'Chưa có clip' : failed(j) ? 'Lỗi' : j.status === 'succeeded' ? 'Xong' : j.status === 'running' ? 'Đang làm' : 'Đang chờ');
@@ -467,9 +474,10 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
     return true;
   }
 
-  const example = have.has(STORYBOARD_EXAMPLE.video);
+  // The tab shows from the start with a loading state in it, and goes only if the loaded list holds no clip.
+  const example = have.has(STORYBOARD_EXAMPLE.video) || samplesPending();
   const tabs: BoardTab[] = [...(narrow ? (['create'] as const) : []), 'history', ...(example ? (['examples'] as const) : []), 'about'];
-  const shown: BoardTab = narrow ? (tab ?? 'create') : tab === 'history' || (tab === 'examples' && example) ? tab : 'about';
+  const shown = shownTab(narrow, tab, example);
   const panel = shown === 'create' ? 'about' : shown;
   // On a phone a draft's next paid step takes the sticky run bar, and "Kịch bản mới" moves next to the state chip.
   const stepBar = narrow && !loadFailed && !!boardId && board?.id === boardId && board.status === 'draft';
@@ -580,6 +588,7 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
 export function StoryboardExamples({ busy, onPick }: { busy: boolean; onPick: () => void }) {
   const have = useSamples();
   const ex = STORYBOARD_EXAMPLE;
+  if (!have.has(ex.video)) return <ListSkeleton text="Đang tải ví dụ…" />;
   return (
     <section aria-labelledby="storyboard-examples">
       <h2 id="storyboard-examples" className={s.listTitle}>
@@ -651,7 +660,7 @@ export function BoardView({
         <p className="error" role="alert">
           AI chưa viết được kịch bản này.
         </p>
-        <button type="button" className="primary" disabled={busy} onClick={() => onAct('/rewrite')}>
+        <button type="button" className={`primary ${s.tap}`} disabled={busy} onClick={() => onAct('/rewrite')}>
           Viết lại
         </button>
       </div>
@@ -726,9 +735,9 @@ export function BoardView({
                 ) : (
                   <p>{rewriting ? 'AI đang viết lại cảnh này…' : x.vi}</p>
                 )}
-                {x.imageJob && failed(x.imageJob) && !x.imageJob.gone && <JobFailureNote job={x.imageJob as unknown as TrayJob} isAdmin={isAdmin} />}
+                {x.imageJob && failed(x.imageJob) && !x.imageJob.gone && <JobFailureNote job={x.imageJob} isAdmin={isAdmin} />}
                 <QcFlag qc={x.imageJob?.qc} />
-                {b.rendered && failed(x.clipJob) && x.clipJob && !x.clipJob.gone && <JobFailureNote job={x.clipJob as unknown as TrayJob} isAdmin={isAdmin} />}
+                {b.rendered && failed(x.clipJob) && x.clipJob && !x.clipJob.gone && <JobFailureNote job={x.clipJob} isAdmin={isAdmin} />}
                 <div className={s.actions}>
                   {draft && x.imageJob && (
                     <button type="button" disabled={busy || imageRunning || x.redosLeft === 0 || b.imagesLeft === 0 || (i > 0 && (firstMaking || firstBroken))} onClick={() => onAct('/images', { scene: x.key })}>
@@ -789,7 +798,7 @@ export function BoardView({
           <div className={s.render}>
             {b.totalUsd && clip && (
               <p className={s.cost}>
-                {n} cảnh × {usd(b.clipUsd!)} = {usd(b.totalUsd)} · ghép miễn phí · dùng {b.clipsToday.used}/{b.clipsToday.cap} lượt hôm nay
+                {n} cảnh × {usd(b.clipUsd!)} = {usd(b.totalUsd)} · ghép miễn phí · {clipsTodayText(b.clipsToday)}
               </p>
             )}
             {clip && <p className="help">Mỗi clip {clip.durationSec} giây{clip.audio ? ', giữ âm thanh mô hình tạo' : ', không có âm thanh'}.</p>}
@@ -816,7 +825,7 @@ export function BoardView({
                     <p className="error" role="alert">
                       Lần làm video liền mạch trước bị lỗi.
                     </p>
-                    {!b.seamlessJob.gone && <JobFailureNote job={b.seamlessJob as unknown as TrayJob} isAdmin={isAdmin} />}
+                    {!b.seamlessJob.gone && <JobFailureNote job={b.seamlessJob} isAdmin={isAdmin} />}
                   </>
                 )}
                 <button type="button" disabled={busy || !!seamlessWhy} aria-describedby={seamlessWhy ? (seamlessWhy === reason ? reasonId : seamlessReasonId) : undefined} onClick={onSeamless}>
@@ -878,6 +887,13 @@ export function BoardView({
 
 type BoardPage = { boards: BoardItem[]; next: string | null };
 
+/** The tab on screen: the chosen one while it exists, Examples falling back once the loaded sample list holds no clip (the form on a phone, About otherwise). */
+export const shownTab = (narrow: boolean, tab: BoardTab | null | undefined, example: boolean): BoardTab =>
+  narrow ? (tab === 'examples' && !example ? 'create' : (tab ?? 'create')) : tab === 'history' || (tab === 'examples' && example) ? tab : 'about';
+
+/** Whether the list read already shown needs no new read for the open board: it is loaded and holds that board, or none is open (a board just made is not in it yet). */
+export const listCovers = (items: BoardItem[] | null, openId: string | null): boolean => !!items && (!openId || items.some((x) => x.id === openId));
+
 /** The History tab: the member's boards, newest first, a page at a time (Xem thêm reads the next), each opened again on the form. `initial`: a first page already read. */
 export function BoardList({
   app,
@@ -900,7 +916,12 @@ export function BoardList({
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState('');
   const [tries, setTries] = useState(0);
+  /** The board whose delete failed, with the reason: shown in its own row. */
+  const [removeError, setRemoveError] = useState<{ id: string; text: string } | null>(null);
+  const loaded = useRef(items);
+  loaded.current = items;
   useEffect(() => {
+    if (listCovers(loaded.current, openId)) return; // opening a listed board changes nothing in the list
     let live = true;
     setFailed(false);
     api<BoardPage>('/api/storyboards').then(
@@ -969,21 +990,27 @@ export function BoardList({
               )}
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  setRemoveError(null);
                   void onRemove(it).then(
                     (gone) => gone && setItems((list) => list?.filter((x) => x.id !== it.id) ?? null),
-                    (e) => setError(boardError(e, 'Không xoá được kịch bản này. Hãy thử lại.')),
-                  )
-                }
+                    (e) => setRemoveError({ id: it.id, text: boardError(e, 'Không xoá được kịch bản này. Hãy thử lại.') }),
+                  );
+                }}
               >
                 Xoá
               </button>
             </div>
+            {removeError?.id === it.id && (
+              <p className="error" role="alert">
+                {removeError.text}
+              </p>
+            )}
           </li>
         ))}
       </ul>
       {next && (
-        <button type="button" disabled={more} onClick={() => void loadMore(next)}>
+        <button type="button" className={s.tap} disabled={more} onClick={() => void loadMore(next)}>
           {more ? 'Đang tải…' : 'Xem thêm'}
         </button>
       )}

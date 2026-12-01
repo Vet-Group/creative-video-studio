@@ -39,7 +39,7 @@ import { LarkLinkPrompt } from './LarkLinkPrompt';
 import { InlineRating, RatingPrompt } from './Rating';
 import { Select } from './Select';
 import { useSmartRemakeEnabled } from './SmartRemakeGate';
-import { JobFailureNote, canRetry, isCanceled, canRetryOnTwin, twinRetryText } from './JobFailure';
+import { JobFailureNote, boardHref, canRetry, isCanceled, canRetryOnTwin, twinRetryText } from './JobFailure';
 import { CancelAllQueued, CancelButton, elapsedLabel, providerQueueLabel, InputThumb, JobPrompt, JobsProvider, photoDrag, Recreate, resultHref, roleOf, toggleFullscreen, useForm, useJobs } from './jobs';
 import { LoadError } from './LoadError';
 import { Modal } from './Modal';
@@ -121,8 +121,13 @@ function TrayItem({ job, isAdmin }: { job: TrayJob; isAdmin: boolean }) {
             <Link href={resultHref(job)}>Xem trong Thư viện</Link>
           </p>
         )}
-        {(canRetry(job) || canRetryOnTwin(job) || reuseHref(job)) && (
+        {(canRetry(job) || canRetryOnTwin(job) || reuseHref(job) || boardHref(job)) && (
           <div className="job-main">
+            {boardHref(job) && (
+              <Link href={boardHref(job)!} className="job-reuse job-primary">
+                <Icon name="arrow" /> Mở kịch bản
+              </Link>
+            )}
             {canRetry(job) && (
               <button type="button" className="job-reuse job-primary" disabled={sending} onClick={() => void retry()}>
                 <Icon name="arrow" /> Thử lại
@@ -405,6 +410,11 @@ function HistoryCard({ job, isAdmin, select, selectBatch, onView }: { job: TrayJ
         {saved && <p role="status">Đã lưu thiết lập.</p>}
         {note && <p role="status">{note}</p>}
         <div className="job-main">
+          {boardHref(job) && (
+            <Link href={boardHref(job)!} className="job-reuse job-primary">
+              <Icon name="arrow" /> Mở kịch bản
+            </Link>
+          )}
           {canRetry(job) && (
             <button type="button" className="job-reuse job-primary" disabled={sending} onClick={() => void retry()}>
               <Icon name="arrow" /> Thử lại
@@ -415,7 +425,7 @@ function HistoryCard({ job, isAdmin, select, selectBatch, onView }: { job: TrayJ
               <Icon name="arrow" /> {twinRetryText(job).button}
             </button>
           )}
-          {job.status === 'succeeded' && reuseHref(job) && job.qc?.status !== 'flagged' && (
+          {job.status === 'succeeded' && reuseHref(job) && job.qc?.status !== 'flagged' && !job.seamless && (
             <button type="button" className="job-reuse" title="Chạy lại: gửi ngay với cùng cài đặt" disabled={sending} onClick={() => void rerun()}>
               <Icon name="arrow" /> Chạy lại
             </button>

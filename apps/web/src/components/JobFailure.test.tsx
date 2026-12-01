@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 import type { TrayJob } from '@/lib/api';
 import { providerRefusal } from '@/lib/job-failure';
-import { canRetry, canRetryOnTwin, isCanceled, JobFailureNote, twinRetryText } from './JobFailure';
+import { boardHref, canRetry, canRetryOnTwin, isCanceled, JobFailureNote, twinRetryText } from './JobFailure';
 
 const RAW =
   'byteplus submit: HTTP 400 {"error":{"code":"InputImageSensitiveContentDetected.PrivacyInformation","message":"The request failed because the input image \'content[1]\' may contain real person.","param":"content[1]","type":"BadRequest"}}';
@@ -90,6 +90,17 @@ test('Thử lại is offered for a failed job once, and never for a refused inpu
   expect(canRetry(job({ retryOf: 'j0' }))).toBe(false);
   expect(canRetry(job({ status: 'succeeded' }))).toBe(false);
   expect(canRetry(refused(RAW))).toBe(false);
+});
+
+test('a seamless storyboard video has no retry, not even on a twin, and links to its board instead', () => {
+  const twin = { label: 'Seedance 1.0 Pro', estimateUsd: '0.6200' };
+  const seamless = { seamless: true, batch: 'b-1' };
+  expect(canRetry(job({ error: 'boom', ...seamless }))).toBe(false);
+  expect(canRetryOnTwin({ ...refused(RAW), twin, ...seamless })).toBe(false);
+  expect(boardHref(job(seamless))).toBe('/apps/storyboard-video?board=b-1');
+  expect(boardHref(job({ seamless: true, batch: null }))).toBeNull();
+  expect(boardHref(job({ seamless: false, batch: 'b-1' }))).toBeNull(); // a plain clip of a board retries as before
+  expect(canRetry(job({ error: 'boom', seamless: false, batch: 'b-1' }))).toBe(true);
 });
 
 test('a job refused for a real person can go once to its fal twin, with the twin run priced in the question', () => {

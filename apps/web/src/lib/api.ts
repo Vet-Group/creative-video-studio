@@ -150,6 +150,8 @@ export interface TrayJob {
   estimateUsd: string | null;
   /** True once the ledger closed the job at $0 (a failure the provider did not bill, or a cancel): the member was not charged. */
   unbilled: boolean;
+  /** A storyboard's seamless video (its model lists 'storyboard'): the jobs API refuses its retry and rerun, so History links to the board (`batch`) instead. */
+  seamless: boolean;
 }
 
 export interface Clip {
