@@ -7,7 +7,10 @@ import { type FailureReason, providerRefusal, TWIN_REASONS } from '@/lib/job-fai
 import { usd } from '@/lib/run-guard';
 
 /** A job its member canceled while it was queued: stored as failed with a marker, shown as canceled and never as an error. */
-export const isCanceled = (job: TrayJob): boolean => job.status === 'failed' && job.error === CANCELED_ERROR;
+export const isCanceled = (job: Pick<TrayJob, 'status' | 'error'>): boolean => job.status === 'failed' && job.error === CANCELED_ERROR;
+
+/** The fields the failure note reads, so a page with its own job shape (the storyboard's scene jobs) can show it without a full tray job. */
+export type FailedJob = Pick<TrayJob, 'id' | 'status' | 'error' | 'failureReason' | 'resolution' | 'unbilled'>;
 
 const RETRYABLE: JobStatus[] = ['failed', 'failed_unknown', 'timed_out'];
 
@@ -44,7 +47,7 @@ const REFUSAL_TEXT: Record<FailureReason, string> = {
 const VERTEX_BILLING_TEXT = 'Vertex tạm ngưng do thanh toán Google Cloud. Hãy chọn lại mô hình (ứng dụng đã chuyển sang bản fal) rồi chạy lại.';
 
 /** What a report of a failed job needs, on the clipboard (lobehub's error card copy): the job id and status for everyone, the raw error for an Admin only. */
-function CopyFailure({ job, isAdmin }: { job: TrayJob; isAdmin: boolean }) {
+function CopyFailure({ job, isAdmin }: { job: FailedJob; isAdmin: boolean }) {
   const [note, setNote] = useState('');
   const copy = () => {
     const text = [`Lượt tạo ${job.id} · ${job.status}`, isAdmin && job.error].filter(Boolean).join('\n');
@@ -66,7 +69,7 @@ function CopyFailure({ job, isAdmin }: { job: TrayJob; isAdmin: boolean }) {
 }
 
 /** The failure sentence for everyone; for an Admin the raw error too, folded under the provider's code when the input image was refused. */
-export function JobFailureNote({ job, isAdmin }: { job: TrayJob; isAdmin: boolean }) {
+export function JobFailureNote({ job, isAdmin }: { job: FailedJob; isAdmin: boolean }) {
   if (isCanceled(job)) return null;
   const text = job.failureReason ? REFUSAL_TEXT[job.failureReason] : isBillingDisabled(job.error) ? VERTEX_BILLING_TEXT : FAILURE_TEXT(job.resolution ? 'ảnh' : 'clip')[job.status];
   const refusal = job.failureReason ? providerRefusal(job.error) : null;

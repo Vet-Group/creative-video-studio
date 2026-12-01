@@ -5,8 +5,9 @@
 import { STORYBOARD_IDEA_MAX, STORYBOARD_MAX_SCENES, STORYBOARD_MIN_SCENES, STORYBOARD_PROMPT_MAX, STORYBOARD_SEAMLESS_SCENE_SEC, STORYBOARD_VI_MAX } from '@cvs/core/storyboard';
 import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ApiError, api, errorText, type JobStatus, sendJson, thumbUrl, type TrayJob } from '@/lib/api';
+import { ApiError, api, errorText, type JobStatus, sendJson, thumbUrl } from '@/lib/api';
 import type { AppConfig } from '@/lib/apps';
+import type { FailureReason } from '@/lib/job-failure';
 import { save as saveBlob } from '@/lib/compress-download';
 import type { QcView } from '@/lib/qc';
 import { confirmRun, usd } from '@/lib/run-guard';
@@ -44,7 +45,7 @@ interface SceneJob {
   id: string;
   status: JobStatus;
   error: string | null;
-  failureReason: string | null;
+  failureReason: FailureReason | null;
   resolution: string | null;
   unbilled: boolean;
   outputAssetId: string | null;
@@ -726,9 +727,9 @@ export function BoardView({
                 ) : (
                   <p>{rewriting ? 'AI đang viết lại cảnh này…' : x.vi}</p>
                 )}
-                {x.imageJob && failed(x.imageJob) && !x.imageJob.gone && <JobFailureNote job={x.imageJob as unknown as TrayJob} isAdmin={isAdmin} />}
+                {x.imageJob && failed(x.imageJob) && !x.imageJob.gone && <JobFailureNote job={x.imageJob} isAdmin={isAdmin} />}
                 <QcFlag qc={x.imageJob?.qc} />
-                {b.rendered && failed(x.clipJob) && x.clipJob && !x.clipJob.gone && <JobFailureNote job={x.clipJob as unknown as TrayJob} isAdmin={isAdmin} />}
+                {b.rendered && failed(x.clipJob) && x.clipJob && !x.clipJob.gone && <JobFailureNote job={x.clipJob} isAdmin={isAdmin} />}
                 <div className={s.actions}>
                   {draft && x.imageJob && (
                     <button type="button" disabled={busy || imageRunning || x.redosLeft === 0 || b.imagesLeft === 0 || (i > 0 && (firstMaking || firstBroken))} onClick={() => onAct('/images', { scene: x.key })}>
@@ -816,7 +817,7 @@ export function BoardView({
                     <p className="error" role="alert">
                       Lần làm video liền mạch trước bị lỗi.
                     </p>
-                    {!b.seamlessJob.gone && <JobFailureNote job={b.seamlessJob as unknown as TrayJob} isAdmin={isAdmin} />}
+                    {!b.seamlessJob.gone && <JobFailureNote job={b.seamlessJob} isAdmin={isAdmin} />}
                   </>
                 )}
                 <button type="button" disabled={busy || !!seamlessWhy} aria-describedby={seamlessWhy ? (seamlessWhy === reason ? reasonId : seamlessReasonId) : undefined} onClick={onSeamless}>
