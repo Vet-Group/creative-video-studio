@@ -22,10 +22,10 @@ export const STORYBOARD_TARGET_SECONDS = 5;
 
 /** Appended by code to every scene image prompt, so the writer cannot drop it. Not PRODUCT_KEEP, which says "No faces". */
 export const STORYBOARD_KEEP =
-  'Keep the product exactly as in the reference photo: the same shape, colours, print and text. If a person appears, keep their natural body proportions. Add no text, captions or logos.';
+  'Keep the product exactly as in the reference photo: the same shape, colours, print and text; a plain product stays plain. If a person appears, keep their natural body proportions. Add no text, captions or logos.';
 
 /** Appended to the image prompt of scenes 2..N sent with scene 1's still as their second image, so every scene shows the same person and setting. */
-export const STORYBOARD_ANCHOR = 'The same person, outfit and setting as in image 2; the product exactly as in image 1, the product photo.';
+export const STORYBOARD_ANCHOR = 'The same person, other clothes and setting as in image 2; the product exactly as in image 1, the product photo, even where it looks different in image 2.';
 
 /** What the writer answers per scene: the seller's Vietnamese reading, the English image prompt and the English motion prompt. */
 export interface StoryboardSceneText {
@@ -73,7 +73,7 @@ const RULES =
   'No on-screen text, captions, logos or brand names. Never write Chinese or Japanese.';
 
 const WRITE_SYSTEM =
-  `${RULES} Also give one "cast" for the whole board: one English line on whoever appears across the scenes (age range, gender, hair, and the outfit apart from the product) ` +
+  `${RULES} Also give one "cast" for the whole board: one English line on whoever appears across the scenes (age range, gender, hair, and the outfit apart from the product, with no coat, jacket or other layer over it so the product stays in full view) ` +
   'and the setting style they share, so every still shows the same people in the same kind of place; an empty string when no person appears. ' +
   `You get a JSON object {"idea","aspect","seconds","product"}. Reply with only a JSON object {"cast","scenes":[{"vi","image","motion"}]} of ${STORYBOARD_MIN_SCENES} to ${STORYBOARD_MAX_SCENES} scenes.`;
 

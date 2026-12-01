@@ -63,6 +63,9 @@ describe('writing', () => {
     expect(storyboardImagePrompt({ image: 'A hoodie on a bench.', cast }, true)).toBe(`A hoodie on a bench. ${cast} ${STORYBOARD_KEEP} ${STORYBOARD_ANCHOR}`);
     expect(storyboardImagePrompt({ image: 'A hoodie on a bench.', cast: '' }, true)).toBe(`A hoodie on a bench. ${STORYBOARD_KEEP} ${STORYBOARD_ANCHOR}`);
     expect(STORYBOARD_ANCHOR).toMatch(/image 2.*image 1/);
+    // scene 1's still can carry a wrong product; the product comes from the photo, never from image 2
+    expect(STORYBOARD_ANCHOR).toMatch(/other clothes.*even where it looks different in image 2/);
+    expect(STORYBOARD_KEEP).toMatch(/a plain product stays plain/);
   });
 
   test('a whole board keeps the writer’s cast on every scene; a rewrite hands the writer the cast and keeps it', async () => {
@@ -73,6 +76,7 @@ describe('writing', () => {
     expect(system).toMatch(/"cast"/);
     expect(system).toMatch(/settles before the end/);
     expect(system).toMatch(/one clear camera move/);
+    expect(system).toMatch(/no coat, jacket or other layer over it/);
     const out = await rewriteScene(input, scenes, 1, async (_s, user) => {
       expect(JSON.parse(user)).toMatchObject({ cast, rewrite: 1 });
       return { text: JSON.stringify({ scenes: [scene(7)] }), costUsd: null };
