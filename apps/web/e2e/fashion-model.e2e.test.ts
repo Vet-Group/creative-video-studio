@@ -27,6 +27,8 @@ test('picks traits and two images, runs, saves a result as a model and finds it 
   await page.getByRole('radio', { name: 'Tông 5 · Trung bình' }).check();
   await expect(page.getByRole('radio', { name: 'Tông 5 · Trung bình' })).toBeChecked();
   await expect(page.locator('p.help', { hasText: 'Tông 5 · Trung bình' })).toBeVisible();
+  // The scale's licence (CC BY 4.0) asks for a credit where its colours are shown.
+  await expect(page.getByRole('link', { name: 'Monk Skin Tone Scale' })).toHaveAttribute('href', 'https://skintone.google/');
   await expect(page.getByRole('status').filter({ hasText: '1 ảnh ×' })).toBeVisible();
   await page.getByRole('button', { name: 'Tăng số ảnh' }).click();
   await page.getByRole('button', { name: 'Tăng số ảnh' }).click();
