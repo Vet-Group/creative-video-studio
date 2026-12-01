@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, errorText, sendJson } from '@/lib/api';
 import type { AppConfig } from '@/lib/apps';
 import { analysisError, mergeShots, scenePicks } from '@/lib/analyze';
+import { pollVisible } from '@/lib/poll-visible';
 import { MAX_VIDEO_BYTES } from '@/lib/upload-limits';
 import { NARROW, useMediaQuery } from '@/lib/use-media-query';
 import { AnalysisWait, type AnalysisRow } from './AnalyzeView';
@@ -112,20 +113,20 @@ export function SmartRemakeApp({ app, initialId, initialProductId }: { app: AppC
   useEffect(() => {
     if (!analysisId || !open) return;
     let live = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = () =>
-      void api<AnalysisRow>(`/api/analyses/${analysisId}`).then(
-        (row) => {
-          if (!live) return;
-          setAnalysis(row);
-          if (row.status === 'queued' || row.status === 'running') timer = setTimeout(poll, POLL_MS);
-        },
-        () => live && (timer = setTimeout(poll, POLL_MS)), // a dropped poll tries again
-      );
-    timer = setTimeout(poll, POLL_MS);
+    const stop = pollVisible(
+      () =>
+        api<AnalysisRow>(`/api/analyses/${analysisId}`).then(
+          (row) => {
+            if (live) setAnalysis(row);
+            return row.status === 'queued' || row.status === 'running';
+          },
+          () => true, // a dropped poll tries again
+        ),
+      POLL_MS,
+    );
     return () => {
       live = false;
-      clearTimeout(timer);
+      stop();
     };
   }, [analysisId, open]);
 

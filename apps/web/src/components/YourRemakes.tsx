@@ -5,6 +5,7 @@ import type { Analysis } from '@cvs/core/analysis/breakdown';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, errorText } from '@/lib/api';
+import { pollVisible } from '@/lib/poll-visible';
 import type { AnalysisRow } from './AnalyzeView';
 import { confirmDialog } from './Confirm';
 import { ListSkeleton } from './ListSkeleton';
@@ -26,21 +27,26 @@ export function YourRemakes({ slug, exclude, initial }: { slug: string; exclude?
   // Loads the list, then again while one is still open; a failed load leaves what is shown, or says so when nothing is.
   useEffect(() => {
     let live = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = () =>
-      api<{ remakes: RemakeRow[] }>('/api/remakes').then(
-        (r) => {
-          if (!live) return;
-          setRemakes(r.remakes);
-          setState('loaded');
-          if (r.remakes.some(isOpen)) timer = setTimeout(load, POLL_MS);
-        },
-        () => live && setState((s) => (s === 'loaded' ? s : 'failed')),
-      );
-    void load();
+    const stop = pollVisible(
+      () =>
+        api<{ remakes: RemakeRow[] }>('/api/remakes').then(
+          (r) => {
+            if (!live) return false;
+            setRemakes(r.remakes);
+            setState('loaded');
+            return r.remakes.some(isOpen);
+          },
+          () => {
+            if (live) setState((s) => (s === 'loaded' ? s : 'failed'));
+            return false;
+          },
+        ),
+      POLL_MS,
+      true,
+    );
     return () => {
       live = false;
-      clearTimeout(timer);
+      stop();
     };
   }, [tries]);
 
