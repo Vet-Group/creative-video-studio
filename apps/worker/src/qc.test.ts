@@ -84,6 +84,36 @@ describe('qcTarget', () => {
     expect(await qcTarget(pool, await job('image', []), opts)).toBeNull();
   });
 
+  test('a storyboard still is checked as storyboard against the board’s product photo only, never scene 1’s still, and only when storyboard is listed', async () => {
+    const [prod, anchor, other] = await Promise.all([asset(), asset(), asset()]);
+    const batch = randomUUID();
+    await pool.query(
+      `insert into storyboards (id, image_batch, user_id, team_id, workspace_id, product_asset_id, idea, aspect, model_id, duration_s) values ($1, $2, 'u1', 'team-unassigned', 'ws_vet', $3, 'a hoodie', '9:16', 'm', 5)`,
+      [randomUUID(), batch, prod],
+    );
+    // Even a product photo that is a shelf photo never makes a still a generic image check.
+    await pool.query(`insert into products (id, user_id, workspace_id, name, asset_ids) values ('prod-qc-sb', 'u1', 'ws_vet', 'Hoodie', $1)`, [[prod]]);
+    const sb = { features: qcFeatures('storyboard'), mock: false };
+    const params = { batch, resolution: '1K' };
+    expect(await qcTarget(pool, await job('image', [prod], { params }), sb)).toEqual({ input: { feature: 'storyboard', params }, products: [prod] });
+    const anchored = await job('image', [prod, anchor], { params });
+    expect((await qcTarget(pool, anchored, sb))?.products).toEqual([prod]);
+    expect(await qcTarget(pool, anchored, opts)).toBeNull(); // every other feature listed, image included, but not storyboard
+    // An image job of that batch whose first input is not the board's product photo is a plain image job.
+    expect(await qcTarget(pool, await job('image', [other], { params }), sb)).toBeNull();
+
+    const id = await job('image', [prod, anchor], { params, qc: pending });
+    let seen: Parameters<QcChecker> | undefined;
+    const keys: string[] = [];
+    const checker: QcChecker = async (...args) => ((seen = args), { status: 'flagged', reasons: ['print_changed'], issues: [{ type: 'print', note: 'print added' }], costUsd: 0.002, provider: 'fal', model: 'm' });
+    await runQc(pool, checker, id, sb, async (key) => (keys.push(key), new Uint8Array(png)));
+    expect(seen![0]).toEqual({ feature: 'storyboard', params });
+    expect(seen![1]).toHaveLength(1);
+    expect(keys[0]).toBe(`assets/${prod}`);
+    expect(keys).not.toContain(`assets/${anchor}`);
+    expect(await qcOf(id)).toMatchObject({ status: 'flagged', reasons: ['print_changed'] });
+  });
+
   test('skips a feature not listed, a video feature, a partner workspace, and a mock job unless the checker is the stand-in', async () => {
     const a = await asset();
     expect(await qcTarget(pool, await job('listing_set', [a]), { features: ['try_on'], mock: false })).toBeNull();

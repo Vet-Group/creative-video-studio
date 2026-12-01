@@ -16,7 +16,8 @@ test('the reuse link opens the page that made the job, with the job to refill fr
 });
 
 test("every feature the product check covers has a reuse link, so a flagged result's Làm lại always shows", () => {
-  for (const feature of QC_FEATURES) expect(reuseHref({ id: 'j', feature }), feature).not.toBeNull();
+  // A storyboard still is an image job: its check has its own key, its job the image feature.
+  for (const feature of QC_FEATURES) expect(reuseHref({ id: 'j', feature: feature === 'storyboard' ? 'image' : feature }), feature).not.toBeNull();
 });
 
 test('a page refills from a job (?reuse=) before a saved template (?template=), and from nothing otherwise', () => {

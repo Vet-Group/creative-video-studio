@@ -87,6 +87,21 @@ test('the listing set, the generic image and multi-angle judge only the sides th
   }
 });
 
+test('a storyboard still allows a worn, angled, cropped or covered product, catches a print added to a plain one, and does not judge a second copy', () => {
+  const sb: QcInput = { feature: 'storyboard', params: {} };
+  const p = qcPrompt(sb);
+  expect(p).toContain('The first image is the product.');
+  expect(p).toContain('partly out of frame, folded, or partly covered by a hand, an arm');
+  expect(p).toContain('Judge only the parts of the product visible in the result.');
+  expect(p).toContain('a print, text, logo or graphic that was added where the product is plain');
+  expect(p).toContain('the product not in the scene at all');
+  // The generic rule would pass a print invented on a plain product (no graphic in both images), the failure seen on prod.
+  expect(p).not.toContain(VISIBLE_SIDES.trim());
+  expect(parseQc(json('changed', 'print'), sb)).toMatchObject({ status: 'flagged', reasons: ['print_changed'] });
+  expect(parseQc(json('changed', 'missing', 'color', 'shape'), sb)).toMatchObject({ status: 'flagged', reasons: ['deformed', 'off_colour'] });
+  expect(parseQc(json('changed', 'duplicated'), sb).status).toBe('ok');
+});
+
 test('the fal checker posts the product(s) then the result to the vision endpoint at temperature 0, with the call cost', async () => {
   const calls: { url: string; body: Record<string, unknown> }[] = [];
   const check = createFalChecker({

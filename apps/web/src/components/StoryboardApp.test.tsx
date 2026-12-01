@@ -2,10 +2,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { appBySlug } from '@/lib/apps';
 import { ApiError } from '@/lib/api';
-import { type Board, BoardList, BoardView, boardError, clipLabel, fresher, pollPlan, renderReason, restDue, STORYBOARD_EXAMPLE, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
+import { type Board, BoardList, BoardView, boardError, clipLabel, confirmVideo, fresher, pollPlan, renderReason, restDue, STORYBOARD_EXAMPLE, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
 
 const samples = vi.hoisted(() => ({ have: new Set<string>() }));
 const fetched = vi.hoisted(() => ({ answer: null as unknown }));
+const asks = vi.hoisted(() => ({ dialog: [] as unknown[], run: [] as unknown[] }));
+vi.mock('./Confirm', async (orig) => ({ ...(await orig<typeof import('./Confirm')>()), confirmDialog: async (o: unknown) => (asks.dialog.push(o), true) }));
+vi.mock('@/lib/run-guard', async (orig) => ({ ...(await orig<typeof import('@/lib/run-guard')>()), confirmRun: async (...a: unknown[]) => (asks.run.push(a), true) }));
 vi.mock('@/lib/api', async (orig) => ({ ...(await orig<typeof import('@/lib/api')>()), api: async () => fetched.answer }));
 vi.mock('@/lib/use-samples', async (orig) => ({ ...(await orig<typeof import('@/lib/use-samples')>()), useSamples: () => samples.have }));
 beforeEach(() => {
@@ -247,5 +250,35 @@ describe('second review fixes', () => {
     expect(await sendAction(a, '/images', {}, 'POST', () => 'B')).toBeNull();
     expect(await sendAction(a, '/images', {}, 'POST', () => null)).toBeNull();
     expect(await sendAction(a, '/images', {}, 'POST', () => 'A')).toBe(fetched.answer);
+  });
+});
+
+describe('the product check of the stills', () => {
+  const pending = { status: 'pending', reasons: [] };
+  const flagged = { status: 'flagged', reasons: ['In, chữ hoặc logo bị méo hoặc thay đổi'] };
+
+  test('keeps polling while a still’s check is pending, and stops once every check settled', () => {
+    expect(pollPlan(board({ scenes: [scene(1, { imageJob: job('succeeded', { qc: pending }) }), scene(2), scene(3)] }))).toEqual({ ms: 4000, tries: 45 });
+    expect(pollPlan(board({ scenes: [scene(1, { imageJob: job('succeeded', { qc: flagged }) }), scene(2, { imageJob: job('succeeded', { qc: { status: 'ok', reasons: [] } }) }), scene(3)] }))).toBeNull();
+    expect(pollPlan(board({ scenes: [scene(1, { imageJob: job('succeeded', { qc: { status: 'error', reasons: [] } }) }), scene(2), scene(3)] }))).toBeNull(); // a lost check reads as error
+  });
+
+  test('a flagged still shows the reason as a status next to its redo button; a pending one a muted status line', () => {
+    const html = view(board({ scenes: [scene(1, { imageJob: job('succeeded', { qc: flagged }) }), scene(2, { imageJob: job('succeeded', { id: 'j2', qc: pending }) }), scene(3)] }));
+    expect(html).toMatch(/<div role="status" class="warn qc-flag"><p><strong>Sản phẩm có thể đã bị đổi<\/strong><\/p><ul><li>In, chữ hoặc logo bị méo hoặc thay đổi<\/li><\/ul><\/div>/);
+    expect(html).toContain('<div role="status" class="muted qc-pending">Đang kiểm sản phẩm…</div>');
+    expect(html.match(/Tạo lại ảnh – /g)).toHaveLength(3); // the redo stays as it was, with its own limit
+    expect(html).toMatch(/<button type="button" class="primary"[^>]*>Làm video<\/button>/); // never blocked by a flag
+  });
+
+  test('"Làm video" asks once naming the flagged stills with the price; with none flagged it is the usual price confirm', async () => {
+    asks.dialog = [];
+    asks.run = [];
+    expect(await confirmVideo(board({ scenes: [scene(1, { imageJob: job('succeeded', { qc: flagged }) }), scene(2, { imageJob: job('succeeded', { qc: flagged }) }), scene(3)] }))).toBe(true);
+    expect(asks.dialog).toEqual([{ title: '2 cảnh có thể đã bị đổi sản phẩm. Vẫn làm video?', body: 'Bạn có thể bấm Tạo lại ảnh ở cảnh đó để sửa trước. Video 3 cảnh có giá $0.375.', confirmLabel: 'Vẫn làm video' }]);
+    expect(asks.run).toEqual([]);
+    await confirmVideo(board({ scenes: [scene(1, { imageJob: job('succeeded', { qc: pending }) }), scene(2), scene(3)] }));
+    expect(asks.dialog).toHaveLength(1);
+    expect(asks.run).toEqual([['0.3750', 'Làm video 3 cảnh với giá $0.375?']]);
   });
 });
