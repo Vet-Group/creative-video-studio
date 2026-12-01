@@ -303,6 +303,50 @@ describe('POST /api/storyboards/:id/images', () => {
     }
   });
 
+  test('scenes 2..N are refused while scene 1’s still is being made, or failed or is gone with a redo left; with no redo left they go without the anchor', async () => {
+    const FIRST_BROKEN = 'Ảnh cảnh 1 bị lỗi hoặc đã bị xoá. Hãy tạo lại ảnh cảnh 1 trước, các cảnh còn lại sẽ theo ảnh đó.';
+    const { id, imageBatch, keys } = await board();
+    const firstJob = (await boardOf(id)).scenes[0].imageJobId as string;
+    await pool.query(`update jobs set status = 'running' where id = $1`, [firstJob]);
+    const redo = await doImages(id, { rev: 0, scene: keys[1] });
+    expect([redo.status, await errorOf(redo)]).toEqual([409, 'Ảnh cảnh 1 đang được tạo. Hãy đợi xong rồi tạo lại ảnh cảnh này, để giữ cùng người và bối cảnh.']);
+    await pool.query(`update jobs set status = 'succeeded' where id = $1`, [firstJob]);
+    await patchScene(pool, id, keys[0]!, { submitting: new Date().toISOString() });
+    expect((await doImages(id, { rev: 0, scene: keys[1] })).status).toBe(409);
+    await patchScene(pool, id, keys[0]!, {}, ['submitting']);
+
+    // Make-all for a scene added later, and a redo, after scene 1's still failed or was deleted.
+    await pool.query(`update storyboards set scenes = scenes || '[{"key":"k-new","vi":"New","image":"the product in a hand","motion":"tilt up","redos":0}]' where id = $1`, [id]);
+    await pool.query(`update jobs set status = 'failed' where id = $1`, [firstJob]);
+    for (const res of [await doImages(id, { rev: 0 }), await doImages(id, { rev: 0, scene: keys[2] })]) expect([res.status, await errorOf(res)]).toEqual([409, FIRST_BROKEN]);
+    await pool.query(`update jobs set status = 'succeeded', deleted_at = now() where id = $1`, [firstJob]);
+    const gone = await doImages(id, { rev: 0 });
+    expect([gone.status, await errorOf(gone)]).toEqual([409, FIRST_BROKEN]);
+    expect(await jobsOf(imageBatch)).toHaveLength(3);
+
+    await pool.query(`update storyboards set scenes = jsonb_set(scenes, '{0,redos}', '3') where id = $1`, [id]);
+    expect((await doImages(id, { rev: 0 })).status).toBe(201);
+    expect(await sent((await jobsOf(imageBatch))[3].id)).toEqual({ prompt: `the product in a hand ${STORYBOARD_KEEP}`, input_asset_ids: ['prod'] });
+  });
+
+  test('a first pass the batch limit refuses marks no scene waiting and keeps the rev', async () => {
+    const { id, imageBatch } = await board({ stills: false });
+    for (let i = 0; i < 25; i++) await still(userId, imageBatch, '9:16');
+    const res = await doImages(id, { rev: 0 });
+    expect([res.status, await errorOf(res)]).toEqual([409, IMAGES_FULL]);
+    const row = await boardOf(id);
+    expect([row.rev, row.scenes.some((s: { waiting?: boolean }) => s.waiting)]).toEqual([0, false]);
+  });
+
+  test('a scene 1 still that cannot be copied refuses the anchored redo in Vietnamese and makes nothing', async () => {
+    const { id, imageBatch, keys } = await board();
+    await pool.query(`update assets set deleted_at = now() where id = (select output_asset_id from jobs where id = $1)`, [(await boardOf(id)).scenes[0].imageJobId]);
+    const res = await doImages(id, { rev: 0, scene: keys[1] });
+    expect([res.status, await errorOf(res)]).toEqual([404, 'Không lấy được ảnh cảnh 1 làm mẫu. Hãy tạo lại ảnh cảnh 1 rồi thử lại.']);
+    expect(await jobsOf(imageBatch)).toHaveLength(3);
+    expect((await boardOf(id)).scenes[1].redos).toBe(0);
+  });
+
   test('a redo of scene 1 makes its still alone without the anchor; a redo of a later scene takes scene 1’s still, unless the image model takes one image', async () => {
     const { id, imageBatch, keys } = await board();
     expect((await doImages(id, { rev: 0, scene: keys[0] })).status).toBe(201);

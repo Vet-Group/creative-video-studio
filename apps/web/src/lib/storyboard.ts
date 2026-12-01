@@ -212,6 +212,7 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
     totalUsd: model ? (Number(model.estimateUsd) * scenes.length).toFixed(4) : null,
     imageUsd: image?.estimateUsd ?? null,
     imageAnchoredUsd: image?.anchoredUsd ?? null,
+    cast: b.scenes[0]?.cast ?? '',
     imagesLeft: Math.max(0, MAX_BATCH - sent),
     clipsToday: { used: today.today, cap: today.cap },
     joinBlocker: b.status === 'failed' && b.rendered_at ? joinBlocker(clips) : null,
