@@ -16,13 +16,17 @@ test('picks traits and two images, runs, saves a result as a model and finds it 
   await expect(note).toHaveText('Phong cách đã đặt: Nguồn gốc = Đa dạng.');
   await selectValue(page, 'Phong cách (tuỳ chọn)', 'melanin');
   await expect(select(page, 'Nguồn gốc')).toContainText('Da đen / gốc Phi');
-  await expect(note).toHaveText('Phong cách đã đặt: Nguồn gốc = Da đen / gốc Phi, Màu da = Sâu.');
+  await expect(note).toHaveText('Phong cách đã đặt: Nguồn gốc = Da đen / gốc Phi, Màu da = Tông 9 · Nâu sẫm.');
   // A trait the member changes after the niche is no longer the niche's, so the note drops it.
   await selectValue(page, 'Nguồn gốc', 'white');
-  await expect(note).toHaveText('Phong cách đã đặt: Màu da = Sâu.');
+  await expect(note).toHaveText('Phong cách đã đặt: Màu da = Tông 9 · Nâu sẫm.');
   await selectValue(page, 'Nguồn gốc', 'black');
   await page.getByRole('radio', { name: 'Nam', exact: true }).check();
   await expect(page.getByRole('radio', { name: 'Nam', exact: true })).toBeChecked();
+  // The skin tones are the Monk scale's swatches; the chosen one's full name shows under them.
+  await page.getByRole('radio', { name: 'Tông 5 · Trung bình' }).check();
+  await expect(page.getByRole('radio', { name: 'Tông 5 · Trung bình' })).toBeChecked();
+  await expect(page.locator('p.help', { hasText: 'Tông 5 · Trung bình' })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: '1 ảnh ×' })).toBeVisible();
   await page.getByRole('button', { name: 'Tăng số ảnh' }).click();
   await page.getByRole('button', { name: 'Tăng số ảnh' }).click();
