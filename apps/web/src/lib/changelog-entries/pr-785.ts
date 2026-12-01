@@ -9,6 +9,6 @@ export default {
     'Lượt tạo và người mẫu đã lưu trước đây vẫn dùng lại được: Sáng thành Tông 2, Trung bình thành Tông 5, Sâu thành Tông 9.',
   ],
   href: '/apps/ai-fashion-model',
-  prs: [785],
+  prs: [785, 787],
   audience: 'all',
 } satisfies ChangeEntry;
