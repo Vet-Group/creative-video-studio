@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 import { toAppConfig } from '@/lib/custom-apps';
-import { AppChoices, CustomAppsProvider } from './AppPage';
+import { AppChoices, AppPickerBody, CustomAppsProvider } from './AppPage';
+import { Modal } from './Modal';
 
 vi.mock('@/lib/use-samples', async (orig) => ({ ...(await orig<typeof import('@/lib/use-samples')>()), useSamples: () => new Set(['app-face-swap.jpg', 'app-face-swap.mp4']), samplesPending: () => false }));
 
@@ -35,6 +36,18 @@ test('the search box filters the cards, without diacritics too, and drops the gr
   const none = renderToStaticMarkup(<AppChoices current="face-swap" search="không có gì cả" />);
   expect(none).toContain('Không có ứng dụng nào khớp.');
   expect(none).not.toContain('<h3');
+});
+
+test('the picker search lives in the dialog body, which Modal drops on close, so it is empty at every open', () => {
+  const body = renderToStaticMarkup(<AppPickerBody current="face-swap" onPick={() => undefined} />);
+  expect(body).toContain('placeholder="Tìm ứng dụng..." value=""');
+  expect(headings(body)).toEqual(['Thời trang', 'Chỉnh ảnh', 'Video', 'Tiện ích']);
+  const closed = renderToStaticMarkup(
+    <Modal open={false} onClose={() => undefined} label="Chọn ứng dụng">
+      <AppPickerBody current="face-swap" onPick={() => undefined} />
+    </Modal>,
+  );
+  expect(closed).not.toContain('type="search"');
 });
 
 test("the workspace's custom apps join their category after the built-in apps, as on the Apps index", () => {
