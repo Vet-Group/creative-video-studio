@@ -10,7 +10,7 @@ import type { AppConfig } from '@/lib/apps';
 import type { QcView } from '@/lib/qc';
 import { confirmRun, usd } from '@/lib/run-guard';
 import { NARROW, useMediaQuery } from '@/lib/use-media-query';
-import { useSamples } from '@/lib/use-samples';
+import { useSamples, versionedSample } from '@/lib/use-samples';
 import { AppAbout, AppArt, AppHeader, TAB_LABEL } from './AppPage';
 import { confirmDialog } from './Confirm';
 import { copyError, copySamples, type Img, Slot, uploadError, uploadImages, WorkTabs } from './image-tools';
@@ -430,9 +430,9 @@ export function StoryboardExamples({ busy, onPick }: { busy: boolean; onPick: ()
         Video ví dụ
       </h2>
       <div className={s.item}>
-        <video src={`/api/samples/${ex.video}`} poster={have.has(ex.poster) ? `/api/samples/${ex.poster}` : undefined} controls playsInline preload="metadata" aria-label={`Video ví dụ: ${ex.idea}`} />
+        <video src={versionedSample(`/api/samples/${ex.video}`)} poster={have.has(ex.poster) ? versionedSample(`/api/samples/${ex.poster}`) : undefined} controls playsInline preload="metadata" aria-label={`Video ví dụ: ${ex.idea}`} />
         <div className={s.example}>
-          {have.has(ex.product) && <img src={`/api/samples/${ex.product}`} alt="Ảnh sản phẩm của ví dụ" width={48} height={48} />}
+          {have.has(ex.product) && <img src={versionedSample(`/api/samples/${ex.product}`)} alt="Ảnh sản phẩm của ví dụ" width={48} height={48} />}
           <p className={s.itemIdea}>{ex.idea}</p>
         </div>
         <p className="muted">{ex.meta}</p>
