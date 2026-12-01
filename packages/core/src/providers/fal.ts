@@ -211,6 +211,8 @@ export const VIDEO_BODIES: Record<string, VideoBody> = {
   'minimax/h3-max-turbo/image-to-video': { crop: true, end: 'end_image_url', text: 'minimax/h3-max-turbo/text-to-video', build: (req, images) => ({ prompt: imageTokens(req.prompt, plainImage), ...first(images), duration: req.durationSec, resolution: (req.model.outputResolution ?? '768p').toUpperCase(), prompt_expansion_mode: 'balanced' }) },
   // A fixed-length clip: the schema has no duration, and the row offers 6 s only, as Fash does.
   'fal-ai/minimax/hailuo-2.3/pro/image-to-video': { crop: true, build: (req, images) => ({ prompt: imageTokens(req.prompt, plainImage), ...first(images) }) },
+  // The storyboard's seamless video (migration 0135, schema read 2026-12-01): no ratio field (the output follows the frames, so the crop) and no audio switch.
+  'kling/v4/image-to-video': { crop: true, build: shots },
   'fal-ai/kling-video/v3/pro/motion-control': { upload: true, build: (req, inputs) => motion(req, inputs) },
   'fal-ai/kling-video/v3/standard/motion-control': { upload: true, build: (req, inputs) => motion(req, inputs) },
   // The video edit app's one row (schema read 2026-11-27): the member's clip is the job's one input, uploaded as Motion Control's is, and `video` holds that clip's limits for the
@@ -312,6 +314,23 @@ function videoEdit(req: SubmitRequest, [video_url, ...images]: string[]): Record
  * src/storage.js, checked with a live upload 2026-10-26). The objects expire after an hour, like the outputs. A failed read or upload has sent nothing
  * billable, so it is an ImageReadError and the worker releases the estimate.
  */
+/**
+ * Kling 4.0's multi-shot body (the owner's paid call of 2026-12-01): one image and one prompt line per scene (core storyboard.ts seamlessPrompt), the first and last images as the
+ * video's first and last frames and the ones between as its keyframes in order, each line one shot of an equal share of the duration (3 s a scene).
+ */
+function shots(req: SubmitRequest, images: string[]): Record<string, unknown> {
+  const prompts = req.prompt.split('\n');
+  if (images.length < 2 || images.length > 10 || prompts.length !== images.length) throw new ImageReadError(`fal video: ${req.model.endpoint} takes 2 to 10 images and one prompt line for each`);
+  const duration = req.durationSec / images.length;
+  return {
+    start_image_url: images[0],
+    ...(images.length > 2 && { middle_image_urls: images.slice(1, -1) }),
+    end_image_url: images.at(-1),
+    multi_prompt: prompts.map((prompt) => ({ prompt, duration })),
+    resolution: '720p',
+  };
+}
+
 async function uploadInputs(f: Fetch, apiKey: string, urls: string[], readImage?: ReadImage): Promise<string[]> {
   return Promise.all(
     urls.map(async (url) => {

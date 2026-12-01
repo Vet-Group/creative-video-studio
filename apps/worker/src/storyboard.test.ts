@@ -10,7 +10,7 @@ import { createPool } from '@cvs/db/client';
 import { createTestDatabase } from '@cvs/db/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { probeSeconds, requireFfmpeg } from './media';
-import { claimJoin, closeStoryboards, fakeStoryboardWriter, joinDueAfter, runStoryboardJoin, runStoryboardWrite, type StoryboardWriter } from './storyboard';
+import { claimJoin, closeStoryboards, fakeStoryboardWriter, joinDueAfter, runStoryboardJoin, runStoryboardWrite, type StoryboardWriter, settleSeamless } from './storyboard';
 
 const run = promisify(execFile);
 const testDb = await createTestDatabase();
@@ -214,5 +214,48 @@ describe('closeStoryboards (a simulated restart)', () => {
     await pool.query(`update storyboards set status_at = now() - interval '601 seconds' where id = $1`, [joining]);
     await closeStoryboards(pool, async (id) => sent.push(id));
     expect([(await row(joining)).status, (await row(joining)).error, sent]).toEqual(['failed', 'the clips were not joined in time', []]);
+  });
+});
+
+describe('seamless video', () => {
+  /** A rendering board whose seamless video is one clip job in `status` (and older per-scene clips that must never be joined). */
+  async function seamless(status: string): Promise<{ id: string; job: string }> {
+    const { id } = await rendering(async (b) => [await clip(b), await clip(b), await clip(b)]);
+    const job = await clip(id, { status });
+    await pool.query(`update storyboards set seamless_job_id = $2, scenes = (select jsonb_agg(e - 'clipJobId') from jsonb_array_elements(scenes) e) where id = $1`, [id, job]);
+    return { id, job };
+  }
+
+  test('a succeeded job makes its clip the board’s video at once, with no join, and a repeat does nothing', async () => {
+    const { id, job } = await seamless('succeeded');
+    expect(await joinDueAfter(pool, job)).toBeUndefined();
+    const out = (await pool.query(`select output_asset_id from jobs where id = $1`, [job])).rows[0].output_asset_id;
+    const b = await row(id);
+    expect([b.status, b.output_asset_id, b.output_clip_ids, b.error, b.finished_at !== null]).toEqual(['succeeded', out, [job], null, true]);
+    expect(await outputs(id)).toBe(0);
+    expect(await settleSeamless(pool, job)).toBe(0);
+  });
+
+  test('a failed job puts the board back to draft with its error; a timed-out one only once its cost is closed; a running one waits', async () => {
+    const failed = await seamless('failed');
+    await pool.query(`update jobs set error = 'fal: content policy' where id = $1`, [failed.job]);
+    const running = await seamless('running');
+    const timedOut = await seamless('timed_out');
+    await closeStoryboards(pool, async () => {});
+    expect([(await row(failed.id)).status, (await row(failed.id)).error, (await row(failed.id)).rendered_at, (await row(failed.id)).seamless_job_id]).toEqual(['draft', 'fal: content policy', null, failed.job]);
+    expect((await row(running.id)).status).toBe('rendering');
+    expect((await row(timedOut.id)).status).toBe('rendering');
+    // close24h gave up on it: its cost is closed (released), so it can no longer deliver.
+    await pool.query(
+      `insert into cost_entries (kind, usd, month, day, user_id, team_id, job_id, provider, model, is_final, workspace_id) values ('release', 0, '2026-12', '2026-12-01', 'u1', 'team-unassigned', $1, 'mock', $2, true, 'ws_vet')`,
+      [timedOut.job, model],
+    );
+    await closeStoryboards(pool, async () => {});
+    expect([(await row(timedOut.id)).status, (await row(timedOut.id)).error]).toEqual(['draft', 'timed_out']);
+  });
+
+  test('a rendering seamless board never joins its scenes’ old clips', async () => {
+    const { id } = await seamless('running');
+    expect(await claimJoin(pool, id)).toBe(false);
   });
 });

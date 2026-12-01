@@ -31,8 +31,10 @@ const memberSpend = (period: 'day' | 'month', features: string) =>
 
 /** The video clips (features in parameter `features`) the user in parameter `user` made on the ICT day of `t.at`, as the daily clip cap counts them:
  * `failed` jobs with no provider cost booked (an Enhance llm row aside) do not count. The day is a range on the bare `created_at`, so the tray's poll reads it
- * through jobs_user_id_created_at_idx instead of every job the user ever ran. */
-const dayClips = (user: string, features: string) => `select count(*) from jobs j
+ * through jobs_user_id_created_at_idx instead of every job the user ever ran. A storyboard's seamless video (a 'storyboard' model row, one image per scene) counts as
+ * one clip per scene, as a render of the same board does (owner decision 2026-12-01). */
+const dayClips = (user: string, features: string) => `select coalesce(sum(case when 'storyboard' = any(mc.features) then cardinality(j.input_asset_ids) else 1 end), 0)
+           from jobs j left join model_configs mc on mc.id = j.model
            where j.user_id = ${user} and j.feature = any(${features}::text[])
              and not (j.status = 'failed' and coalesce((select sum(usd) from cost_entries where cost_entries.job_id = j.id and ${capRow}), 0) = 0)
              and j.created_at >= (date_trunc('day', t.at at time zone 'Asia/Ho_Chi_Minh') at time zone 'Asia/Ho_Chi_Minh')

@@ -1,6 +1,7 @@
 // Hand-written fixtures until B.5a replaces them with recorded real responses. No test reads FAL_KEY.
 import { describe, expect, test } from 'vitest';
-import { AUDIO_USD_PER_SECOND, BAKEOFF_MODELS } from '../models';
+import { ALWAYS_AUDIO, AUDIO_USD_PER_SECOND, BAKEOFF_MODELS, usdPerSecondFor } from '../models';
+import { seamlessPrompt, STORYBOARD_SEAMLESS_SCENE_SEC } from '../storyboard';
 import { createFalProvider, VIDEO_BODIES, videoInputs, videoRefProblem } from './fal';
 import { estimate, ImageReadError, isFundingRefusal, MAX_INLINE_CHARS, ProviderHttpError, resolveImages, unpackJobId } from './http';
 import { createMockVideoProvider, MOCK_FAIL } from './mock';
@@ -37,6 +38,32 @@ describe('fal', () => {
     const { fn, calls } = fakeFetch([200, { request_id: 'req-1', status_url: 'x' }]);
     await createFalProvider({ apiKey: 'k', fetch: fn }).submit({ ...req, prompt: 'The person in [Image1] wears the product in [Image2]. Keep [Image 3], @Image4 and [Image1]2.' });
     expect((calls[0]!.body as { prompt: string }).prompt).toBe('The person in @Image1 wears the product in @Image2. Keep [Image 3], @Image4 and @Image1 2.');
+  });
+
+  test('Kling 4.0, the storyboard’s seamless video, takes one shot of 3 s per scene: first and last stills as its frames, the rest as keyframes, one prompt line each', async () => {
+    const model = { ...kling, endpoint: 'kling/v4/image-to-video', usdPerSecond: 0.157, outputResolution: '720p' };
+    const submit = async (n: number) => {
+      const { fn, calls } = fakeFetch([200, { request_id: 'r' }]);
+      const imageUrls = Array.from({ length: n }, (_, i) => `https://img/${i + 1}.jpg`);
+      const prompt = seamlessPrompt(Array.from({ length: n }, (_, i) => `move\n ${i + 1}`));
+      await createFalProvider({ apiKey: 'k', fetch: fn }).submit({ ...req, model, prompt, imageUrls, durationSec: STORYBOARD_SEAMLESS_SCENE_SEC * n });
+      expect(calls[0]!.url).toBe('https://queue.fal.run/kling/v4/image-to-video');
+      return calls[0]!.body;
+    };
+    const shot = (i: number) => ({ prompt: `move ${i}`, duration: 3 });
+    expect(await submit(2)).toEqual({ start_image_url: 'https://img/1.jpg', end_image_url: 'https://img/2.jpg', multi_prompt: [shot(1), shot(2)], resolution: '720p' });
+    expect(await submit(4)).toEqual({
+      start_image_url: 'https://img/1.jpg', middle_image_urls: ['https://img/2.jpg', 'https://img/3.jpg'], end_image_url: 'https://img/4.jpg', multi_prompt: [1, 2, 3, 4].map(shot), resolution: '720p',
+    });
+    // Five stills go through fal storage (more than 4 inline); https URLs pass through as they are.
+    expect(await submit(5)).toEqual({
+      start_image_url: 'https://img/1.jpg', middle_image_urls: ['https://img/2.jpg', 'https://img/3.jpg', 'https://img/4.jpg'], end_image_url: 'https://img/5.jpg', multi_prompt: [1, 2, 3, 4, 5].map(shot), resolution: '720p',
+    });
+    // A prompt that does not have one line per still is refused before any call.
+    await expect(createFalProvider({ apiKey: 'k', fetch: fakeFetch().fn }).submit({ ...req, model, prompt: 'one line', imageUrls: ['https://img/1.jpg', 'https://img/2.jpg'], durationSec: 6 })).rejects.toThrow(ImageReadError);
+    // Booked at $0.157 a second: 4 scenes are 12 s, $1.884.
+    expect(estimate({ model }, 12).costUsd).toBe(1.884);
+    expect(ALWAYS_AUDIO.has(model.endpoint) && usdPerSecondFor(model, 'on')).toBe(0.157);
   });
 
   test('each other video endpoint gets its own body: image field, duration type, resolution and how the prompt names images', async () => {
@@ -194,7 +221,8 @@ describe('fal', () => {
 
   test('a job with audio on asks every endpoint with an audio price for native audio; the others have no switch to send', async () => {
     // The uploading endpoints (Motion Control) put their inputs in fal storage first and have no audio switch; a text twin is priced as its image endpoint (next test).
-    const endpoints = Object.keys(VIDEO_BODIES).filter((e) => !VIDEO_BODIES[e]!.upload && !TWINS.has(e));
+    // Kling 4.0 takes a prompt line per image (its own test above) and has no switch either.
+    const endpoints = Object.keys(VIDEO_BODIES).filter((e) => !VIDEO_BODIES[e]!.upload && !TWINS.has(e) && e !== 'kling/v4/image-to-video');
     const { fn, calls } = fakeFetch(...[...endpoints, 'off'].map(() => [200, { request_id: 'r' }] as [number, unknown]));
     const provider = createFalProvider({ apiKey: 'k', fetch: fn });
     for (const endpoint of endpoints) await provider.submit({ ...req, audio: true, model: { ...kling, endpoint } });

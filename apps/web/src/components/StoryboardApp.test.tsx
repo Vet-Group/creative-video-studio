@@ -25,10 +25,10 @@ const board = (o: Partial<Board> = {}): Board =>
     id: 'b1', idea: 'a cosy hoodie', aspect: '9:16', status: 'draft', display: 'draft', writingScene: null, rendered: false, rev: 1, error: null,
     scenes: [scene(1), scene(2), scene(3)],
     modelId: 'turbo', models: [{ id: 'turbo', label: 'MiniMax Turbo 480p', isMock: false, resolution: '480p', durationSec: 5, estimateUsd: '0.1250', audio: true }],
-    clipUsd: '0.1250', totalUsd: '0.3750', imageUsd: '0.0420', imageAnchoredUsd: '0.0540', spentUsd: '0.0000', cast: '', imagesLeft: 22, clipsToday: { used: 1, cap: 10 }, joinBlocker: null, outputAssetId: null, ...o,
+    clipUsd: '0.1250', totalUsd: '0.3750', seamlessUsd: null, seamlessJob: null, imageUsd: '0.0420', imageAnchoredUsd: '0.0540', spentUsd: '0.0000', cast: '', imagesLeft: 22, clipsToday: { used: 1, cap: 10 }, joinBlocker: null, outputAssetId: null, ...o,
   }) as Board;
 const view = (b: Board) =>
-  renderToStaticMarkup(<BoardView board={b} drafts={{}} setDrafts={() => {}} busy={false} isAdmin={false} onSave={() => {}} onAct={() => {}} onVideo={() => {}} />);
+  renderToStaticMarkup(<BoardView board={b} drafts={{}} setDrafts={() => {}} busy={false} isAdmin={false} onSave={() => {}} onAct={() => {}} onVideo={() => {}} onSeamless={() => {}} />);
 
 describe('the helpers', () => {
   test('polls every 4 s while writing or a still runs, every 10 s while clips run or join, and not on a final state', () => {
@@ -318,7 +318,7 @@ describe('costs, the contact sheet, the phone run bar and History thumbnails', (
   });
 
   test('on a phone draft "Kịch bản mới" sits next to the state chip; elsewhere it stays in the run bar', () => {
-    const html = renderToStaticMarkup(<BoardView board={board()} drafts={{}} setDrafts={() => {}} busy={false} isAdmin={false} onSave={() => {}} onAct={() => {}} onVideo={() => {}} onNew={() => {}} />);
+    const html = renderToStaticMarkup(<BoardView board={board()} drafts={{}} setDrafts={() => {}} busy={false} isAdmin={false} onSave={() => {}} onAct={() => {}} onVideo={() => {}} onSeamless={() => {}} onNew={() => {}} />);
     expect(html).toMatch(/Bản nháp<\/span> <button type="button" class="link-button [^"]+">Kịch bản mới<\/button>/);
     expect(view(board())).not.toContain('Kịch bản mới');
   });
@@ -330,5 +330,47 @@ describe('costs, the contact sheet, the phone run bar and History thumbnails', (
     expect(html.match(/<img /g)).toHaveLength(1);
     expect(html).toMatch(/data-aspect="16:9"><img src="\/api\/assets\/still-1\/thumb" alt="" loading="lazy"\/>/);
     expect(html).toContain('href="/api/assets/v1/download"');
+  });
+});
+
+describe('the seamless video', () => {
+  const seamless = (o: Partial<Board> = {}) => board({ seamlessUsd: '1.4130', ...o });
+
+  test('a draft shows the button with its price beside Làm video, off with the reason while a still is missing or the day lacks a clip per scene', () => {
+    const html = view(seamless());
+    expect(html).toMatch(/>Làm video<\/button>.*<button type="button">Làm video liền mạch – \$1.41<\/button>/s);
+    expect(html).toContain('Video liền mạch: AI làm cả 3 cảnh trong một video 9 giây có âm thanh, không cần ghép · tính 3 lượt clip.');
+    expect(renderReason(seamless(), true)).toBeNull();
+    const missing = seamless({ scenes: [scene(1), scene(2, { imageJob: null }), scene(3)] });
+    expect(renderReason(missing, true)).toBe('Mọi cảnh cần có ảnh trước khi làm video.');
+    expect(view(missing)).toMatch(/<button type="button" disabled="" aria-describedby="[^"]+">Làm video liền mạch – \$1.41<\/button>/);
+    const short = seamless({ clipsToday: { used: 8, cap: 10 } });
+    expect(renderReason(short, true)).toBe('Không đủ lượt clip hôm nay: cần 3, còn 2.');
+    expect(view(short)).toContain('disabled="" aria-describedby=');
+    // Off (no price): no button; the make-video button keeps its own reason.
+    expect(view(board())).not.toContain('liền mạch');
+    expect(renderReason(board({ totalUsd: null, seamlessUsd: '1.4130' }), true)).toBeNull();
+    expect(renderReason(board(), true)).toBe('Video liền mạch đang tắt.');
+  });
+
+  test('always asks with the price, and the product check warning applies to it too', async () => {
+    asks.dialog = [];
+    asks.run = [];
+    expect(await confirmVideo(seamless(), true)).toBe(true);
+    expect(asks.dialog).toEqual([{ title: 'Làm video liền mạch 3 cảnh với giá $1.41?', confirmLabel: 'Tiếp tục' }]);
+    const flagged = { status: 'flagged', reasons: ['r'] };
+    await confirmVideo(seamless({ scenes: [scene(1, { imageJob: job('succeeded', { qc: flagged }) }), scene(2), scene(3)] }), true);
+    expect(asks.dialog[1]).toEqual({ title: '1 cảnh có thể đã bị đổi sản phẩm. Vẫn làm video?', body: 'Bạn có thể bấm Tạo lại ảnh ở cảnh đó để sửa trước. Video liền mạch 3 cảnh có giá $1.41.', confirmLabel: 'Vẫn làm video' });
+    expect(asks.run).toEqual([]);
+  });
+
+  test('while it runs the board says so without clip chips; a failed one shows its failure on the draft; a done one plays', () => {
+    const running = view(seamless({ status: 'rendering', display: 'rendering', rendered: true, seamlessJob: job('running') }));
+    expect(running).toContain('Đang làm video liền mạch…');
+    expect(running).not.toContain('Chưa có clip');
+    expect(view(seamless({ seamlessJob: job('failed', { error: 'fal: boom' }) }))).toContain('Lần làm video liền mạch trước bị lỗi.');
+    const done = view(seamless({ status: 'succeeded', display: 'succeeded', rendered: true, seamlessJob: job('succeeded'), outputAssetId: 'v1' }));
+    expect(done).toContain('href="/api/assets/v1/download"');
+    expect(done).toContain('Xem trong Lịch sử');
   });
 });

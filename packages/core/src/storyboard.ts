@@ -3,7 +3,7 @@
 // writer's prompt and parser, the scene image prompt, the default clip model, and the one read of each scene's effective clip the web and the worker share.
 import { type Chat, CJK, unfence } from './analysis/translate';
 import type { Queryable } from './ledger';
-import { ALWAYS_AUDIO, AUDIO_USD_PER_SECOND, type ModelConfig, type Ratio, usdPerSecondFor } from './models';
+import { ALWAYS_AUDIO, AUDIO_USD_PER_SECOND, type ModelConfig, PROMPT_CEILING, type Ratio, usdPerSecondFor } from './models';
 
 export const STORYBOARD_MIN_SCENES = 3;
 export const STORYBOARD_MAX_SCENES = 5;
@@ -19,6 +19,13 @@ export const STORYBOARD_MAX_REDOS = 3;
 export const STORYBOARD_WRITES_PER_DAY = 30;
 /** The clip length the app asks for: each model's supported duration nearest this. */
 export const STORYBOARD_TARGET_SECONDS = 5;
+
+/** The seamless video's seconds per scene (owner decision 2026-12-01): one Kling 4.0 job of 3 s a scene instead of a clip per scene joined. */
+export const STORYBOARD_SEAMLESS_SCENE_SEC = 3;
+
+/** The seamless video's prompt: each scene's motion on one line, in scene order (fal.ts sends each line as one shot), each cut so the whole fits in PROMPT_CEILING. */
+export const seamlessPrompt = (motions: string[]): string =>
+  motions.map((m) => m.replace(/\s+/g, ' ').trim().slice(0, Math.floor((PROMPT_CEILING - motions.length + 1) / motions.length))).join('\n');
 
 /** Appended by code to every scene image prompt, so the writer cannot drop it. Not PRODUCT_KEEP, which says "No faces". */
 export const STORYBOARD_KEEP =

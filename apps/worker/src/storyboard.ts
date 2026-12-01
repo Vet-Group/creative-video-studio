@@ -83,8 +83,34 @@ export async function claimJoin(pool: Pool, id: string): Promise<boolean> {
   return rowCount === 1;
 }
 
-/** The board a just-settled clip job belongs to, when that board is rendering and the clip completed it; undefined otherwise. */
+/**
+ * Settles the seamless video of a `rendering` board (storyboards.seamless_job_id, one job for every scene): once its job succeeded, the job's clip is the board's video
+ * (`succeeded`, nothing to join); once it failed for good, the board goes back to `draft` with the error, so either button can run again. A timed-out or unknown job may
+ * still deliver, so it fails the board only once its cost is closed (job_costs). The job's price was booked, or refunded, on the job like any other. With `jobId`, only
+ * that job's board; without it, every board (the reconcile loop). Returns how many boards it settled.
+ */
+export async function settleSeamless(pool: Pool, jobId?: string): Promise<number> {
+  const { rowCount } = await pool.query(
+    `update storyboards s set
+            status = case when j.status = 'succeeded' then 'succeeded' else 'draft' end,
+            output_asset_id = case when j.status = 'succeeded' then j.output_asset_id else s.output_asset_id end,
+            output_clip_ids = case when j.status = 'succeeded' then array[j.id] else s.output_clip_ids end,
+            error = case when j.status = 'succeeded' then null else coalesce(j.error, j.status) end,
+            rendered_at = case when j.status = 'succeeded' then s.rendered_at end,
+            finished_at = case when j.status = 'succeeded' then now() end,
+            rev = s.rev + 1, status_at = now()
+       from jobs j
+      where j.id = s.seamless_job_id and s.status = 'rendering' and s.deleted_at is null and ($1::text is null or j.id = $1)
+        and ((j.status = 'succeeded' and j.output_asset_id is not null) or j.status = 'failed'
+             or (j.status in ('timed_out', 'failed_unknown') and exists (select 1 from job_costs c where c.job_id = j.id and c.is_final)))`,
+    [jobId ?? null],
+  );
+  return rowCount ?? 0;
+}
+
+/** The board a just-settled clip job belongs to, when that board is rendering and the clip completed it; undefined otherwise (a seamless video's job settles its board here). */
 export async function joinDueAfter(pool: Pool, jobId: string): Promise<string | undefined> {
+  if (await settleSeamless(pool, jobId)) return undefined;
   const board = (await pool.query(`select s.id from jobs j join storyboards s on s.id = j.params->>'batch' where j.id = $1 and s.status = 'rendering' and s.deleted_at is null`, [jobId])).rows[0]?.id as string | undefined;
   return board && (await claimJoin(pool, board)) ? board : undefined;
 }
@@ -145,7 +171,7 @@ export async function runStoryboardJoin(pool: Pool, id: string, signal?: AbortSi
 /**
  * The reconcile loop's step for boards a stopped worker left: a write older than `staleMs` is closed (`failed`, or back to `draft` for a one-scene rewrite);
  * a join older than it is sent once more, then `failed`; a `rendering` board whose clips all succeeded (a crash between a clip's settle and its join) is
- * moved to `joining` and sent. `send` sends one join.
+ * moved to `joining` and sent; a seamless video whose job settled settles its board (settleSeamless; a failed one is seen only here, as a job's success alone calls joinDueAfter). `send` sends one join.
  */
 export async function closeStoryboards(pool: Pool, send: (id: string) => Promise<unknown>, staleMs = STORYBOARD_STALE_MS): Promise<void> {
   const stale = `status_at < now() - ($1::float8 * interval '1 millisecond') and deleted_at is null`;
@@ -157,7 +183,8 @@ export async function closeStoryboards(pool: Pool, send: (id: string) => Promise
   await pool.query(`update storyboards set status = 'failed', error = 'the clips were not joined in time', status_at = now(), finished_at = now() where status = 'joining' and attempts >= 1 and ${stale}`, [staleMs]);
   const { rows } = await pool.query(`update storyboards set attempts = attempts + 1, status_at = now() where status = 'joining' and attempts = 0 and ${stale} returning id`, [staleMs]);
   for (const r of rows) await send(r.id);
-  const rendering = await pool.query(`select id from storyboards where status = 'rendering' and deleted_at is null`);
+  await settleSeamless(pool);
+  const rendering =await pool.query(`select id from storyboards where status = 'rendering' and deleted_at is null`);
   for (const r of rendering.rows) if (await claimJoin(pool, r.id)) await send(r.id);
 }
 
