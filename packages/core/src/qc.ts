@@ -1,6 +1,6 @@
 // The product check of an image result: one vision LLM call compares the member's product photo(s) with the result and says whether the product
 // itself changed. Best effort and conservative: an unsure answer passes, and only the issue types a feature is judged on can flag it.
-import { ENHANCE_MODEL, ENHANCE_URL } from './enhance';
+import { ENHANCE_URL } from './enhance';
 import { PRODUCT_VIEWS } from './models';
 import { sendJson, timeout, type Fetch } from './providers/http';
 
@@ -165,7 +165,10 @@ export type QcChecker = (input: QcInput, products: string[], output: string, nam
 export const QC_TIMEOUT_MS = 45_000;
 
 /** The check on fal's OpenRouter vision endpoint, the one Marketing Studio's stills go to (createFalSuggester); the product(s) first, then the result. */
-export function createFalChecker({ apiKey, fetch: f = fetch, model = ENHANCE_MODEL }: { apiKey: string; fetch?: Fetch; model?: string }): QcChecker {
+/** The check's vision model on fal's OpenRouter. ENHANCE_MODEL (gemini-2.5-flash) is no longer served there, and gemini-3.5-flash refuses calls without reasoning (both checked 2026-12-01). */
+export const QC_MODEL = 'google/gemini-3-flash-preview';
+
+export function createFalChecker({ apiKey, fetch: f = fetch, model = QC_MODEL }: { apiKey: string; fetch?: Fetch; model?: string }): QcChecker {
   return async (input, products, output) => {
     const out = (await sendJson(f, 'fal qc', `${ENHANCE_URL}/vision`, {
       method: 'POST',

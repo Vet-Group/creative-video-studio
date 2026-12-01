@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { ENHANCE_URL } from './enhance';
-import { createFalChecker, PaidQcError, parseQc, qcPrompt, type QcInput, VISIBLE_SIDES } from './qc';
+import { ENHANCE_MODEL, ENHANCE_URL } from './enhance';
+import { createFalChecker, PaidQcError, parseQc, QC_MODEL, qcPrompt, type QcInput, VISIBLE_SIDES } from './qc';
 
 const listing: QcInput = { feature: 'listing_set', params: {} };
 const json = (verdict: string, ...types: string[]) => JSON.stringify({ verdict, issues: types.map((type) => ({ type, note: `${type} differs` })) });
@@ -109,10 +109,12 @@ test('the fal checker posts the product(s) then the result to the vision endpoin
     fetch: async (url, init) => (calls.push({ url: String(url), body: JSON.parse(String(init!.body)) }), new Response(JSON.stringify({ output: json('changed', 'print'), usage: { cost: 0.0021 } }))),
   });
   const verdict = await check(listing, ['data:image/jpeg;base64,AAA', 'data:image/jpeg;base64,BBB'], 'data:image/jpeg;base64,OUT', []);
-  expect(verdict).toMatchObject({ status: 'flagged', reasons: ['print_changed'], costUsd: 0.0021, provider: 'fal' });
+  expect(verdict).toMatchObject({ status: 'flagged', reasons: ['print_changed'], costUsd: 0.0021, provider: 'fal', model: QC_MODEL });
   expect(calls).toHaveLength(1);
   expect(calls[0]!.url).toBe(`${ENHANCE_URL}/vision`);
-  expect(calls[0]!.body).toMatchObject({ temperature: 0, max_tokens: 300, image_urls: ['data:image/jpeg;base64,AAA', 'data:image/jpeg;base64,BBB', 'data:image/jpeg;base64,OUT'] });
+  // gemini-2.5-flash (ENHANCE_MODEL) is no longer served on fal's OpenRouter, so the check must not default to it
+  expect(QC_MODEL).not.toBe(ENHANCE_MODEL);
+  expect(calls[0]!.body).toMatchObject({ model: QC_MODEL, temperature: 0, max_tokens: 300, image_urls: ['data:image/jpeg;base64,AAA', 'data:image/jpeg;base64,BBB', 'data:image/jpeg;base64,OUT'] });
 });
 
 test('an unreadable answer is a PaidQcError carrying the cost; a fal error is a plain error', async () => {
