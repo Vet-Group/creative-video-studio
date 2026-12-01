@@ -4,6 +4,7 @@
 import { turntableState } from '@cvs/core/turntable';
 import { useEffect, useState } from 'react';
 import { VIEW_LABELS } from '@/lib/apps';
+import { pollVisible } from '@/lib/poll-visible';
 import type { TurntableRun } from '@/lib/turntable-runs';
 
 const POLL_MS = 4_000;
@@ -17,20 +18,22 @@ export function TurntableBlock({ run }: { run: TurntableRun }) {
   useEffect(() => {
     if (!ready) return;
     let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let tries = 0;
-    const look = async () => {
-      // One byte asks whether the video is stored without downloading it.
-      const found = await fetch(url, { headers: { range: 'bytes=0-0' } }).then((res) => res.ok, () => false);
-      if (stopped) return;
-      if (found) setPhase('stored');
-      else if (++tries >= POLL_TRIES) setPhase('late');
-      else timer = setTimeout(() => void look(), POLL_MS);
-    };
-    void look();
+    const stop = pollVisible(
+      async () => {
+        // One byte asks whether the video is stored without downloading it.
+        const found = await fetch(url, { headers: { range: 'bytes=0-0' } }).then((res) => res.ok, () => false);
+        if (stopped) return false;
+        if (found) setPhase('stored');
+        else if (++tries >= POLL_TRIES) setPhase('late');
+        return !found && tries < POLL_TRIES;
+      },
+      POLL_MS,
+      true,
+    );
     return () => {
       stopped = true;
-      clearTimeout(timer);
+      stop();
     };
   }, [ready, url]);
 
