@@ -9,6 +9,6 @@ export default {
     'Bấm "Sửa bằng cọ" trên một ảnh trong Lịch sử hoặc Thư viện để mở sẵn ảnh đó, tô vùng cần sửa, ghi mô tả rồi bấm Chạy. Mỗi lần chạy giá cố định 0,04 USD.',
   ],
   href: '/apps/area-fix',
-  prs: [],
+  prs: [788],
   audience: 'all',
 } satisfies ChangeEntry;
