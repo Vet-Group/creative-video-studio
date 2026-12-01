@@ -512,6 +512,8 @@ export async function POST(request: Request) {
     // The storyboard's seamless video row lists only 'storyboard', so no picker offers it; it runs as a video clip of a board's clip batch (api/storyboards/[id]/seamless).
     const offers = model.features.includes(feature) || (feature === 'video' && params.batch !== undefined && model.features.includes('storyboard'));
     if (model.kind !== (isImage ? 'image' : 'video') || !offers) return bad('the model does not offer this feature');
+    // Only the board's button makes a seamless video its board's (it keeps the job's id), at today's price and caps; a copy from History would be no board's.
+    if (original && model.features.includes('storyboard')) return Response.json({ error: 'Video liền mạch không thử lại hay chạy lại được ở đây. Hãy mở kịch bản và bấm Làm video liền mạch.' }, { status: 409 });
     // Each hook effect runs only on the endpoint it was probed on, for a Run, a retry and a rerun alike; a retry or rerun of a job whose effect was removed since is refused.
     const effect = feature === 'hook_effect' ? hookEffect(params.effect ?? '') : undefined;
     if (feature === 'hook_effect' && !effect) return Response.json({ error: 'this effect is no longer offered' }, { status: 409 });

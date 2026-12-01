@@ -226,14 +226,32 @@ describe('seamless video', () => {
     return { id, job };
   }
 
-  test('a succeeded job makes its clip the board’s video at once, with no join, and a repeat does nothing', async () => {
+  test('a succeeded job gives the board its own copy of the clip at once, with no join; a repeat or a second settle at once keeps one copy', async () => {
     const { id, job } = await seamless('succeeded');
-    expect(await joinDueAfter(pool, job)).toBeUndefined();
+    const answers = await Promise.all([joinDueAfter(pool, job, seams), settleSeamless(pool, job, seams)]);
+    expect(answers[0]).toBeUndefined();
     const out = (await pool.query(`select output_asset_id from jobs where id = $1`, [job])).rows[0].output_asset_id;
     const b = await row(id);
-    expect([b.status, b.output_asset_id, b.output_clip_ids, b.error, b.finished_at !== null]).toEqual(['succeeded', out, [job], null, true]);
-    expect(await outputs(id)).toBe(0);
-    expect(await settleSeamless(pool, job)).toBe(0);
+    expect([b.status, b.output_clip_ids, b.error, b.finished_at !== null]).toEqual(['succeeded', [job], null, true]);
+    expect(b.output_asset_id).not.toBe(out);
+    expect(await outputs(id)).toBe(1);
+    expect(Buffer.from(store.get(`assets/${b.output_asset_id}`)!).equals(Buffer.from(clipBytes))).toBe(true);
+    expect(await settleSeamless(pool, job, seams)).toBe(0);
+    expect(await outputs(id)).toBe(1);
+
+    // Deleting the job in History, down to its purge, leaves the board's video playing.
+    await pool.query(`update jobs set deleted_at = now(), output_asset_id = null where id = $1`, [job]);
+    await pool.query(`delete from assets where id = $1`, [out]);
+    const after = await row(id);
+    expect([after.status, after.output_asset_id]).toEqual(['succeeded', b.output_asset_id]);
+    expect((await pool.query(`select deleted_at from assets where id = $1`, [b.output_asset_id])).rows).toEqual([{ deleted_at: null }]);
+  });
+
+  test('a succeeded job whose clip was deleted before the board kept it puts the board back to draft', async () => {
+    const { id, job } = await seamless('succeeded');
+    await pool.query(`update assets set deleted_at = now() where id = (select output_asset_id from jobs where id = $1)`, [job]);
+    expect(await settleSeamless(pool, job, seams)).toBe(1);
+    expect([(await row(id)).status, (await row(id)).error, await outputs(id)]).toEqual(['draft', 'the video was deleted before the board kept it', 0]);
   });
 
   test('a failed job puts the board back to draft with its error; a timed-out one only once its cost is closed; a running one waits', async () => {
@@ -241,7 +259,7 @@ describe('seamless video', () => {
     await pool.query(`update jobs set error = 'fal: content policy' where id = $1`, [failed.job]);
     const running = await seamless('running');
     const timedOut = await seamless('timed_out');
-    await closeStoryboards(pool, async () => {});
+    await closeStoryboards(pool, async () => {}, undefined, seams);
     expect([(await row(failed.id)).status, (await row(failed.id)).error, (await row(failed.id)).rendered_at, (await row(failed.id)).seamless_job_id]).toEqual(['draft', 'fal: content policy', null, failed.job]);
     expect((await row(running.id)).status).toBe('rendering');
     expect((await row(timedOut.id)).status).toBe('rendering');
@@ -250,7 +268,7 @@ describe('seamless video', () => {
       `insert into cost_entries (kind, usd, month, day, user_id, team_id, job_id, provider, model, is_final, workspace_id) values ('release', 0, '2026-12', '2026-12-01', 'u1', 'team-unassigned', $1, 'mock', $2, true, 'ws_vet')`,
       [timedOut.job, model],
     );
-    await closeStoryboards(pool, async () => {});
+    await closeStoryboards(pool, async () => {}, undefined, seams);
     expect([(await row(timedOut.id)).status, (await row(timedOut.id)).error]).toEqual(['draft', 'timed_out']);
   });
 

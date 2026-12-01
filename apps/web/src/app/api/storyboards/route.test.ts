@@ -559,23 +559,18 @@ describe('POST /api/storyboards/:id/seamless', () => {
     }
   });
 
-  test('a History retry of a failed seamless video is refused when the day lacks a clip per scene', async () => {
+  test('a History retry or rerun of a seamless video is refused: only the board’s button makes it the board’s video', async () => {
     const { id } = await board({ scenes: 4 });
     expect((await doSeamless(id, { rev: 0, maxUsd: 2 })).status).toBe(201);
     const [job] = await jobsOf(id);
-    // It failed and its estimate was released, so it no longer takes any slot.
     await pool.query(`update jobs set status = 'failed', error = 'fal: boom', finished_at = now() where id = $1`, [job.id]);
-    await pool.query(
-      `insert into cost_entries (kind, usd, month, day, user_id, team_id, job_id, provider, model, is_final, workspace_id) select 'release', -usd, month, day, user_id, team_id, job_id, provider, model, true, workspace_id from cost_entries where job_id = $1`,
-      [job.id],
-    );
-    await pool.query('update settings set member_daily_clip_cap = 3 where id = 1');
-    try {
-      const retry = await jobsRoute.POST(call('/api/jobs', 'POST', { retryOf: job.id }));
-      expect([retry.status, await errorOf(retry)]).toEqual([429, CAP_MESSAGES.daily_clips]);
-    } finally {
-      await pool.query('update settings set member_daily_clip_cap = 1000 where id = 1');
-    }
+    const text = 'Video liền mạch không thử lại hay chạy lại được ở đây. Hãy mở kịch bản và bấm Làm video liền mạch.';
+    const retry = await jobsRoute.POST(call('/api/jobs', 'POST', { retryOf: job.id }));
+    expect([retry.status, await errorOf(retry)]).toEqual([409, text]);
+    // A rerun is of a succeeded job.
+    await pool.query(`update jobs set status = 'succeeded', error = null where id = $1`, [job.id]);
+    const rerun = await jobsRoute.POST(call('/api/jobs', 'POST', { rerunOf: job.id, maxUsd: 2 }));
+    expect([rerun.status, await errorOf(rerun)]).toEqual([409, text]);
     expect(await jobsOf(id)).toHaveLength(1);
   });
 
