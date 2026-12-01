@@ -9,6 +9,6 @@ export default {
     'Mỗi chỗ nối chồng lên nhau 0,3 giây nên video ghép ngắn hơn tổng các clip 0,3 giây cho mỗi chỗ nối; ví dụ 3 clip 5 giây ra video 14,4 giây. Giá không đổi vì giá chỉ tính theo từng clip.',
   ],
   href: '/apps/storyboard-video',
-  prs: [],
+  prs: [783],
   audience: 'all',
 } satisfies ChangeEntry;
