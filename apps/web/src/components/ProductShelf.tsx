@@ -100,8 +100,9 @@ function ProductForm({ product, stores, onClose, onSaved }: { product: ProductIt
           return new File([blob], decodeURIComponent(new URL(src).pathname.split('/').pop() || 'shopify.jpg'), { type: blob.type });
         }),
       );
-      if (!name.trim()) setName(got.name);
-      if (!type && got.productType) setType(got.productType);
+      // Read when the downloads end, so a name or type typed meanwhile is kept.
+      setName((cur) => (cur.trim() ? cur : got.name));
+      if (got.productType) setType((cur) => cur || got.productType!);
     } catch {
       setProblem(LINK_FAILED);
       setBusy(false);
