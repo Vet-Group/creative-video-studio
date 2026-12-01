@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { appBySlug } from '@/lib/apps';
 import { ApiError } from '@/lib/api';
-import { type Board, BoardList, BoardView, boardError, clipLabel, clipsTodayText, confirmVideo, fresher, listCovers, pollPlan, RunStep, renderReason, restDue, sheetLayout, STORYBOARD_EXAMPLE, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
+import { type Board, BoardList, BoardView, boardError, clipLabel, clipsTodayText, confirmVideo, fresher, listCovers, pollPlan, RunStep, renderReason, restDue, sheetLayout, STORYBOARD_EXAMPLE, shownTab, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
 
 const samples = vi.hoisted(() => ({ have: new Set<string>(), pending: false }));
 const fetched = vi.hoisted(() => ({ answer: null as unknown }));
@@ -419,5 +419,13 @@ describe('the audit leftovers', () => {
     expect(listCovers([item('b1')], null)).toBe(true); // a board closed or deleted
     expect(listCovers([item('b1')], 'new')).toBe(false); // a board just made
     expect(listCovers([], 'new')).toBe(false);
+  });
+
+  test('a phone on the Examples tab goes back to the form once the loaded samples hold no example clip', () => {
+    expect(shownTab(true, 'examples', true)).toBe('examples'); // still loading, or the clip is there
+    expect(shownTab(true, 'examples', false)).toBe('create');
+    expect(shownTab(true, null, false)).toBe('create');
+    expect(shownTab(false, 'examples', false)).toBe('about');
+    expect(shownTab(false, 'history', false)).toBe('history');
   });
 });

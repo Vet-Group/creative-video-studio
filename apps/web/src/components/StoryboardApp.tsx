@@ -477,7 +477,7 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
   // The tab shows from the start with a loading state in it, and goes only if the loaded list holds no clip.
   const example = have.has(STORYBOARD_EXAMPLE.video) || samplesPending();
   const tabs: BoardTab[] = [...(narrow ? (['create'] as const) : []), 'history', ...(example ? (['examples'] as const) : []), 'about'];
-  const shown: BoardTab = narrow ? (tab ?? 'create') : tab === 'history' || (tab === 'examples' && example) ? tab : 'about';
+  const shown = shownTab(narrow, tab, example);
   const panel = shown === 'create' ? 'about' : shown;
   // On a phone a draft's next paid step takes the sticky run bar, and "Kịch bản mới" moves next to the state chip.
   const stepBar = narrow && !loadFailed && !!boardId && board?.id === boardId && board.status === 'draft';
@@ -886,6 +886,10 @@ export function BoardView({
 }
 
 type BoardPage = { boards: BoardItem[]; next: string | null };
+
+/** The tab on screen: the chosen one while it exists, Examples falling back once the loaded sample list holds no clip (the form on a phone, About otherwise). */
+export const shownTab = (narrow: boolean, tab: BoardTab | null | undefined, example: boolean): BoardTab =>
+  narrow ? (tab === 'examples' && !example ? 'create' : (tab ?? 'create')) : tab === 'history' || (tab === 'examples' && example) ? tab : 'about';
 
 /** Whether the list read already shown needs no new read for the open board: it is loaded and holds that board, or none is open (a board just made is not in it yet). */
 export const listCovers = (items: BoardItem[] | null, openId: string | null): boolean => !!items && (!openId || items.some((x) => x.id === openId));
