@@ -15,7 +15,7 @@ import { findChoice } from '@/lib/choices';
 import { providerRefusal, TWIN_REASONS } from '@/lib/job-failure';
 import { qcView } from '@/lib/qc';
 import { jobNeed, offeredNow, retryTwin, servingRow, twinEstimate } from '@/lib/model-twins';
-import { BATCH_FEATURES, cleanName, DOG_BREEDS, EDIT_BACKGROUNDS, HOOK_RATIO, HOOK_SECONDS, hookEffect, isBatchId, isHexColor, itemPrompt, LISTING_SHOTS, MAX_BATCH, MAX_MODELS, MAX_NAME, MAX_PICTURES, MAX_POSE_TEXT, MAX_POSES, MOCKUP_PRODUCTS, nameOk, PET_STYLES, POSE_BACKGROUNDS, RECOLOR_COLORS } from '@/lib/apps';
+import { BATCH_FEATURES, cleanName, DOG_BREEDS, EDIT_BACKGROUNDS, HOOK_RATIO, HOOK_SECONDS, hookEffect, isBatchId, isHexColor, itemPrompt, KEEP_MODEL, LISTING_SHOTS, MAX_BATCH, MAX_MODELS, MAX_NAME, MAX_PICTURES, MAX_POSE_TEXT, MAX_POSES, MOCKUP_PRODUCTS, nameOk, PET_STYLES, POSE_BACKGROUNDS, RECOLOR_COLORS } from '@/lib/apps';
 import { BRAND_FEATURES, withBrand } from '@/lib/brand';
 import { fashionModelPrompt, mentionsMinor, parseFashionTraits } from '@/lib/fashion-model';
 import { basePrompt } from '@/lib/prompt-limit';
@@ -175,7 +175,7 @@ export async function GET(request: Request) {
  * MAX_POSE_TEXT characters), or two (the person, then a pose photo) and `params.poseRef` naming that second image; exactly one of the three, and an optional `params.background` (a value of
  * POSE_BACKGROUNDS), with exactly the prompt posePrompt (poseRefPrompt for a pose photo) makes of them: one job per pose and model photo (a catalogue Run is the same poses for up to MAX_MODELS photos).
  * `product_recolor` and `listing_set` take exactly one image (the product) and `params.color` (#RRGGBB in capitals, a swatch's or the member's own) or `params.shot` (an id of
- * LISTING_SHOTS), with exactly the prompt its item makes: one job per colour or shot. `print_fix` takes exactly two images (the photo to fix, then the design) and its fixed instruction with the member's optional note after it.
+ * LISTING_SHOTS; on KEEP_MODEL not a shot that redraws the product), with exactly the prompt its item makes: one job per colour or shot. `print_fix` takes exactly two images (the photo to fix, then the design) and its fixed instruction with the member's optional note after it.
  * `seamless_pattern` takes ratio 1:1, 1K or 2K (SEAMLESS_RESOLUTIONS), at most one image (the motif) and its fixed instruction with the member's optional description after it, at least one of the two;
  * its estimate is the price of two images (callsPerJob).
  * The batch apps (BATCH_FEATURES), Create image (a Run of 2 or 4 pictures), Create video (a Run of 2 to 4 camera angles) and Marketing Studio (a Run of several clips) also take `params.batch`, a UUID the page gives every job of one Run, by which History finds the whole Run again. As on the pages, a Run
@@ -266,6 +266,7 @@ export async function POST(request: Request) {
     if ((feature === 'product_recolor' || feature === 'listing_set') && assetIds.length !== 1) return bad(`the ${feature === 'product_recolor' ? 'product recolor' : 'listing set'} takes exactly one image: the product`);
     if (feature === 'product_recolor' && !isHexColor(given.color ?? '')) return bad('params.color must be one color as #RRGGBB, in capitals');
     if (feature === 'listing_set' && !LISTING_SHOTS.some((s) => s.id === given.shot)) return bad(`params.shot must be one of ${LISTING_SHOTS.map((s) => s.id).join(', ')}`);
+    if (feature === 'listing_set' && modelId === KEEP_MODEL && LISTING_SHOTS.find((s) => s.id === given.shot)!.redraws) return bad('this shot redraws the product: the keep-exactly model cannot make it');
     if (feature === 'print_fix' && assetIds.length !== 2) return bad('the print fix takes exactly two images: the photo to fix, then the design');
     // One square tile from a motif photo, a description or both: the worker's seam repairs roll the tile by a half and a quarter of its side (apps/worker/src/seamless.ts).
     if (feature === 'seamless_pattern') {
@@ -290,7 +291,7 @@ export async function POST(request: Request) {
       if (given.background !== undefined && !EDIT_BACKGROUNDS.some((b) => b.value === given.background)) return bad(`params.background must be one of ${EDIT_BACKGROUNDS.map((b) => b.value).join(', ')}`);
     }
     // The apps that write their own prompt per item take exactly that one (with the mockup pack's blank as the second image).
-    const own = itemPrompt(feature, given, assetIds.length > 1);
+    const own = itemPrompt(feature, given, assetIds.length > 1, modelId);
     if (own !== undefined && (typeof freePrompt !== 'string' || freePrompt.trim() !== own)) return bad(`the prompt must be the one the ${ITEM[feature]} makes`);
     if (given.batch !== undefined && !isBatchId(given.batch)) return bad('params.batch must be a UUID');
     // A custom app's Run (api/custom-apps/[id]/run) is marked with the app's id, which popular.ts counts it under: the id must be an app of this workspace, sent with its own prompt.

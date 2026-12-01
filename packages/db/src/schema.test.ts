@@ -413,7 +413,7 @@ describe('migration 0009 image app models', () => {
     const { rows } = await pool.query(`select id, endpoint, features, ratios, max_images, image_prices, enabled, sources from model_configs where features && ARRAY['character_swap', 'model_swap', 'background_changer', 'reframe', 'image_upscale', 'face_swap', 'background_remover']::text[] order by id`);
     expect(rows.map((r) => [r.id, r.endpoint, r.features, r.max_images, r.image_prices])).toEqual([
       ['bria-background-remove', 'fal-ai/bria/background/remove', ['background_remover'], 1, { '1K': '0.018' }],
-      ['bria-background-replace', 'fal-ai/bria/background/replace', ['background_changer'], 2, { '1K': '0.04' }],
+      ['bria-background-replace', 'fal-ai/bria/background/replace', ['background_changer', 'listing_set'], 2, { '1K': '0.04' }],
       ['ideogram-v3-reframe', 'fal-ai/ideogram/v3/reframe', ['reframe'], 1, { '1K': '0.03' }],
       ['nano-banana-pro-character-swap', 'fal-ai/nano-banana-pro/edit', ['character_swap'], 2, { '1K': '0.15' }],
       ['nano-banana-pro-face-swap', 'fal-ai/nano-banana-pro/edit', ['face_swap'], 2, { '1K': '0.15' }],
@@ -1096,7 +1096,7 @@ describe('migration 0112 pose generator', () => {
 describe('migration 0117 recolor and listing apps', () => {
   test('adds product recolor and the listing set to the Nano Banana 2.1 and Pro rows and their Vertex twins (none enabled or repriced), a 50 USD soft cap each, and their jobs', async () => {
     for (const feature of ['product_recolor', 'listing_set']) {
-      const { rows } = await pool.query(`select id, enabled, image_prices from model_configs where $1 = any(features) order by id`, [feature]);
+      const { rows } = await pool.query(`select id, enabled, image_prices from model_configs where $1 = any(features) and id like 'nano-banana%' order by id`, [feature]);
       expect(rows.map((r) => [r.id, r.enabled])).toEqual([['nano-banana-2.1', false], ['nano-banana-2.1-vertex', false], ['nano-banana-pro', false], ['nano-banana-pro-vertex', false]]);
       expect(rows.find((r) => r.id === 'nano-banana-pro').image_prices).toEqual({ '1K': '0.15', '2K': '0.15', '4K': '0.30' });
       expect((await pool.query(`select monthly_usd::int as usd from feature_caps where feature = $1`, [feature])).rows[0].usd).toBe(50);
@@ -1407,5 +1407,12 @@ describe('migration 0133 storyboards', () => {
     await expect(board('sb-21', [], { aspect: '21:9' })).rejects.toThrow(/storyboards_aspect_check/);
     await expect(board('sb-st', [], { status: 'partial' })).rejects.toThrow(/storyboards_status_check/);
     await expect(pool.query(`update storyboards set idea = $1 where id = 'sb-5'`, ['x'.repeat(501)])).rejects.toThrow(/storyboards_idea_check/);
+  });
+});
+
+describe('migration 0134 listing keep exactly', () => {
+  test('adds the listing set to Bria Background Replace, neither enabled nor repriced, keeping its background changer', async () => {
+    const r = (await pool.query(`select features, enabled, image_prices from model_configs where id = 'bria-background-replace'`)).rows[0];
+    expect([r.features, r.enabled, r.image_prices]).toEqual([['background_changer', 'listing_set'], false, { '1K': '0.04' }]);
   });
 });
