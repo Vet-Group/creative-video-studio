@@ -15,10 +15,13 @@ export type FailedJob = Pick<TrayJob, 'id' | 'status' | 'error' | 'failureReason
 const RETRYABLE: JobStatus[] = ['failed', 'failed_unknown', 'timed_out'];
 
 /** The one manual retry, which sends the same inputs again: not offered once retried, for a retry itself, or when the provider refused the input image. */
-export const canRetry = (job: TrayJob): boolean => RETRYABLE.includes(job.status) && !job.retried && !job.retryOf && !job.failureReason;
+export const canRetry = (job: TrayJob): boolean => RETRYABLE.includes(job.status) && !job.retried && !job.retryOf && !job.failureReason && !job.seamless;
+
+/** A seamless storyboard video is made again only from its board: History links to it (the job's `batch` is the board's id) instead of Thử lại and Chạy lại. */
+export const boardHref = (job: Pick<TrayJob, 'seamless' | 'batch'>): string | null => (job.seamless && job.batch ? `/apps/storyboard-video?board=${encodeURIComponent(job.batch)}` : null);
 
 /** A job BytePlus refused for a real person or for its sound can be sent once to its fal twin (POST /api/jobs `onTwin`). */
-export const canRetryOnTwin = (job: TrayJob): boolean => RETRYABLE.includes(job.status) && !job.retried && !job.retryOf && TWIN_REASONS.includes(job.failureReason as string) && !!job.twin;
+export const canRetryOnTwin = (job: TrayJob): boolean => RETRYABLE.includes(job.status) && !job.retried && !job.retryOf && !job.seamless && TWIN_REASONS.includes(job.failureReason as string) && !!job.twin;
 
 /** The retry button's label and the confirmation's question for a twin run, with its price as the twin would book it. The twin of a BytePlus row is its fal row, and the
  * two may share a name (0078 dropped the provider suffix), so the text names fal. */

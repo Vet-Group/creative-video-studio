@@ -574,6 +574,14 @@ describe('POST /api/storyboards/:id/seamless', () => {
     expect(await jobsOf(id)).toHaveLength(1);
   });
 
+  test('the jobs list marks a seamless video and gives its board id as the batch, so History can link to the board', async () => {
+    const { id } = await board({ scenes: 3 });
+    expect((await doSeamless(id, { rev: 0, maxUsd: 2 })).status).toBe(201);
+    const listed = (await (await jobsRoute.GET(call('/api/jobs?mine'))).json()) as { jobs: { id: string; batch: string | null; seamless: boolean }[] };
+    const [job] = await jobsOf(id);
+    expect(listed.jobs.find((j) => j.id === job.id)).toMatchObject({ batch: id, seamless: true });
+  });
+
   test('while the claim is still making the job, a scene retry from another tab is refused and the board never reads as partial', async () => {
     const { id, keys } = await board();
     // The state the claim leaves until the job's id is stored: rendering, no job yet, every scene marked as being submitted.
