@@ -15,17 +15,22 @@ const BRUSHES = [['Nhỏ', 0.015], ['Vừa', 0.04], ['Lớn', 0.09]] as const;
 const SHOW_SIDE = 1280;
 const HIGHLIGHT = '#ff2d55';
 
-type Stroke = { width: number; points: [number, number][] };
+type Stroke = { width: number; points: [number, number][]; erase?: boolean };
 
-/** The strokes in one colour, with their coordinates (the photo's pixels) scaled by `scale`. A tap is a dot. */
-function paint(ctx: CanvasRenderingContext2D, strokes: Stroke[], scale: number, color: string): void {
+/**
+ * The strokes in order, with their coordinates (the photo's pixels) scaled by `scale`. A tap is a dot. Paint strokes use `color`; eraser strokes use `eraseColor`,
+ * or, when it is null (the on-screen highlight), cut through what is drawn so far.
+ */
+export function paint(ctx: CanvasRenderingContext2D, strokes: Stroke[], scale: number, color: string, eraseColor: string | null): void {
   ctx.save();
   ctx.scale(scale, scale);
-  ctx.fillStyle = color;
-  ctx.strokeStyle = color;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  for (const { width, points } of strokes) {
+  for (const { width, points, erase } of strokes) {
+    const ink = erase ? (eraseColor ?? color) : color;
+    ctx.globalCompositeOperation = erase && eraseColor === null ? 'destination-out' : 'source-over';
+    ctx.fillStyle = ink;
+    ctx.strokeStyle = ink;
     ctx.lineWidth = width;
     ctx.beginPath();
     if (points.length === 1) {
@@ -40,6 +45,15 @@ function paint(ctx: CanvasRenderingContext2D, strokes: Stroke[], scale: number, 
   ctx.restore();
 }
 
+export type PainterKey = 'undo' | 'redo' | 'smaller' | 'larger' | 'paint' | 'erase';
+/** The painter's keys, as in drawing apps: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo, [ and ] the brush size, B paint, E erase. Not while typing in a text box. */
+export function painterKey(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>, typing: boolean): PainterKey | null {
+  if (typing || e.altKey) return null;
+  const key = e.key.toLowerCase();
+  if (e.ctrlKey || e.metaKey) return key === 'z' ? (e.shiftKey ? 'redo' : 'undo') : key === 'y' ? 'redo' : null;
+  return ({ '[': 'smaller', ']': 'larger', b: 'paint', e: 'erase' } as const)[key as '[' | ']' | 'b' | 'e'] ?? null;
+}
+
 /** Whether a finished upload may still become the slot's mask: the dialog it was painted in is still open, on the photo it was painted on (the member may have closed it, or changed the photo, while it was sent). */
 export const maskLands = (open: boolean, paintedOn: string, photoNow: string | undefined): boolean => open && paintedOn === photoNow;
 
@@ -48,12 +62,16 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [failed, setFailed] = useState(false);
   const [brush, setBrush] = useState(1);
-  const [count, setCount] = useState(0); // strokes made, for the buttons and to redraw after an undo
+  const [erasing, setErasing] = useState(false);
+  const [peek, setPeek] = useState(false); // the highlight hidden while "see the photo" is held
+  const [count, setCount] = useState(0); // strokes made, for the buttons and to redraw after an undo or a redo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const strokes = useRef<Stroke[]>([]);
+  const undone = useRef<Stroke[]>([]); // what redo brings back; a new stroke empties it
   const drawing = useRef<Stroke | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const ring = useRef<HTMLDivElement>(null); // the brush outline that follows a mouse or pen
   const live = useRef(true); // false once the dialog is closed or the photo changed (the painter is then unmounted)
   useEffect(() => {
     live.current = true;
@@ -63,6 +81,8 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
   const helpId = useId();
   const sizeName = useId();
   const sizeLabel = useId();
+  const toolName = useId();
+  const toolLabel = useId();
   const scale = size ? Math.min(1, SHOW_SIDE / Math.max(size.width, size.height)) : 1;
 
   /** Draws every stroke, the one in progress too, as a highlight on the canvas (which the page fades over the photo, so crossing strokes do not darken). */
@@ -70,39 +90,80 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
     const ctx = canvas.current?.getContext('2d');
     if (!ctx || !canvas.current) return;
     ctx.clearRect(0, 0, canvas.current.width, canvas.current.height);
-    paint(ctx, drawing.current ? [...strokes.current, drawing.current] : strokes.current, scale, HIGHLIGHT);
+    paint(ctx, drawing.current ? [...strokes.current, drawing.current] : strokes.current, scale, HIGHLIGHT, null);
   }
   // Setting a canvas's size clears it, so the strokes are drawn again once it has one and after every undo.
   useLayoutEffect(show, [size, count]);
 
-  const at = (e: PointerEvent<HTMLCanvasElement>): [number, number] => {
+  const brushWidth = (i: number) => BRUSHES[i]![1] * Math.max(size?.width ?? 0, size?.height ?? 0); // in the photo's pixels
+  const at = (r: DOMRect, e: { clientX: number; clientY: number }): [number, number] => [((e.clientX - r.left) / r.width) * size!.width, ((e.clientY - r.top) / r.height) * size!.height];
+  /** Puts the brush outline under a mouse or pen at the brush's real width on screen; a finger hides it (there is no hover, and the finger covers it). */
+  function follow(e: PointerEvent<HTMLCanvasElement>, i = brush) {
+    const el = ring.current;
+    if (!el || !size) return;
+    if (e.pointerType === 'touch') return void (el.hidden = true);
     const r = e.currentTarget.getBoundingClientRect();
-    return [((e.clientX - r.left) / r.width) * size!.width, ((e.clientY - r.top) / r.height) * size!.height];
-  };
+    const d = brushWidth(i) * (r.width / size.width);
+    Object.assign(el.style, { width: `${d}px`, height: `${d}px`, transform: `translate(${e.clientX - r.left - d / 2}px, ${e.clientY - r.top - d / 2}px)` });
+    el.hidden = false;
+  }
   function down(e: PointerEvent<HTMLCanvasElement>) {
     if (!size || busy || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    drawing.current = { width: BRUSHES[brush]![1] * Math.max(size.width, size.height), points: [at(e)] };
+    drawing.current = { width: brushWidth(brush), points: [at(e.currentTarget.getBoundingClientRect(), e)], ...(erasing && { erase: true }) };
     show();
   }
   function move(e: PointerEvent<HTMLCanvasElement>) {
+    follow(e);
     if (!drawing.current) return;
-    drawing.current.points.push(at(e));
+    const r = e.currentTarget.getBoundingClientRect();
+    // A pen or a fast hand sends several points between two frames: all of them keep a quick curve round instead of a few straight cuts.
+    const all = e.nativeEvent.getCoalescedEvents?.() ?? [];
+    for (const p of all.length > 0 ? all : [e]) drawing.current.points.push(at(r, p));
     show();
   }
   function up() {
     if (!drawing.current) return;
     strokes.current.push(drawing.current);
+    undone.current = [];
     drawing.current = null;
     setCount(strokes.current.length);
   }
   const undo = (all: boolean) => {
+    if (all) undone.current = [];
+    else if (strokes.current.length > 0) undone.current.push(strokes.current.at(-1)!);
     strokes.current = all ? [] : strokes.current.slice(0, -1);
     setCount(strokes.current.length);
   };
+  const redo = () => {
+    const back = undone.current.pop();
+    if (!back) return;
+    strokes.current.push(back);
+    setCount(strokes.current.length);
+  };
+  // Keys work while the dialog is open (it is only mounted then); the radios keep their own arrow keys.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target instanceof HTMLElement ? e.target : null;
+      const action = painterKey(e, !!t && (t.isContentEditable || t.matches('textarea, input:not([type=radio])')));
+      if (!action || busy || drawing.current) return;
+      e.preventDefault();
+      if (action === 'undo') undo(false);
+      else if (action === 'redo') redo();
+      else if (action === 'smaller' || action === 'larger') setBrush((b) => Math.min(BRUSHES.length - 1, Math.max(0, b + (action === 'larger' ? 1 : -1))));
+      else setErasing(action === 'erase');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  const painted = count > 0 && strokes.current.some((s) => !s.erase);
 
   async function done() {
-    if (!size || strokes.current.length === 0) return;
+    if (!size || !painted) return;
+    // Erased strokes may have taken every painted pixel back: a blank mask would redraw nothing and still be billed. The worker keeps mask pixels from
+    // 128 up (apps/worker real-providers), so the faint edges an eraser leaves do not count.
+    const shown = canvas.current?.getContext('2d')?.getImageData(0, 0, canvas.current.width, canvas.current.height).data;
+    if (shown && !shown.some((v, i) => i % 4 === 3 && v >= 128)) return setError('Vùng tô đã bị tẩy hết. Hãy tô lại chỗ cần sửa.');
     setBusy(true);
     setError('');
     try {
@@ -113,7 +174,7 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
       if (!ctx) throw new Error('no canvas');
       ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, out.width, out.height);
-      paint(ctx, strokes.current, 1, '#ffffff');
+      paint(ctx, strokes.current, 1, '#ffffff', '#000000');
       const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/png'));
       if (!blob) return setError('Không tạo được vùng tô từ ảnh này. Hãy thử ảnh nhỏ hơn.');
       const [mask] = await uploadImages([new File([blob], 'vung-can-sua.png', { type: 'image/png' })]);
@@ -131,10 +192,19 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
       <p id={helpId} className="modal-sub">
         Tô lên chỗ cần vẽ lại bằng chuột, ngón tay hoặc bút. Chỉ phần đã tô được vẽ lại, phần còn lại của ảnh giữ nguyên. Việc tô cần chuột, màn hình cảm ứng hoặc bút; bạn dùng bàn phím vẫn bấm được các nút bên dưới.
       </p>
-      <div className={styles.stage} style={size ? { width: `min(100%, calc(60vh * ${size.width / size.height}))`, aspectRatio: `${size.width} / ${size.height}` } : undefined}>
+      <div className={styles.stage} data-peek={peek || undefined} data-erase={erasing || undefined} style={size ? { width: `min(100%, calc(60vh * ${size.width / size.height}))`, aspectRatio: `${size.width} / ${size.height}` } : undefined}>
         <img src={photo.url ?? `/api/assets/${photo.id}/content`} alt="" draggable={false} onLoad={(e) => setSize({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />
         {size && (
-          <canvas ref={canvas} role="img" aria-label="Ảnh cần sửa, tô lên vùng cần sửa" aria-describedby={helpId} width={Math.round(size.width * scale)} height={Math.round(size.height * scale)} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+          <canvas ref={canvas} role="img" aria-label="Ảnh cần sửa, tô lên vùng cần sửa" aria-describedby={helpId} width={Math.round(size.width * scale)} height={Math.round(size.height * scale)} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => ring.current && (ring.current.hidden = true)} />
+        )}
+        <div ref={ring} className={styles.ring} hidden aria-hidden="true" />
+        {/* Held, the highlight steps aside to show the photo under it; let go, it comes back. Space or Enter does the same from the keyboard. */}
+        {count > 0 && (
+          <button type="button" className={styles.peek} aria-label="Giữ để xem ảnh gốc" title="Giữ để xem ảnh gốc" aria-pressed={peek}
+            onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setPeek(true); }} onPointerUp={() => setPeek(false)} onPointerCancel={() => setPeek(false)}
+            onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && (e.preventDefault(), setPeek(true))} onKeyUp={() => setPeek(false)} onBlur={() => setPeek(false)} onContextMenu={(e) => e.preventDefault()}>
+            <Icon name="eye" size={18} />
+          </button>
         )}
       </div>
       {failed && (
@@ -143,6 +213,17 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
         </p>
       )}
       <div className={styles.tools}>
+        <span id={toolLabel} className="field-label">
+          Công cụ
+        </span>
+        <div className={`segmented theme-choice ${styles.brushes}`} role="radiogroup" aria-labelledby={toolLabel}>
+          {(['Tô', 'Tẩy'] as const).map((label, i) => (
+            <label key={label}>
+              <input type="radio" name={toolName} checked={erasing === (i === 1)} onChange={() => setErasing(i === 1)} />
+              {label}
+            </label>
+          ))}
+        </div>
         <span id={sizeLabel} className="field-label">
           Cỡ cọ
         </span>
@@ -160,15 +241,17 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
         <button type="button" disabled={count === 0 || busy} onClick={() => undo(true)}>
           Xoá hết
         </button>
-        <button type="button" className={`primary ${styles.done}`} disabled={count === 0 || !size || busy} onClick={() => void done()}>
+        <button type="button" className={`primary ${styles.done}`} disabled={!painted || !size || busy} onClick={() => void done()}>
           {busy ? 'Đang lưu…' : 'Xong'}
         </button>
       </div>
-      {count === 0 && size && (
-        <p className="help" role="status">
+      {/* Kept in the layout once painted: the dialog is centred, so a line that went away would move the photo under the hand after the first stroke. */}
+      {size && (
+        <p className="help" role="status" style={painted ? { visibility: 'hidden' } : undefined}>
           Chưa tô gì: tô lên ảnh trước khi bấm Xong.
         </p>
       )}
+      <p className={`help ${styles.keys}`}>Phím tắt: B tô, E tẩy, [ và ] đổi cỡ cọ, Ctrl+Z xoá nét cuối, Ctrl+Shift+Z làm lại.</p>
       {error && (
         <p className="error" role="alert">
           {error}

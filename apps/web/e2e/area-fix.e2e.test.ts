@@ -99,3 +99,77 @@ test('area fix: another photo, or none, takes the painted mask away', async ({ p
   await expect(maskSlot(page).getByRole('button', { name: 'Thêm ảnh trước, rồi tô lên chỗ cần sửa' })).toBeDisabled();
   await expect(reason(page)).toHaveText('Tải lên ảnh: Ảnh cần sửa.');
 });
+
+test('area fix: the eraser takes paint back out of the mask, keys undo and redo, and holding the eye shows the photo', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page, 'areaa');
+  await page.goto('/apps/area-fix');
+  const photo = await sharp({ create: { width: 200, height: 200, channels: 3, background: '#3b5bdb' } }).png().toBuffer();
+  await page.getByLabel('Ảnh cần sửa bằng cọ', { exact: true }).setInputFiles({ name: 'erase.png', mimeType: 'image/png', buffer: photo });
+  await maskSlot(page).getByRole('button', { name: 'Tô vùng cần sửa' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Tô vùng cần sửa' });
+  const canvas = dialog.getByRole('img', { name: 'Ảnh cần sửa, tô lên vùng cần sửa' });
+  await expect(canvas).toBeVisible();
+  const box = (await canvas.boundingBox())!;
+  const at = (x: number, y: number): [number, number] => [box.x + x * box.width, box.y + y * box.height];
+  const stroke = async (from: [number, number], to: [number, number]) => {
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(...to, { steps: 10 });
+    await page.mouse.up();
+  };
+  const done = dialog.getByRole('button', { name: 'Xong' });
+
+  // Ctrl+Z takes the stroke back and Ctrl+Shift+Z brings it again; the brush outline follows the mouse.
+  await stroke(at(0.1, 0.5), at(0.9, 0.5));
+  expect((await canvas.boundingBox())!.y).toBe(box.y); // the centred dialog keeps its height, so the photo stays under the hand
+  await expect(dialog.locator('[class*="ring"]')).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(done).toBeDisabled();
+  await page.keyboard.press('Control+Shift+z');
+  await expect(done).toBeEnabled();
+
+  // Holding the eye hides the highlight; letting go brings it back.
+  const eye = dialog.getByRole('button', { name: 'Giữ để xem ảnh gốc' });
+  const eyeBox = (await eye.boundingBox())!;
+  await page.mouse.move(eyeBox.x + eyeBox.width / 2, eyeBox.y + eyeBox.height / 2);
+  await page.mouse.down();
+  await expect(canvas).toHaveCSS('opacity', '0');
+  await page.mouse.up();
+  await expect(canvas).not.toHaveCSS('opacity', '0');
+
+  // E picks the eraser (the radio follows); erasing the left half leaves the right half painted.
+  await page.keyboard.press('e');
+  await expect(dialog.getByRole('radio', { name: 'Tẩy' })).toBeChecked();
+  await stroke(at(0.05, 0.5), at(0.5, 0.5));
+  await stroke(at(0.05, 0.45), at(0.5, 0.45));
+  await stroke(at(0.05, 0.55), at(0.5, 0.55));
+  await done.click();
+  const thumb = maskSlot(page).getByRole('img', { name: 'Vùng đã tô, màu trắng' });
+  await expect(thumb).toBeVisible();
+  const id = (await thumb.getAttribute('src'))!.match(/assets\/([^/?]+)/)![1];
+  const mask = await (await page.request.get(`/api/assets/${id}/content`)).body();
+  const { data, info } = await sharp(mask).greyscale().raw().toBuffer({ resolveWithObject: true });
+  const pixel = (x: number, y: number) => data[Math.round(y * (info.height - 1)) * info.width + Math.round(x * (info.width - 1))];
+  expect([info.width, info.height, pixel(0.25, 0.5), pixel(0.75, 0.5), pixel(0.75, 0.1)]).toEqual([200, 200, 0, 255, 0]);
+});
+
+test('area fix: erasing every painted stroke leaves Done with a message instead of an empty mask', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page, 'areaa');
+  await page.goto('/apps/area-fix');
+  const photo = await sharp({ create: { width: 120, height: 120, channels: 3, background: '#868e96' } }).png().toBuffer();
+  await page.getByLabel('Ảnh cần sửa bằng cọ', { exact: true }).setInputFiles({ name: 'blank.png', mimeType: 'image/png', buffer: photo });
+  await maskSlot(page).getByRole('button', { name: 'Tô vùng cần sửa' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Tô vùng cần sửa' });
+  const canvas = dialog.getByRole('img', { name: 'Ảnh cần sửa, tô lên vùng cần sửa' });
+  await expect(canvas).toBeVisible();
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); // a small dot
+  await dialog.getByRole('radio', { name: 'Tẩy' }).check();
+  await dialog.getByRole('radio', { name: 'Lớn' }).check();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); // a large eraser dot over it
+  await dialog.getByRole('button', { name: 'Xong' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Vùng tô đã bị tẩy hết. Hãy tô lại chỗ cần sửa.');
+  await expect(maskSlot(page).getByRole('img')).toHaveCount(0);
+});
