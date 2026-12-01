@@ -509,7 +509,11 @@ export async function POST(request: Request) {
     }
     const model = (await tx.query('select enabled, provider, endpoint, kind, features, ratios, thinking_levels, durations_sec, max_images, max_prompt_chars, usd_per_second, image_prices, thinking_prices from model_configs where id = $1', [modelId])).rows[0];
     if (!model?.enabled) return bad('the model does not exist or is not enabled');
-    if (model.kind !== (isImage ? 'image' : 'video') || !model.features.includes(feature)) return bad('the model does not offer this feature');
+    // The storyboard's seamless video row lists only 'storyboard', so no picker offers it; it runs as a video clip of a board's clip batch (api/storyboards/[id]/seamless).
+    const offers = model.features.includes(feature) || (feature === 'video' && params.batch !== undefined && model.features.includes('storyboard'));
+    if (model.kind !== (isImage ? 'image' : 'video') || !offers) return bad('the model does not offer this feature');
+    // Only the board's button makes a seamless video its board's (it keeps the job's id), at today's price and caps; a copy from History would be no board's.
+    if (original && model.features.includes('storyboard')) return Response.json({ error: 'Video liền mạch không thử lại hay chạy lại được ở đây. Hãy mở kịch bản và bấm Làm video liền mạch.' }, { status: 409 });
     // Each hook effect runs only on the endpoint it was probed on, for a Run, a retry and a rerun alike; a retry or rerun of a job whose effect was removed since is refused.
     const effect = feature === 'hook_effect' ? hookEffect(params.effect ?? '') : undefined;
     if (feature === 'hook_effect' && !effect) return Response.json({ error: 'this effect is no longer offered' }, { status: 409 });
@@ -604,7 +608,8 @@ export async function POST(request: Request) {
       return Response.json({ error: `Giá đã thay đổi: lượt chạy lại này bây giờ khoảng $${Number(estimate).toFixed(2)}. Hãy kiểm tra lại giá.`, estimateUsd: estimate }, { status: 409 });
     }
     // A mock job books 0 USD (see the ledger), so it adds nothing to the monthly cap.
-    const cap = await checkCaps(tx, userId, provider === 'mock' ? '0' : estimate, undefined, feature);
+    // A seamless video takes a daily clip per scene (one input still each), as limits.ts dayClips counts it, for a Run, a retry and a rerun alike.
+    const cap = await checkCaps(tx, userId, provider === 'mock' ? '0' : estimate, undefined, feature, model.features.includes('storyboard') ? assetIds.length : 1);
     if (cap) return Response.json({ error: CAP_MESSAGES[cap] }, { status: 429 });
     if (overCredit(provider, estimate, credit)) {
       // The fal balance is the company's figure: another workspace is told only that it does not suffice.

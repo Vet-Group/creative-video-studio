@@ -27,6 +27,7 @@ test('every spending route calls agentPrecheck and agentCharge, unless the guard
     '/api/storyboards/[id]/images',
     '/api/storyboards/[id]/render',
     '/api/storyboards/[id]/scenes/[key]/clip',
+    '/api/storyboards/[id]/seamless',
     '/api/suggestions',
   ]);
   for (const p of spending) {

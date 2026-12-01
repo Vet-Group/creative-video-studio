@@ -31,6 +31,8 @@ const images = await import('./[id]/images/route');
 const render = await import('./[id]/render/route');
 const join = await import('./[id]/join/route');
 const clip = await import('./[id]/scenes/[key]/clip/route');
+const seamless = await import('./[id]/seamless/route');
+const jobsRoute = await import('@/app/api/jobs/route');
 
 const PASSWORD = 'correct-horse-battery';
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
@@ -51,6 +53,7 @@ const inputs = async () => (await pool.query(`select count(*)::int as n from ass
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 const doRender = (id: string, body: unknown, c = cookie) => render.POST(call(`/api/storyboards/${id}/render`, 'POST', body, c), ctx(id));
+const doSeamless = (id: string, body: unknown, c = cookie) => seamless.POST(call(`/api/storyboards/${id}/seamless`, 'POST', body, c), ctx(id));
 const doImages = (id: string, body: unknown) => images.POST(call(`/api/storyboards/${id}/images`, 'POST', body), ctx(id));
 const doClip = (id: string, key: string, body: unknown) => clip.POST(call(`/api/storyboards/${id}/scenes/${key}/clip`, 'POST', body), { params: Promise.resolve({ id, key }) });
 const doPatch = (id: string, body: unknown, c = cookie) => one.PATCH(call(`/api/storyboards/${id}`, 'PATCH', body, c), ctx(id));
@@ -459,6 +462,145 @@ describe('POST /api/storyboards/:id/render', () => {
     } finally {
       await pool.query(`update model_configs set enabled = true where id = 'sb-cheap'`);
     }
+  });
+});
+
+describe('POST /api/storyboards/:id/seamless', () => {
+  beforeAll(async () => {
+    // The seamless video's row as migration 0136 seeds it (that seed is off here with every other video row): it lists only 'storyboard'.
+    await pool.query(
+      `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, max_prompt_chars, output_resolution, usd_per_second, sources, enabled) values
+         ('sb-seamless', 'fal', 'kling/v4/image-to-video', 'Seamless', 'video', '{storyboard}', '{9:16,1:1,16:9}', '{9,12,15}', 5, 5000, '720p', 0.157, '{}', true)`,
+    );
+  });
+
+  test('makes one job of 3 s a scene from copies of every still, its estimate the price shown, and keeps it on the board', async () => {
+    for (const [n, usd] of [[3, '1.4130'], [4, '1.8840'], [5, '2.3550']] as const) {
+      const { id } = await board({ scenes: n });
+      const view = (await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()) as { seamlessUsd: string };
+      expect(view.seamlessUsd).toBe(usd); // 0.157 x 3 x n
+      const res = await doSeamless(id, { rev: 0, maxUsd: Number(usd) });
+      expect(res.status).toBe(201);
+      const jobs = await jobsOf(id);
+      expect(jobs.map((j) => [j.feature, j.model, j.params.batch])).toEqual([['video', 'sb-seamless', id]]);
+      expect((await ledgerOf(id)).map((c) => [c.kind, c.usd])).toEqual([['estimate', usd]]);
+      const job = (await pool.query('select duration_s, prompt, input_asset_ids from jobs where id = $1', [jobs[0].id])).rows[0];
+      expect([job.duration_s, job.prompt]).toEqual([3 * n, Array.from({ length: n }, (_, i) => `slow push-in ${i + 1}`).join('\n')]);
+      expect((await pool.query(`select kind from assets where id = any($1::text[])`, [job.input_asset_ids])).rows.map((r) => r.kind)).toEqual(Array(n).fill('input'));
+      const row = (await pool.query('select status, seamless_job_id, scenes from storyboards where id = $1', [id])).rows[0];
+      expect([row.status, row.seamless_job_id, row.scenes.some((s: { clipJobId?: string }) => s.clipJobId)]).toEqual(['rendering', jobs[0].id, false]);
+      const shown = (await res.json()) as { display: string; seamlessJob: { id: string }; clipsToday: { used: number } };
+      expect([shown.display, shown.seamlessJob.id]).toEqual(['rendering', jobs[0].id]);
+      // The one job takes a daily clip per scene.
+      expect(shown.clipsToday.used).toBe(n);
+      await pool.query(`update jobs set created_at = created_at - interval '2 days' where feature = 'video'`);
+    }
+  });
+
+  test('two at once make one job; another member gets 404; a scene of it cannot be retried', async () => {
+    const { id, keys } = await board();
+    expect((await doSeamless(id, { rev: 0, maxUsd: 2 }, otherCookie)).status).toBe(404);
+    const answers = await Promise.all([doSeamless(id, { rev: 0, maxUsd: 2 }), doSeamless(id, { rev: 0, maxUsd: 2 })]);
+    expect(answers.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(await jobsOf(id)).toHaveLength(1);
+    const retry = await doClip(id, keys[0]!, { rev: (await boardOf(id)).rev });
+    expect([retry.status, await errorOf(retry)]).toEqual([409, 'Video liền mạch không làm lại từng cảnh được.']);
+    expect(await jobsOf(id)).toHaveLength(1);
+  });
+
+  test('refuses a missing still, a price over maxUsd, too few daily clips for every scene, the monthly cap and a model turned off, making no job and booking nothing', async () => {
+    const bare = await board({ stills: false });
+    const missing = await doSeamless(bare.id, { rev: 0, maxUsd: 2 });
+    expect([missing.status, await errorOf(missing)]).toEqual([409, 'Cảnh 1 chưa có ảnh. Hãy tạo ảnh cho mọi cảnh trước.']);
+    expect([(await boardOf(bare.id)).status, (await boardOf(bare.id)).rev, (await boardOf(bare.id)).rendered_at]).toEqual(['draft', 1, null]);
+
+    const { id } = await board();
+    const dear = await doSeamless(id, { rev: 0, maxUsd: 1.4 });
+    expect([dear.status, await dear.clone().json()]).toEqual([409, { error: 'Giá đã thay đổi: video này bây giờ khoảng $1.41. Hãy kiểm tra lại giá.', estimateUsd: '1.4130' }]);
+    await pool.query('update settings set member_daily_clip_cap = 2 where id = 1');
+    try {
+      const short = await doSeamless(id, { rev: 1, maxUsd: 2 });
+      expect([short.status, await short.clone().json()]).toEqual([429, { error: 'Không đủ lượt clip hôm nay cho 3 cảnh: đã dùng 0/2 lượt hôm nay.', clipsToday: { used: 0, cap: 2 } }]);
+    } finally {
+      await pool.query('update settings set member_daily_clip_cap = 1000 where id = 1');
+    }
+    await pool.query('update settings set monthly_cap_usd = 1 where id = 1');
+    try {
+      const month = await doSeamless(id, { rev: 2, maxUsd: 2 });
+      expect([month.status, await month.clone().json()]).toEqual([429, { error: CAP_MESSAGES.monthly_usd, clipsToday: { used: 0, cap: 1000 } }]);
+    } finally {
+      await pool.query('update settings set monthly_cap_usd = 1000 where id = 1');
+    }
+    await pool.query(`update model_configs set enabled = false where id = 'sb-seamless'`);
+    try {
+      const off = await doSeamless(id, { rev: 3, maxUsd: 2 });
+      expect([off.status, await errorOf(off)]).toEqual([409, 'Mô hình đang tắt.']);
+      expect(((await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()) as { seamlessUsd: string | null }).seamlessUsd).toBeNull();
+    } finally {
+      await pool.query(`update model_configs set enabled = true where id = 'sb-seamless'`);
+    }
+    expect(await jobsOf(id)).toEqual([]);
+    expect(await jobsOf(bare.id)).toEqual([]);
+    expect(await ledgerOf(id)).toEqual([]);
+    expect((await boardOf(id)).status).toBe('draft');
+  });
+
+  test('two 5-scene videos at once with 6 clips left make one job: the jobs API counts the 5 under the lock it inserts with', async () => {
+    const a = await board({ scenes: 5 });
+    const b = await board({ scenes: 5 });
+    await pool.query('update settings set member_daily_clip_cap = 6 where id = 1');
+    try {
+      const answers = await Promise.all([doSeamless(a.id, { rev: 0, maxUsd: 3 }), doSeamless(b.id, { rev: 0, maxUsd: 3 })]);
+      expect(answers.map((r) => r.status).sort()).toEqual([201, 429]);
+      expect([...(await jobsOf(a.id)), ...(await jobsOf(b.id))]).toHaveLength(1);
+      expect([(await boardOf(a.id)).status, (await boardOf(b.id)).status].sort()).toEqual(['draft', 'rendering']);
+    } finally {
+      await pool.query('update settings set member_daily_clip_cap = 1000 where id = 1');
+    }
+  });
+
+  test('a History retry or rerun of a seamless video is refused: only the board’s button makes it the board’s video', async () => {
+    const { id } = await board({ scenes: 4 });
+    expect((await doSeamless(id, { rev: 0, maxUsd: 2 })).status).toBe(201);
+    const [job] = await jobsOf(id);
+    await pool.query(`update jobs set status = 'failed', error = 'fal: boom', finished_at = now() where id = $1`, [job.id]);
+    const text = 'Video liền mạch không thử lại hay chạy lại được ở đây. Hãy mở kịch bản và bấm Làm video liền mạch.';
+    const retry = await jobsRoute.POST(call('/api/jobs', 'POST', { retryOf: job.id }));
+    expect([retry.status, await errorOf(retry)]).toEqual([409, text]);
+    // A rerun is of a succeeded job.
+    await pool.query(`update jobs set status = 'succeeded', error = null where id = $1`, [job.id]);
+    const rerun = await jobsRoute.POST(call('/api/jobs', 'POST', { rerunOf: job.id, maxUsd: 2 }));
+    expect([rerun.status, await errorOf(rerun)]).toEqual([409, text]);
+    expect(await jobsOf(id)).toHaveLength(1);
+  });
+
+  test('while the claim is still making the job, a scene retry from another tab is refused and the board never reads as partial', async () => {
+    const { id, keys } = await board();
+    // The state the claim leaves until the job's id is stored: rendering, no job yet, every scene marked as being submitted.
+    await pool.query(
+      `update storyboards set status = 'rendering', rev = rev + 1, rendered_at = now(), scenes = (select jsonb_agg(e || jsonb_build_object('submitting', now()::text)) from jsonb_array_elements(scenes) e) where id = $1`,
+      [id],
+    );
+    const retry = await doClip(id, keys[0]!, { rev: 1 });
+    expect([retry.status, await errorOf(retry)]).toEqual([409, 'Clip cảnh 1 đang được gửi đi. Hãy đợi một chút.']);
+    expect(await jobsOf(id)).toEqual([]);
+    expect(((await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()) as { display: string }).display).toBe('rendering');
+  });
+
+  test('the marks go when the job is stored, and when a refusal puts the board back', async () => {
+    const ok = await board();
+    expect((await doSeamless(ok.id, { rev: 0, maxUsd: 2 })).status).toBe(201);
+    expect((await boardOf(ok.id)).scenes.some((s: { submitting?: string }) => s.submitting)).toBe(false);
+    const dear = await board();
+    expect((await doSeamless(dear.id, { rev: 0, maxUsd: 1 })).status).toBe(409);
+    expect((await boardOf(dear.id)).scenes.some((s: { submitting?: string }) => s.submitting)).toBe(false);
+  });
+
+  test('the row is no pick of its own: the jobs API refuses it outside a board’s batch, and the clip models never list it', async () => {
+    const { id } = await board();
+    expect(((await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()) as { models: { id: string }[] }).models.map((m) => m.id)).not.toContain('sb-seamless');
+    const direct = await jobsRoute.POST(call('/api/jobs', 'POST', { feature: 'video', modelId: 'sb-seamless', prompt: 'a\nb\nc', ratio: '9:16', durationSec: 9, assetIds: ['prod'] }));
+    expect([direct.status, await errorOf(direct)]).toEqual([400, 'the model does not offer this feature']);
   });
 });
 

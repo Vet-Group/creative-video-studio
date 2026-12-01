@@ -97,6 +97,19 @@ describe('daily clips per Member (ICT day)', () => {
     expect(await checkCaps(pool, u, '1.0000', at('2026-10-31T06:00:00Z'))).toBeNull(); // failed and total 0: the slot is back
   });
 
+  test('a storyboard’s seamless video counts one clip per scene (its stills), as the render of the same board would', async () => {
+    const u = await member();
+    await newJob(u, '2026-10-31T05:00:00Z');
+    await pool.query(
+      `insert into jobs (id, user_id, team_id, model, provider, prompt, aspect, duration_s, input_asset_ids, created_at, workspace_id)
+       values ($1, $2, 'team-b', 'kling-4.0-seamless', 'fal', 'a\nb\nc\nd', '9:16', 12, '{s1,s2,s3,s4}', '2026-10-31T05:00:00Z', 'ws_vet')`,
+      [next('job'), u],
+    );
+    // 1 + 4 reaches the cap of 5; counted as one job it would be 2.
+    expect(await checkCaps(pool, u, '1.0000', at('2026-10-31T06:00:00Z'))).toBe('daily_clips');
+    expect((await memberUsage(pool, u, at('2026-10-31T06:00:00Z'))).clips).toEqual({ used: 5, cap: 5 });
+  });
+
   test('a failed, released job gets its slot back even with an Enhance cost on it', async () => {
     const u = await member();
     const jobs: string[] = [];

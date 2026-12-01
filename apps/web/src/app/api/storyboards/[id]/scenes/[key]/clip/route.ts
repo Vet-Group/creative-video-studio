@@ -31,6 +31,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (i < 0) return refuse('Không có cảnh này.', 404);
     if (!(b.status === 'rendering' || (b.status === 'failed' && b.rendered_at))) return refuse('Kịch bản này chưa làm video hoặc đang ghép.');
     if (b.rev !== body!.rev) return refuse(STALE);
+    // A seamless video is one job for every scene: it has no clip of a scene to make again.
+    if (b.seamless_job_id) return refuse('Video liền mạch không làm lại từng cảnh được.');
     const scene = b.scenes[i]!;
     if (submittingNow(scene)) return refuse(`Clip cảnh ${i + 1} đang được gửi đi. Hãy đợi một chút.`);
     const clip = (await effectiveClips(tx, id)).clips[i];

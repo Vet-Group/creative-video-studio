@@ -31,8 +31,10 @@ const memberSpend = (period: 'day' | 'month', features: string) =>
 
 /** The video clips (features in parameter `features`) the user in parameter `user` made on the ICT day of `t.at`, as the daily clip cap counts them:
  * `failed` jobs with no provider cost booked (an Enhance llm row aside) do not count. The day is a range on the bare `created_at`, so the tray's poll reads it
- * through jobs_user_id_created_at_idx instead of every job the user ever ran. */
-const dayClips = (user: string, features: string) => `select count(*) from jobs j
+ * through jobs_user_id_created_at_idx instead of every job the user ever ran. A storyboard's seamless video (a 'storyboard' model row, one image per scene) counts as
+ * one clip per scene, as a render of the same board does (owner decision 2026-12-01). */
+const dayClips = (user: string, features: string) => `select coalesce(sum(case when 'storyboard' = any(mc.features) then cardinality(j.input_asset_ids) else 1 end), 0)
+           from jobs j left join model_configs mc on mc.id = j.model
            where j.user_id = ${user} and j.feature = any(${features}::text[])
              and not (j.status = 'failed' and coalesce((select sum(usd) from cost_entries where cost_entries.job_id = j.id and ${capRow}), 0) = 0)
              and j.created_at >= (date_trunc('day', t.at at time zone 'Asia/Ho_Chi_Minh') at time zone 'Asia/Ho_Chi_Minh')
@@ -76,7 +78,8 @@ export async function memberUsage(q: Queryable, userId: string, at?: Date) {
 
 /**
  * Whether one more Run by `userId` of `feature` with the given estimate would break a cap, or null. Call it in the transaction that inserts the job,
- * under `pg_advisory_xact_lock(hashtext('caps'))`, so two Runs cannot both take the last slot. `at` is the clock (default now()).
+ * under `pg_advisory_xact_lock(hashtext('caps'))`, so two Runs cannot both take the last slot. `at` is the clock (default now()). `clips` is how many daily clips the
+ * Run takes: one, or a storyboard's seamless video one per scene (dayClips), so the day's count plus it must stay within the cap.
  * - Video (`video`, `marketing`): the daily clip count (jobs the user created that ICT day, except `failed` jobs whose provider rows total 0;
  *   timed_out and failed_unknown count), then the company month: every ledger row of the ICT month outside the image and apps features plus the estimate.
  * - Image and apps features: the member's ICT day and month (memberSpend), then the month for everyone over those features' ledger rows, each plus
@@ -85,20 +88,20 @@ export async function memberUsage(q: Queryable, userId: string, at?: Date) {
  *   company month as for video plus what every open remake has yet to book.
  * - llm rows count toward none of these, except a Smart Remake's (capRow).
  */
-export async function checkCaps(tx: Queryable, userId: string, estimateUsd: string, at?: Date, feature = 'video'): Promise<CapRefusal | null> {
+export async function checkCaps(tx: Queryable, userId: string, estimateUsd: string, at?: Date, feature = 'video', clips = 1): Promise<CapRefusal | null> {
   const values = [userId, estimateUsd, at?.toISOString() ?? null, VIDEO_FEATURES];
   if (feature === 'remake') {
     const { rows } = await tx.query(
       `with t as (select coalesce($3::timestamptz, now()) as at),
             m as (select to_char(t.at at time zone 'Asia/Ho_Chi_Minh', 'YYYY-MM') as month, (t.at at time zone 'Asia/Ho_Chi_Minh')::date as day from t)
        select
-         (${dayClips('$1', '$4')}) >= s.member_daily_clip_cap as day_full,
+         (${dayClips('$1', '$4')}) + $5::int > s.member_daily_clip_cap as day_full,
          ${memberSpend('day', '$4')} + $2::numeric > s.member_daily_usd_cap as member_day_full,
          ${memberSpend('month', '$4')} + $2::numeric > s.member_monthly_usd_cap as member_month_full,
          (select coalesce(sum(usd), 0) from cost_entries, m where cost_entries.month = m.month and ${capRow} and not ${budgetRow('$4')})
            + ${openRemakes('true', 'month')} + $2::numeric > s.monthly_cap_usd as month_full
        from t, settings s where s.id = 1`,
-      values,
+      [...values, clips],
     );
     if (rows[0].day_full) return 'daily_clips';
     if (rows[0].member_day_full) return 'member_daily_usd';
@@ -109,11 +112,11 @@ export async function checkCaps(tx: Queryable, userId: string, estimateUsd: stri
     const { rows } = await tx.query(
       `with t as (select coalesce($3::timestamptz, now()) as at)
        select
-         (${dayClips('$1', '$4')}) >= s.member_daily_clip_cap as day_full,
+         (${dayClips('$1', '$4')}) + $5::int > s.member_daily_clip_cap as day_full,
          (select coalesce(sum(usd), 0) from cost_entries
            where month = to_char(t.at at time zone 'Asia/Ho_Chi_Minh', 'YYYY-MM') and ${capRow} and not ${budgetRow('$4')}) + $2::numeric > s.monthly_cap_usd as month_full
        from t, settings s where s.id = 1`,
-      values,
+      [...values, clips],
     );
     if (rows[0].day_full) return 'daily_clips';
     return rows[0].month_full ? 'monthly_usd' : null;

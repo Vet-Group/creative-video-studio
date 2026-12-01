@@ -2,7 +2,7 @@
 // The storyboard video app (api/storyboards): the seller gives a product photo and an idea, the AI writes 3 to 5 scenes, the seller edits them and
 // makes or redoes each scene's still (cheap), then the make-video button makes one clip per scene and the worker joins them into one video. Laid out like the other app pages
 // (the form card beside History and About); the open board is in the address (?board=), so a reload or the History tab comes back to it and its polling resumes.
-import { STORYBOARD_IDEA_MAX, STORYBOARD_MAX_SCENES, STORYBOARD_MIN_SCENES, STORYBOARD_PROMPT_MAX, STORYBOARD_VI_MAX } from '@cvs/core/storyboard';
+import { STORYBOARD_IDEA_MAX, STORYBOARD_MAX_SCENES, STORYBOARD_MIN_SCENES, STORYBOARD_PROMPT_MAX, STORYBOARD_SEAMLESS_SCENE_SEC, STORYBOARD_VI_MAX } from '@cvs/core/storyboard';
 import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, api, errorText, type JobStatus, sendJson, thumbUrl, type TrayJob } from '@/lib/api';
@@ -92,6 +92,10 @@ export interface Board {
   models: ClipModel[];
   clipUsd: string | null;
   totalUsd: string | null;
+  /** The seamless video's price (one job of 3 s a scene), or null while its model is off. */
+  seamlessUsd: string | null;
+  /** The seamless video's job: running, done, or failed (the board back in draft). */
+  seamlessJob: SceneJob | null;
   imageUsd: string | null;
   /** A still of scenes 2..N, sent with scene 1's still as a second image. */
   imageAnchoredUsd: string | null;
@@ -125,15 +129,22 @@ export const pollPlan = (b: Board | null): { ms: number; tries: number } | null 
   : b.status === 'rendering' || b.status === 'joining' ? { ms: 10_000, tries: 180 }
   : null;
 
-/** Asks before the make-video button sends: once, naming the flagged stills with the price when the product check flagged any (never blocking, owner decision), else the usual price confirm. */
-export function confirmVideo(b: Board): Promise<boolean> {
+/**
+ * Asks before the make-video button (or, with `seamless`, the seamless-video button) sends: once, naming the flagged stills with the price when the product check flagged
+ * any (never blocking, owner decision), else the usual price confirm; the seamless video always asks (owner decision 2026-12-01).
+ */
+export function confirmVideo(b: Board, seamless = false): Promise<boolean> {
   const flagged = b.scenes.filter((x) => x.imageJob?.qc?.status === 'flagged').length;
-  if (flagged === 0) return confirmRun(b.totalUsd, `Làm video ${b.scenes.length} cảnh với giá ${usd(b.totalUsd ?? 0)}?`);
-  return confirmDialog({
-    title: `${flagged} cảnh có thể đã bị đổi sản phẩm. Vẫn làm video?`,
-    body: `Bạn có thể bấm Tạo lại ảnh ở cảnh đó để sửa trước. Video ${b.scenes.length} cảnh có giá ${usd(b.totalUsd ?? 0)}.`,
-    confirmLabel: 'Vẫn làm video',
-  });
+  const price = usd((seamless ? b.seamlessUsd : b.totalUsd) ?? 0);
+  const what = `${seamless ? 'video liền mạch' : 'video'} ${b.scenes.length} cảnh`;
+  if (flagged > 0) {
+    return confirmDialog({
+      title: `${flagged} cảnh có thể đã bị đổi sản phẩm. Vẫn làm video?`,
+      body: `Bạn có thể bấm Tạo lại ảnh ở cảnh đó để sửa trước. ${seamless ? 'Video liền mạch' : 'Video'} ${b.scenes.length} cảnh có giá ${price}.`,
+      confirmLabel: 'Vẫn làm video',
+    });
+  }
+  return seamless ? confirmDialog({ title: `Làm ${what} với giá ${price}?`, confirmLabel: 'Tiếp tục' }) : confirmRun(b.totalUsd, `Làm ${what} với giá ${price}?`);
 }
 
 /**
@@ -148,10 +159,10 @@ export const restDue = (b: Board): string | null => {
 /** What a clip chip says. */
 export const clipLabel = (j: SceneJob | null): string => (!j ? 'Chưa có clip' : failed(j) ? 'Lỗi' : j.status === 'succeeded' ? 'Xong' : j.status === 'running' ? 'Đang làm' : 'Đang chờ');
 
-/** Why the make-video button is off, or null: every scene needs its still, the model a price, and the day's clip cap a slot per scene. */
-export function renderReason(b: Board): string | null {
+/** Why the make-video button (with `seamless`, the seamless-video button) is off, or null: every scene needs its still, the model a price, and the day's clip cap a slot per scene. */
+export function renderReason(b: Board, seamless = false): string | null {
   if (b.scenes.some((x) => x.imageJob?.status !== 'succeeded' || x.imageJob.gone)) return 'Mọi cảnh cần có ảnh trước khi làm video.';
-  if (!b.totalUsd) return 'Mô hình video đang tắt. Hãy chọn mô hình khác.';
+  if (seamless ? !b.seamlessUsd : !b.totalUsd) return seamless ? 'Video liền mạch đang tắt.' : 'Mô hình video đang tắt. Hãy chọn mô hình khác.';
   const left = b.clipsToday.cap - b.clipsToday.used;
   if (b.scenes.length > left) return `Không đủ lượt clip hôm nay: cần ${b.scenes.length}, còn ${Math.max(0, left)}.`;
   return null;
@@ -444,9 +455,9 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
     }
   }
 
-  async function makeVideo(b: Board) {
-    if (!(await confirmVideo(b))) return;
-    await act('/render', { maxUsd: Number(b.totalUsd) });
+  async function makeVideo(b: Board, seamless = false) {
+    if (!(await confirmVideo(b, seamless))) return;
+    await act(seamless ? '/seamless' : '/render', { maxUsd: Number(seamless ? b.seamlessUsd : b.totalUsd) });
   }
 
   async function remove(item: BoardItem) {
@@ -504,7 +515,7 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
             ) : !board ? (
               <ListSkeleton text="Đang tải kịch bản…" />
             ) : (
-              <BoardView key={board.id} board={board} drafts={drafts} setDrafts={setDrafts} busy={busy} isAdmin={isAdmin} onSave={save} onAct={(path, body, method) => void act(path, body, method)} onVideo={() => void makeVideo(board)} onNew={stepBar ? () => setBoardId(null) : undefined} />
+              <BoardView key={board.id} board={board} drafts={drafts} setDrafts={setDrafts} busy={busy} isAdmin={isAdmin} onSave={save} onAct={(path, body, method) => void act(path, body, method)} onVideo={() => void makeVideo(board)} onSeamless={() => void makeVideo(board, true)} onNew={stepBar ? () => setBoardId(null) : undefined} />
             )}
             {stalled && (
               <p className="help" role="status">
@@ -595,7 +606,7 @@ export function StoryboardExamples({ busy, onPick }: { busy: boolean; onPick: ()
 
 /** One open board: its state, the scene cards and the actions the state allows. */
 export function BoardView({
-  board: b, drafts, setDrafts, busy, isAdmin, onSave, onAct, onVideo, onNew,
+  board: b, drafts, setDrafts, busy, isAdmin, onSave, onAct, onVideo, onSeamless, onNew,
 }: {
   board: Board;
   drafts: Record<string, Pick<Scene, 'vi' | 'image' | 'motion'>>;
@@ -605,6 +616,7 @@ export function BoardView({
   onSave: (scenes?: SceneText[]) => void;
   onAct: (path: string, body?: Record<string, unknown>, method?: string) => void;
   onVideo: () => void;
+  onSeamless: () => void;
   /** Leaves the board for a new one: on a phone's draft, whose run bar holds the next step instead. */
   onNew?: () => void;
 }) {
@@ -614,6 +626,8 @@ export function BoardView({
   const n = b.scenes.length;
   const { missing, missingUsd, imageUsdOf, firstMaking, firstBroken } = missingStills(b);
   const reason = draft ? renderReason(b) : null;
+  const seamlessReasonId = useId();
+  const seamlessWhy = draft ? renderReason(b, true) : null;
   const texts = b.scenes.map((x) => ({ key: x.key, vi: x.vi, image: x.image, motion: x.motion }));
   const clip = b.models.find((m) => m.id === b.modelId);
 
@@ -683,7 +697,7 @@ export function BoardView({
                 <h3>
                   Cảnh {i + 1}
                   {x.stale && <span className="tag">Cần cập nhật prompt</span>}
-                  {b.rendered && (
+                  {b.rendered && !b.seamlessJob && (
                     <span className={s.chip} data-state={failed(x.clipJob) ? 'failed' : (x.clipJob?.status ?? 'none')}>
                       {clipLabel(x.clipJob)}
                     </span>
@@ -787,6 +801,29 @@ export function BoardView({
             <button type="button" className="primary" disabled={busy || !!reason} aria-describedby={reason ? reasonId : undefined} onClick={onVideo}>
               Làm video
             </button>
+            {b.seamlessUsd && (
+              <>
+                <p className="help">
+                  Video liền mạch: AI làm cả {n} cảnh trong một video {STORYBOARD_SEAMLESS_SCENE_SEC * n} giây có âm thanh, không cần ghép · tính {n} lượt clip.
+                </p>
+                {seamlessWhy && seamlessWhy !== reason && (
+                  <p id={seamlessReasonId} className="help" role="status">
+                    {seamlessWhy}
+                  </p>
+                )}
+                {b.seamlessJob && failed(b.seamlessJob) && (
+                  <>
+                    <p className="error" role="alert">
+                      Lần làm video liền mạch trước bị lỗi.
+                    </p>
+                    {!b.seamlessJob.gone && <JobFailureNote job={b.seamlessJob as unknown as TrayJob} isAdmin={isAdmin} />}
+                  </>
+                )}
+                <button type="button" disabled={busy || !!seamlessWhy} aria-describedby={seamlessWhy ? (seamlessWhy === reason ? reasonId : seamlessReasonId) : undefined} onClick={onSeamless}>
+                  Làm video liền mạch – {usd(b.seamlessUsd)}
+                </button>
+              </>
+            )}
           </div>
         </>
       )}
@@ -794,6 +831,11 @@ export function BoardView({
       {b.display === 'partial' && (
         <p className="help" role="status">
           Cần thử lại {b.scenes.filter((x) => !x.clipJob || failed(x.clipJob)).length} cảnh trước khi ghép video.
+        </p>
+      )}
+      {b.status === 'rendering' && b.seamlessJob && (
+        <p className="help" role="status" aria-live="polite">
+          Đang làm video liền mạch…
         </p>
       )}
       {b.status === 'joining' && (
@@ -824,7 +866,7 @@ export function BoardView({
               Tải về
             </a>
             <Link className="link-button" href="/history">
-              Xem từng clip trong Lịch sử
+              {b.seamlessJob ? 'Xem trong Lịch sử' : 'Xem từng clip trong Lịch sử'}
             </Link>
           </div>
           <p className="help">Clip làm lại từ Lịch sử không thay vào video ghép.</p>

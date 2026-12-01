@@ -7,7 +7,7 @@ import { CAP_MESSAGES } from '@/lib/caps';
 import { copyResult, runJob } from '@/lib/in-process';
 import { guard } from '@/lib/session';
 import { falBalance } from '@/lib/provider-credit';
-import { BOARD_COLUMNS, type BoardRow, boardView, clearSubmitting, clipAudio, clipModels, clipsShort, MODEL_OFF, notFound, ownBoard, patchScene, refuse, STALE, SUBMIT_MS, submittingNow } from '@/lib/storyboard';
+import { BOARD_COLUMNS, type BoardRow, boardView, clearSubmitting, clipAudio, clipModels, clipsShort, MODEL_OFF, notFound, ownBoard, patchScene, refuse, STALE, SUBMIT_MS, sceneStills, submittingNow } from '@/lib/storyboard';
 
 /**
  * The make-video button: one clip per scene of a draft at `rev`, from that scene's still, then the worker joins them. `{ rev, maxUsd }`, `maxUsd` the total the seller was shown.
@@ -29,7 +29,7 @@ export async function POST(request: Request, { params }: RouteContext) {
   // request is still making (its fresh mark) holds the claim in the same statement, so no clip is made from the still it replaces.
   const b = (
     await pool.query(
-      `update storyboards set status = 'rendering', rev = rev + 1, status_at = now(), rendered_at = now(), error = null,
+      `update storyboards set status = 'rendering', rev = rev + 1, status_at = now(), rendered_at = now(), error = null, seamless_job_id = null,
               scenes = (select coalesce(jsonb_agg(e || jsonb_build_object('submitting', $5::text) order by o), '[]'::jsonb) from jsonb_array_elements(scenes) with ordinality t(e, o))
         where id = $1 and user_id = $2 and workspace_id = $3 and deleted_at is null and status = 'draft' and rev = $4
           and not exists (select 1 from jsonb_array_elements(scenes) e where (e->>'submitting')::timestamptz > $6::timestamptz) returning ${BOARD_COLUMNS}`,
@@ -50,16 +50,8 @@ export async function POST(request: Request, { params }: RouteContext) {
 
   const n = b.scenes.length;
   if (n < STORYBOARD_MIN_SCENES || n > STORYBOARD_MAX_SCENES) return back(refuse(`Kịch bản cần từ ${STORYBOARD_MIN_SCENES} đến ${STORYBOARD_MAX_SCENES} cảnh.`, 400));
-  const images = new Map(
-    (
-      await pool.query(`select id, status, output_asset_id, (deleted_at is not null or purged_at is not null) as gone from jobs where id = any($1::text[])`, [b.scenes.map((s) => s.imageJobId).filter(Boolean)])
-    ).rows.map((r) => [r.id as string, r as { status: string; output_asset_id: string | null; gone: boolean }]),
-  );
-  for (const [i, s] of b.scenes.entries()) {
-    const image = s.imageJobId ? images.get(s.imageJobId) : undefined;
-    if (!image || image.status !== 'succeeded') return back(refuse(`Cảnh ${i + 1} chưa có ảnh. Hãy tạo ảnh cho mọi cảnh trước.`));
-    if (image.gone || !image.output_asset_id) return back(refuse(`Ảnh cảnh ${i + 1} đã bị xoá, hãy tạo lại ảnh`));
-  }
+  const { images, refusal } = await sceneStills(pool, b.scenes);
+  if (refusal) return back(refusal);
   // The board's model, or the twin offered in its place (a disabled row moves to its enabled twin, as a custom app's Run does).
   const twins = (await pool.query('select id from model_configs where id = $1 or twin_of = $1 or id = (select twin_of from model_configs where id = $1)', [b.model_id])).rows.map((r) => r.id as string);
   const { models } = await clipModels(pool, b.aspect, fal);

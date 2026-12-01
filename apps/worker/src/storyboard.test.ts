@@ -10,7 +10,7 @@ import { createPool } from '@cvs/db/client';
 import { createTestDatabase } from '@cvs/db/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { probeSeconds, requireFfmpeg } from './media';
-import { claimJoin, closeStoryboards, fakeStoryboardWriter, joinDueAfter, runStoryboardJoin, runStoryboardWrite, type StoryboardWriter } from './storyboard';
+import { claimJoin, closeStoryboards, fakeStoryboardWriter, joinDueAfter, runStoryboardJoin, runStoryboardWrite, type StoryboardWriter, settleSeamless } from './storyboard';
 
 const run = promisify(execFile);
 const testDb = await createTestDatabase();
@@ -23,7 +23,7 @@ let clipBytes: Uint8Array;
 
 beforeAll(async () => {
   await pool.query(`insert into users (id, email, name) values ('u1', 'u1@example.test', 'u1')`);
-  model = (await pool.query(`select id from model_configs where kind = 'video' limit 1`)).rows[0].id;
+  model = (await pool.query(`select id from model_configs where kind = 'video' and not ('storyboard' = any(features)) limit 1`)).rows[0].id;
   dir = await mkdtemp(join(tmpdir(), 'cvs-storyboard-test-'));
   const file = join(dir, 'clip.mp4');
   await run(requireFfmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-t', '1', '-i', 'testsrc=size=128x224:rate=24', '-f', 'lavfi', '-t', '1', '-i', 'sine=frequency=440', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', file]);
@@ -49,7 +49,7 @@ async function board(o: { status?: string; scenes?: StoryboardScene[]; writingSc
 }
 
 /** A clip job of the board's batch, with a stored clip when it succeeded. */
-async function clip(boardId: string, o: { status?: string; retryOf?: string; batch?: string; createdAt?: string } = {}): Promise<string> {
+async function clip(boardId: string, o: { status?: string; retryOf?: string; batch?: string; createdAt?: string; model?: string } = {}): Promise<string> {
   const id = randomUUID();
   const status = o.status ?? 'succeeded';
   let output: string | null = null;
@@ -61,7 +61,7 @@ async function clip(boardId: string, o: { status?: string; retryOf?: string; bat
   await pool.query(
     `insert into jobs (id, user_id, team_id, model, provider, prompt, aspect, duration_s, params, input_asset_ids, status, retry_of, output_asset_id, workspace_id, created_at)
      values ($1, 'u1', 'team-unassigned', $2, 'mock', 'p', '9:16', 5, $3, '{}', $4, $5, $6, 'ws_vet', coalesce($7::timestamptz, now()))`,
-    [id, model, JSON.stringify({ batch: o.batch ?? boardId }), status, o.retryOf ?? null, output, o.createdAt ?? null],
+    [id, o.model ?? model, JSON.stringify({ batch: o.batch ?? boardId }), status, o.retryOf ?? null, output, o.createdAt ?? null],
   );
   return id;
 }
@@ -214,5 +214,77 @@ describe('closeStoryboards (a simulated restart)', () => {
     await pool.query(`update storyboards set status_at = now() - interval '601 seconds' where id = $1`, [joining]);
     await closeStoryboards(pool, async (id) => sent.push(id));
     expect([(await row(joining)).status, (await row(joining)).error, sent]).toEqual(['failed', 'the clips were not joined in time', []]);
+  });
+});
+
+describe('seamless video', () => {
+  /** A rendering board whose seamless video is one clip job in `status` (and older per-scene clips that must never be joined). */
+  async function seamless(status: string): Promise<{ id: string; job: string }> {
+    const { id } = await rendering(async (b) => [await clip(b), await clip(b), await clip(b)]);
+    const job = await clip(id, { status });
+    await pool.query(`update storyboards set seamless_job_id = $2, scenes = (select jsonb_agg(e - 'clipJobId') from jsonb_array_elements(scenes) e) where id = $1`, [id, job]);
+    return { id, job };
+  }
+
+  test('a succeeded job gives the board its own copy of the clip at once, with no join; a repeat or a second settle at once keeps one copy', async () => {
+    const { id, job } = await seamless('succeeded');
+    const answers = await Promise.all([joinDueAfter(pool, job, seams), settleSeamless(pool, job, seams)]);
+    expect(answers[0]).toBeUndefined();
+    const out = (await pool.query(`select output_asset_id from jobs where id = $1`, [job])).rows[0].output_asset_id;
+    const b = await row(id);
+    expect([b.status, b.output_clip_ids, b.error, b.finished_at !== null]).toEqual(['succeeded', [job], null, true]);
+    expect(b.output_asset_id).not.toBe(out);
+    expect(await outputs(id)).toBe(1);
+    expect(Buffer.from(store.get(`assets/${b.output_asset_id}`)!).equals(Buffer.from(clipBytes))).toBe(true);
+    expect(await settleSeamless(pool, job, seams)).toBe(0);
+    expect(await outputs(id)).toBe(1);
+
+    // Deleting the job in History, down to its purge, leaves the board's video playing.
+    await pool.query(`update jobs set deleted_at = now(), output_asset_id = null where id = $1`, [job]);
+    await pool.query(`delete from assets where id = $1`, [out]);
+    const after = await row(id);
+    expect([after.status, after.output_asset_id]).toEqual(['succeeded', b.output_asset_id]);
+    expect((await pool.query(`select deleted_at from assets where id = $1`, [b.output_asset_id])).rows).toEqual([{ deleted_at: null }]);
+  });
+
+  test('a succeeded job whose clip was deleted before the board kept it puts the board back to draft', async () => {
+    const { id, job } = await seamless('succeeded');
+    await pool.query(`update assets set deleted_at = now() where id = (select output_asset_id from jobs where id = $1)`, [job]);
+    expect(await settleSeamless(pool, job, seams)).toBe(1);
+    expect([(await row(id)).status, (await row(id)).error, await outputs(id)]).toEqual(['draft', 'the video was deleted before the board kept it', 0]);
+  });
+
+  test('a failed job puts the board back to draft with its error; a timed-out one only once its cost is closed; a running one waits', async () => {
+    const failed = await seamless('failed');
+    await pool.query(`update jobs set error = 'fal: content policy' where id = $1`, [failed.job]);
+    const running = await seamless('running');
+    const timedOut = await seamless('timed_out');
+    await closeStoryboards(pool, async () => {}, undefined, seams);
+    expect([(await row(failed.id)).status, (await row(failed.id)).error, (await row(failed.id)).rendered_at, (await row(failed.id)).seamless_job_id]).toEqual(['draft', 'fal: content policy', null, failed.job]);
+    expect((await row(running.id)).status).toBe('rendering');
+    expect((await row(timedOut.id)).status).toBe('rendering');
+    // close24h gave up on it: its cost is closed (released), so it can no longer deliver.
+    await pool.query(
+      `insert into cost_entries (kind, usd, month, day, user_id, team_id, job_id, provider, model, is_final, workspace_id) values ('release', 0, '2026-12', '2026-12-01', 'u1', 'team-unassigned', $1, 'mock', $2, true, 'ws_vet')`,
+      [timedOut.job, model],
+    );
+    await closeStoryboards(pool, async () => {}, undefined, seams);
+    expect([(await row(timedOut.id)).status, (await row(timedOut.id)).error]).toEqual(['draft', 'timed_out']);
+  });
+
+  test('a board whose seamless job was queued but whose id was never saved adopts the job of this run from its batch', async () => {
+    const id = await board({ status: 'rendering', scenes: [scene('k0'), scene('k1'), scene('k2')] });
+    await pool.query(`update storyboards set rendered_at = now() - interval '1 minute' where id = $1`, [id]);
+    const old = await clip(id, { status: 'failed', model: 'kling-4.0-seamless', createdAt: new Date(Date.now() - 3_600_000).toISOString() });
+    const job = await clip(id, { model: 'kling-4.0-seamless' });
+    await closeStoryboards(pool, async () => {}, undefined, seams);
+    const b = await row(id);
+    expect([b.status, b.seamless_job_id, b.output_clip_ids, await outputs(id)]).toEqual(['succeeded', job, [job], 1]);
+    expect(b.seamless_job_id).not.toBe(old);
+  });
+
+  test('a rendering seamless board never joins its scenes’ old clips', async () => {
+    const { id } = await seamless('running');
+    expect(await claimJoin(pool, id)).toBe(false);
   });
 });

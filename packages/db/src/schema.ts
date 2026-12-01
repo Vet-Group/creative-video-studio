@@ -951,6 +951,8 @@ export const storyboards = pgTable(
     outputAssetId: text('output_asset_id').references(() => assets.id, { onDelete: 'set null' }),
     /** The clip jobs the output was joined from, in scene order: a join with the same clips does nothing. */
     outputClipIds: text('output_clip_ids').array(),
+    /** The seamless video's one job (api/storyboards/[id]/seamless), whose clip becomes the output instead of a join; null on a board of per-scene clips. */
+    seamlessJobId: text('seamless_job_id'),
     error: text('error'),
     createdAt: tstz('created_at').notNull().defaultNow(),
     renderedAt: tstz('rendered_at'),

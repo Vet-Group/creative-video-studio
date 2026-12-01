@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Chat } from './analysis/translate';
-import { defaultVideoModel, nearestDuration, parseCast, parseStoryboard, rewriteScene, STORYBOARD_ANCHOR, STORYBOARD_CAST_MAX, STORYBOARD_KEEP, type StoryboardModelRow, type StoryboardScene, storyboardImagePrompt, writeStoryboard } from './storyboard';
+import { PROMPT_CEILING } from './models';
+import { defaultVideoModel, nearestDuration, parseCast, parseStoryboard, rewriteScene, seamlessPrompt, STORYBOARD_ANCHOR, STORYBOARD_CAST_MAX, STORYBOARD_KEEP, type StoryboardModelRow, type StoryboardScene, storyboardImagePrompt, writeStoryboard } from './storyboard';
 
 const scene = (n: number) => ({ vi: `Cảnh ${n}`, image: `Image ${n}`, motion: `Motion ${n}` });
 const answer = (n: number) => JSON.stringify({ scenes: Array.from({ length: n }, (_, i) => scene(i + 1)) });
@@ -144,5 +145,14 @@ describe('defaultVideoModel', () => {
     const locked = (m: StoryboardModelRow, usd: string) => (asked.push([m.id, usd]), m.id === 'veo-3.1-lite');
     expect(defaultVideoModel([omniVertex, veoLite], '16:9', locked)?.id).toBe('gemini-omni-1.2-flash-vertex');
     expect(asked).toEqual([['gemini-omni-1.2-flash-vertex', '0.3475'], ['veo-3.1-lite', '0.3000']]);
+  });
+});
+
+describe('seamlessPrompt', () => {
+  test('puts each scene’s motion on one line, in order, its own line breaks folded, each cut so five of the longest fit the 5,000-character prompt', () => {
+    expect(seamlessPrompt(['Slow push-in\non the hoodie.', '  Pan left. ', 'Hold.'])).toBe('Slow push-in on the hoodie.\nPan left.\nHold.');
+    const long = seamlessPrompt(Array(5).fill('x'.repeat(1000)));
+    expect(long.split('\n').map((l) => l.length)).toEqual(Array(5).fill(999));
+    expect(long.length).toBeLessThanOrEqual(PROMPT_CEILING);
   });
 });

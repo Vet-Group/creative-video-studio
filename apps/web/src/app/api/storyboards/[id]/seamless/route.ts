@@ -1,0 +1,94 @@
+import { withTransaction } from '@cvs/core/ledger';
+import { checkCaps, dailyClips } from '@cvs/core/limits';
+import { seamlessPrompt, STORYBOARD_MAX_SCENES, STORYBOARD_MIN_SCENES, STORYBOARD_SEAMLESS_SCENE_SEC } from '@cvs/core/storyboard';
+import { type RouteContext, readJson } from '@/lib/assets';
+import { pool } from '@/lib/auth';
+import { CAP_MESSAGES } from '@/lib/caps';
+import { copyResult, runJob } from '@/lib/in-process';
+import { falBalance } from '@/lib/provider-credit';
+import { guard } from '@/lib/session';
+import { BOARD_COLUMNS, type BoardRow, boardView, clearSubmitting, clipsShort, MODEL_OFF, notFound, ownBoard, refuse, STALE, SUBMIT_MS, sceneStills, seamlessModel, submittingNow } from '@/lib/storyboard';
+
+/**
+ * The seamless-video button: one Kling 4.0 job (lib/storyboard.ts seamlessModel) makes the whole video of a draft at `rev` from every scene's still, STORYBOARD_SEAMLESS_SCENE_SEC
+ * a scene, each scene's motion one shot of it (fal.ts). `{ rev, maxUsd }` as for the make-video button. The board is claimed first (draft at `rev` -> `rendering`), so a second
+ * request is 409 and makes nothing; a check that fails after the claim puts it back to draft. Checks, in order: 3 to 5 scenes; every scene's still made and not deleted or
+ * purged; the model on and payable from the fal balance; the price not above `maxUsd` (409 with `estimateUsd`); then, under the caps lock, the daily clip cap for one clip per
+ * scene (the job counts as that many, core limits.ts) and the monthly caps (429 with `clipsToday`). The job is a normal one (POST /api/jobs) of the board's clip batch on
+ * copies of the stills, so its price is booked once on it and a failure refunded like any job's; its id is kept on the board, and the worker makes its clip the board's
+ * video (apps/worker/src/storyboard.ts settleSeamless). A refusal of the jobs route puts the board back to draft and is returned as it is.
+ */
+export async function POST(request: Request, { params }: RouteContext) {
+  const g = await guard(request, 'member');
+  if (g.error) return g.error;
+  const id = (await params).id;
+  const body = (await readJson(request)) as { rev?: unknown; maxUsd?: unknown } | null;
+  if (!Number.isInteger(body?.rev) || typeof body!.maxUsd !== 'number' || !Number.isFinite(body!.maxUsd) || body!.maxUsd < 0) return refuse('Gửi rev và maxUsd (tổng giá bạn đã thấy).', 400);
+  const userId = g.session.user.id;
+  const fal = await falBalance();
+  // As on the make-video button, every scene is marked as being submitted until the job's id is stored, so a scene retry from another tab is refused meanwhile (clip
+  // route) and the board never reads as partial; a scene whose still another request is still making (its fresh mark) holds the claim in the same statement.
+  const b = (
+    await pool.query(
+      `update storyboards set status = 'rendering', rev = rev + 1, status_at = now(), rendered_at = now(), error = null, seamless_job_id = null,
+              scenes = (select coalesce(jsonb_agg(e || jsonb_build_object('submitting', $5::text) order by o), '[]'::jsonb) from jsonb_array_elements(scenes) with ordinality t(e, o))
+        where id = $1 and user_id = $2 and workspace_id = $3 and deleted_at is null and status = 'draft' and rev = $4
+          and not exists (select 1 from jsonb_array_elements(scenes) e where (e->>'submitting')::timestamptz > $6::timestamptz) returning ${BOARD_COLUMNS}`,
+      [id, userId, g.workspaceId, body!.rev, new Date().toISOString(), new Date(Date.now() - SUBMIT_MS).toISOString()],
+    )
+  ).rows[0] as BoardRow | undefined;
+  if (!b) {
+    const cur = await ownBoard(pool, id, userId, g.workspaceId);
+    if (!cur) return notFound();
+    const i = cur.status === 'draft' && cur.rev === body!.rev ? cur.scenes.findIndex((s) => submittingNow(s)) : -1;
+    return refuse(i >= 0 ? `Ảnh cảnh ${i + 1} đang được tạo. Hãy đợi xong rồi làm video.` : STALE);
+  }
+  const back = async (res: Response) => {
+    await pool.query(`update storyboards set status = 'draft', rendered_at = null, status_at = now() where id = $1 and status = 'rendering' and rev = $2`, [id, b.rev]);
+    await clearSubmitting(pool, id);
+    return res;
+  };
+
+  const n = b.scenes.length;
+  if (n < STORYBOARD_MIN_SCENES || n > STORYBOARD_MAX_SCENES) return back(refuse(`Kịch bản cần từ ${STORYBOARD_MIN_SCENES} đến ${STORYBOARD_MAX_SCENES} cảnh.`, 400));
+  const { images, refusal } = await sceneStills(pool, b.scenes);
+  if (refusal) return back(refusal);
+  const model = await seamlessModel(pool, b.aspect, n, fal);
+  if (!model) return back(refuse(MODEL_OFF));
+  if (Number(model.estimateUsd) > body!.maxUsd + 1e-9) {
+    return back(refuse(`Giá đã thay đổi: video này bây giờ khoảng $${Number(model.estimateUsd).toFixed(2)}. Hãy kiểm tra lại giá.`, 409, { estimateUsd: model.estimateUsd }));
+  }
+  const capped = await withTransaction(pool, async (tx): Promise<Response | null> => {
+    // Up front, for the refusal that names the scenes; the job's own Run checks the same N slots again under the lock with its insert (api/jobs), so a parallel Run cannot slip in between.
+    await tx.query(`select pg_advisory_xact_lock(hashtext('caps'))`);
+    const clips = await dailyClips(tx, userId);
+    const clipsToday = { used: clips.today, cap: clips.cap };
+    if (clips.today + n > clips.cap) return refuse(clipsShort(n, clips.today, clips.cap), 429, { clipsToday });
+    const cap = await checkCaps(tx, userId, model.provider === 'mock' ? '0' : model.estimateUsd, undefined, 'video');
+    return cap ? refuse(CAP_MESSAGES[cap], 429, { clipsToday }) : null;
+  });
+  if (capped) return back(capped);
+
+  let res: Response;
+  try {
+    const assetIds: string[] = [];
+    for (const s of b.scenes) {
+      const copy = await copyResult(userId, g.workspaceId, images.get(s.imageJobId!)!.output_asset_id!);
+      if (copy.error) return back(copy.error);
+      assetIds.push(copy.asset.id);
+    }
+    res = await runJob(request, {
+      feature: 'video', modelId: model.id, prompt: seamlessPrompt(b.scenes.map((s) => s.motion)), ratio: b.aspect, durationSec: STORYBOARD_SEAMLESS_SCENE_SEC * n, assetIds, storeId: b.store_id,
+      params: { batch: b.id },
+    });
+  } catch (e) {
+    await back(new Response(null));
+    throw e;
+  }
+  if (res.status !== 201) return back(res);
+  const jobId = ((await res.json()) as { id: string }).id;
+  await pool.query(`update storyboards set seamless_job_id = $2, rev = rev + 1 where id = $1 and status = 'rendering'`, [id, jobId]);
+  await clearSubmitting(pool, id);
+  const saved = (await pool.query(`select ${BOARD_COLUMNS} from storyboards where id = $1 and status = 'rendering'`, [id])).rows[0] as BoardRow | undefined;
+  return Response.json(await boardView(pool, saved ?? (await ownBoard(pool, id, userId, g.workspaceId))!, fal), { status: 201 });
+}

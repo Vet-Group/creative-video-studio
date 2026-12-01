@@ -3,7 +3,7 @@
 import type { Queryable } from '@cvs/core/ledger';
 import { dailyClips } from '@cvs/core/limits';
 import { ALWAYS_AUDIO, AUDIO_USD_PER_SECOND, estimateUsd, extraInputUsd, imagePricesFor, usdPerSecondFor } from '@cvs/core/models';
-import { clipReady, defaultVideoModel, type EffectiveClip, effectiveClips, nearestDuration, STORYBOARD_MAX_REDOS, type StoryboardScene } from '@cvs/core/storyboard';
+import { clipReady, defaultVideoModel, type EffectiveClip, effectiveClips, nearestDuration, STORYBOARD_MAX_REDOS, STORYBOARD_SEAMLESS_SCENE_SEC, type StoryboardScene } from '@cvs/core/storyboard';
 import { MAX_BATCH } from '@/lib/apps';
 import { providerRefusal } from '@/lib/job-failure';
 import { onePerPair } from '@/lib/model-twins';
@@ -28,7 +28,7 @@ export const refuse = (error: string, status = 409, extra: object = {}) => Respo
 
 /** Every column of a board a route reads. */
 export const BOARD_COLUMNS = `id, image_batch, user_id, store_id, product_asset_id, product_name, idea, aspect, model_id, duration_s, status, writing_scene, scenes, rev,
-  output_asset_id, error, created_at, rendered_at, finished_at`;
+  output_asset_id, seamless_job_id, error, created_at, rendered_at, finished_at`;
 
 export interface BoardRow {
   id: string;
@@ -46,6 +46,7 @@ export interface BoardRow {
   scenes: StoryboardScene[];
   rev: number;
   output_asset_id: string | null;
+  seamless_job_id: string | null;
   error: string | null;
   created_at: Date;
   rendered_at: Date | null;
@@ -101,6 +102,32 @@ export async function clipModels(q: Queryable, aspect: string, fal: FalBalance):
     .map((r) => ({ id: r.id, label: r.label, provider: r.provider, endpoint: r.endpoint, isMock: r.provider === 'mock', resolution: r.output_resolution, durationSec: r.durationSec, estimateUsd: r.estimateUsd, audio: makesSound(r.endpoint) }))
     .sort((a, b) => Number(a.estimateUsd) - Number(b.estimateUsd) || a.id.localeCompare(b.id));
   return { models, defaultId: fallback?.id ?? null };
+}
+
+/**
+ * The seamless video's model, the enabled video row listing 'storyboard' that offers `aspect` (Kling 4.0, migration 0136), and its price for `n` scenes of
+ * STORYBOARD_SEAMLESS_SCENE_SEC (sound is its row's price: ALWAYS_AUDIO); undefined when it is off or a fal balance read now cannot pay for it.
+ */
+export async function seamlessModel(q: Queryable, aspect: string, n: number, fal: FalBalance): Promise<{ id: string; provider: string; estimateUsd: string } | undefined> {
+  const credit = await falCreditUsd(q, fal);
+  const r = (await q.query(`select id, provider, usd_per_second::text from model_configs where enabled and kind = 'video' and 'storyboard' = any(features) and $1 = any(ratios) order by id limit 1`, [aspect])).rows[0];
+  const usd = r && estimateUsd(r.usd_per_second, STORYBOARD_SEAMLESS_SCENE_SEC * n);
+  return r && !overCredit(r.provider, usd, credit) ? { id: r.id, provider: r.provider, estimateUsd: usd } : undefined;
+}
+
+/** Every scene's still job, and the first reason the scenes cannot be animated (a still not made yet, or deleted or purged) as a 409 refusal, or null. */
+export async function sceneStills(q: Queryable, scenes: StoryboardScene[]): Promise<{ images: Map<string, { status: string; output_asset_id: string | null; gone: boolean }>; refusal: Response | null }> {
+  const images = new Map(
+    (
+      await q.query(`select id, status, output_asset_id, (deleted_at is not null or purged_at is not null) as gone from jobs where id = any($1::text[])`, [scenes.map((s) => s.imageJobId).filter(Boolean)])
+    ).rows.map((r) => [r.id as string, r as { status: string; output_asset_id: string | null; gone: boolean }]),
+  );
+  for (const [i, s] of scenes.entries()) {
+    const image = s.imageJobId ? images.get(s.imageJobId) : undefined;
+    if (!image || image.status !== 'succeeded') return { images, refusal: refuse(`Cảnh ${i + 1} chưa có ảnh. Hãy tạo ảnh cho mọi cảnh trước.`) };
+    if (image.gone || !image.output_asset_id) return { images, refusal: refuse(`Ảnh cảnh ${i + 1} đã bị xoá, hãy tạo lại ảnh`) };
+  }
+  return { images, refusal: null };
 }
 
 /**
@@ -181,7 +208,7 @@ export async function boardCosts(q: Queryable, b: Pick<BoardRow, 'id' | 'image_b
  */
 export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
   const { clips } = await effectiveClips(q, b.id);
-  const ids = [...b.scenes.map((s) => s.imageJobId), ...clips.map((c) => c?.jobId)].filter((x): x is string => !!x);
+  const ids = [...b.scenes.map((s) => s.imageJobId), ...clips.map((c) => c?.jobId), b.seamless_job_id].filter((x): x is string => !!x);
   const { rows } = await q.query(
     `select j.id, j.status, j.error, j.feature, j.qc, j.params, j.output_asset_id, (j.deleted_at is not null or j.purged_at is not null) as gone,
             coalesce((select bool_or(c.is_final) and sum(c.usd) = 0 from cost_entries c where c.job_id = j.id), false) as unbilled
@@ -200,6 +227,7 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
   const sent = await imagesSent(q, b);
   const today = await dailyClips(q, b.user_id);
   const costs = await boardCosts(q, b);
+  const seamless = await seamlessModel(q, b.aspect, b.scenes.length, fal);
   const model = models.find((m) => m.id === b.model_id) ?? null;
   const scenes = b.scenes.map((s, i) => ({
     key: s.key,
@@ -214,7 +242,7 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
     clipJob: (clips[i] && jobs.get(clips[i]!.jobId)) || null,
     spentUsd: costs.scenes.get(s.key) ?? '0.0000',
   }));
-  const partial = b.status === 'rendering' && scenes.some((s) => !s.submitting && (!s.clipJob || isFailed(s.clipJob.status) || s.clipJob.gone));
+  const partial = b.status === 'rendering' && !b.seamless_job_id && scenes.some((s) => !s.submitting && (!s.clipJob || isFailed(s.clipJob.status) || s.clipJob.gone));
   return {
     id: b.id,
     idea: b.idea,
@@ -233,6 +261,9 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
     defaultModelId: defaultId,
     clipUsd: model?.estimateUsd ?? null,
     totalUsd: model ? (Number(model.estimateUsd) * scenes.length).toFixed(4) : null,
+    seamlessUsd: seamless?.estimateUsd ?? null,
+    /** The seamless video's job while it runs, once it made the board's video, or after it failed (the board back in draft). */
+    seamlessJob: (b.seamless_job_id && jobs.get(b.seamless_job_id)) || null,
     imageUsd: image?.estimateUsd ?? null,
     imageAnchoredUsd: image?.anchoredUsd ?? null,
     spentUsd: costs.totalUsd,

@@ -52,7 +52,7 @@ test('storyboard: write, edit a scene, make and redo stills, then one video join
   expect((await saved).status()).toBe(200);
 
   await stills(page);
-  await expect(page.getByRole('button', { name: /^Làm video/ })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Làm video(?! liền mạch)/ })).toBeEnabled();
   await expect(page.getByText(/3 cảnh × \$[\d.]+ = \$[\d.]+ · ghép miễn phí · dùng \d+\/\d+ lượt hôm nay/)).toBeVisible();
 
   // A redo of one still: its button counts down.
@@ -73,7 +73,7 @@ test('storyboard: write, edit a scene, make and redo stills, then one video join
   }
 
   // Làm video: a price under the confirm threshold goes at once; the chips follow the clips, then the joined video plays.
-  await page.getByRole('button', { name: /^Làm video/ }).click();
+  await page.getByRole('button', { name: /^Làm video(?! liền mạch)/ }).click();
   await expect(page.getByRole('status').filter({ hasText: /Đang làm video|Đang ghép/ }).first()).toBeVisible();
   // Not the app's name: the page's section is labelled by it (AppHeader), so getByLabel would find the section, whose readyState is undefined.
   const video = page.getByLabel('Video đã ghép', { exact: true });
@@ -92,7 +92,7 @@ test('storyboard: a scene whose clip fails twice leaves the board needing a retr
   await signIn(page, 'storyb');
   await write(page, 'a mug on a desk [e2e-fail-clip]');
   await stills(page);
-  await page.getByRole('button', { name: /^Làm video/ }).click();
+  await page.getByRole('button', { name: /^Làm video(?! liền mạch)/ }).click();
 
   const retry = scene(page, 2).getByRole('button', { name: /^Thử lại cảnh/ });
   await expect(retry).toBeVisible({ timeout: 120_000 });
