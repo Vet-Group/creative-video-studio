@@ -92,7 +92,15 @@ export async function claimJoin(pool: Pool, id: string): Promise<boolean> {
  * loop. Returns how many boards it settled.
  */
 export async function settleSeamless(pool: Pool, jobId?: string, seams: StoryboardSeams = {}): Promise<number> {
-  const live = `exists (select 1 from assets a where a.id = j.output_asset_id and a.deleted_at is null)`;
+  // A web process that stopped between queueing the job and saving its id leaves the board without it: adopt the seamless job its batch names from this run.
+  await pool.query(
+    `update storyboards s set seamless_job_id = j.id, rev = s.rev + 1
+       from jobs j join model_configs mc on mc.id = j.model
+      where s.status = 'rendering' and s.seamless_job_id is null and s.deleted_at is null and j.params->>'batch' = s.id
+        and 'storyboard' = any(mc.features) and j.created_at >= s.rendered_at and ($1::text is null or j.id = $1)`,
+    [jobId ?? null],
+  );
+  const live =`exists (select 1 from assets a where a.id = j.output_asset_id and a.deleted_at is null)`;
   const failed = await pool.query(
     `update storyboards s set status = 'draft', error = case when j.status = 'succeeded' then 'the video was deleted before the board kept it' else coalesce(j.error, j.status) end,
             rendered_at = null, rev = s.rev + 1, status_at = now()
