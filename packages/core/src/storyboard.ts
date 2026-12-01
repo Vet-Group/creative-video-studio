@@ -122,9 +122,16 @@ export type StoryboardModelRow = Pick<ModelConfig, 'id' | 'provider' | 'endpoint
 const makesSound = (endpoint: string) => ALWAYS_AUDIO.has(endpoint) || Object.hasOwn(AUDIO_USD_PER_SECOND, endpoint);
 
 /**
- * The clip model a new board starts on, from the enabled video rows: the cheapest per clip, with sound priced in, of the rows that take an image, offer
- * `aspect` and make sound, skipping a row `locked` says cannot take the clip now (the web passes its fal credit gate, as offeredNow does); with none, the cheapest
- * row that takes an image and offers `aspect`, silent or not. Undefined when no row offers the aspect.
+ * The model a new board of an aspect starts on when it can (owner pick 2026-12-01: the 16:9 smoke on Veo 3.1 Lite kept the product and the same person
+ * across scenes at 720p, against MiniMax Reference 480p's cheaper clips). It must still pass every rule below, so a disabled or locked row falls back.
+ */
+export const PREFERRED_VIDEO_MODEL: Partial<Record<Ratio, string>> = { '16:9': 'veo-3.1-lite' };
+
+/**
+ * The clip model a new board starts on, from the enabled video rows: the aspect's PREFERRED_VIDEO_MODEL when it is among them, else the cheapest per clip,
+ * with sound priced in, of the rows that take an image, offer `aspect` and make sound, skipping a row `locked` says cannot take the clip now (the web passes
+ * its fal credit gate, as offeredNow does); with none, the cheapest row that takes an image and offers `aspect`, silent or not. Undefined when no row offers
+ * the aspect.
  */
 export function defaultVideoModel<T extends StoryboardModelRow>(rows: readonly T[], aspect: Ratio, locked: (row: T, estimateUsd: string) => boolean = () => false): T | undefined {
   const offering = rows.flatMap((m) => {
@@ -136,7 +143,7 @@ export function defaultVideoModel<T extends StoryboardModelRow>(rows: readonly T
     const usd = Number(usdPerSecondFor(m, 'on') ?? Number.NaN) * seconds;
     return makesSound(m.endpoint) && Number.isFinite(usd) && !locked(m, usd.toFixed(4)) ? [{ m, usd }] : [];
   });
-  return cheapest(sound) ?? cheapest(offering.map(({ m, seconds }) => ({ m, usd: Number(m.usdPerSecond) * seconds })));
+  return sound.find(({ m }) => m.id === PREFERRED_VIDEO_MODEL[aspect])?.m ?? cheapest(sound) ?? cheapest(offering.map(({ m, seconds }) => ({ m, usd: Number(m.usdPerSecond) * seconds })));
 }
 
 /** A scene's effective clip: the newest job of the board's clip batch whose retry_of chain reaches the scene's `clipJobId` (a History retry is adopted, a rerun is not). */

@@ -77,7 +77,15 @@ describe('defaultVideoModel', () => {
   const omniVertex: StoryboardModelRow = { id: 'gemini-omni-1.2-flash-vertex', provider: 'vertex', endpoint: 'gemini-omni-1.2-flash', ratios: ['9:16', '16:9'], durationsSec: [3, 4, 5, 6, 8, 10, 15], maxImages: 3, usdPerSecond: 0.0695 };
   // fal's Omni image-to-video is Vertex's fallback twin, not a sound row: it is reached only as the silent fallback.
   const omniFal: StoryboardModelRow = { id: 'gemini-omni-flash', provider: 'fal', endpoint: 'google/gemini-omni-flash/v1.2/image-to-video', ratios: ['9:16', '16:9'], durationsSec: [3, 5, 8, 15], maxImages: 3, usdPerSecond: 0.0819 };
+  const ref480: StoryboardModelRow = { id: 'minimax-h3-max-reference-480p', provider: 'fal', endpoint: 'minimax/h3-max/reference-to-video', ratios: ['9:16', '1:1', '16:9'], durationsSec: [5, 6, 8, 10, 15], maxImages: 9, usdPerSecond: '0.0500' };
   const all = [kling, omniVertex, veoLite, turbo768, turbo480, omniFal];
+
+  test('a 16:9 board starts on Veo 3.1 Lite even with a cheaper sound row, and on the cheapest one when Veo Lite is off or locked', () => {
+    expect(defaultVideoModel([ref480, veoLite, omniVertex], '16:9')?.id).toBe('veo-3.1-lite'); // $0.30 against Reference 480p's $0.25
+    expect(defaultVideoModel([ref480, veoLite], '9:16')?.id).toBe('minimax-h3-max-reference-480p'); // only 16:9 has a preference
+    expect(defaultVideoModel([ref480, omniVertex], '16:9')?.id).toBe('minimax-h3-max-reference-480p');
+    expect(defaultVideoModel([ref480, veoLite], '16:9', (m) => m.id === 'veo-3.1-lite')?.id).toBe('minimax-h3-max-reference-480p');
+  });
 
   test('picks the cheapest clip with sound per aspect', () => {
     expect(defaultVideoModel(all, '9:16')?.id).toBe('minimax-h3-max-turbo-480p'); // $0.125 against Veo Lite's $0.30
