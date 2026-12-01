@@ -7,7 +7,7 @@ import { CAP_MESSAGES } from '@/lib/caps';
 import { copyResult, runJob } from '@/lib/in-process';
 import { falBalance } from '@/lib/provider-credit';
 import { guard } from '@/lib/session';
-import { BOARD_COLUMNS, type BoardRow, boardView, clipsShort, MODEL_OFF, notFound, ownBoard, refuse, STALE, SUBMIT_MS, sceneStills, seamlessModel, submittingNow } from '@/lib/storyboard';
+import { BOARD_COLUMNS, type BoardRow, boardView, clearSubmitting, clipsShort, MODEL_OFF, notFound, ownBoard, refuse, STALE, SUBMIT_MS, sceneStills, seamlessModel, submittingNow } from '@/lib/storyboard';
 
 /**
  * The seamless-video button: one Kling 4.0 job (lib/storyboard.ts seamlessModel) makes the whole video of a draft at `rev` from every scene's still, STORYBOARD_SEAMLESS_SCENE_SEC
@@ -26,13 +26,15 @@ export async function POST(request: Request, { params }: RouteContext) {
   if (!Number.isInteger(body?.rev) || typeof body!.maxUsd !== 'number' || !Number.isFinite(body!.maxUsd) || body!.maxUsd < 0) return refuse('Gửi rev và maxUsd (tổng giá bạn đã thấy).', 400);
   const userId = g.session.user.id;
   const fal = await falBalance();
-  // A scene whose still another request is still making (its fresh mark) holds the claim, as on the make-video button.
+  // As on the make-video button, every scene is marked as being submitted until the job's id is stored, so a scene retry from another tab is refused meanwhile (clip
+  // route) and the board never reads as partial; a scene whose still another request is still making (its fresh mark) holds the claim in the same statement.
   const b = (
     await pool.query(
-      `update storyboards set status = 'rendering', rev = rev + 1, status_at = now(), rendered_at = now(), error = null, seamless_job_id = null
+      `update storyboards set status = 'rendering', rev = rev + 1, status_at = now(), rendered_at = now(), error = null, seamless_job_id = null,
+              scenes = (select coalesce(jsonb_agg(e || jsonb_build_object('submitting', $5::text) order by o), '[]'::jsonb) from jsonb_array_elements(scenes) with ordinality t(e, o))
         where id = $1 and user_id = $2 and workspace_id = $3 and deleted_at is null and status = 'draft' and rev = $4
-          and not exists (select 1 from jsonb_array_elements(scenes) e where (e->>'submitting')::timestamptz > $5::timestamptz) returning ${BOARD_COLUMNS}`,
-      [id, userId, g.workspaceId, body!.rev, new Date(Date.now() - SUBMIT_MS).toISOString()],
+          and not exists (select 1 from jsonb_array_elements(scenes) e where (e->>'submitting')::timestamptz > $6::timestamptz) returning ${BOARD_COLUMNS}`,
+      [id, userId, g.workspaceId, body!.rev, new Date().toISOString(), new Date(Date.now() - SUBMIT_MS).toISOString()],
     )
   ).rows[0] as BoardRow | undefined;
   if (!b) {
@@ -43,6 +45,7 @@ export async function POST(request: Request, { params }: RouteContext) {
   }
   const back = async (res: Response) => {
     await pool.query(`update storyboards set status = 'draft', rendered_at = null, status_at = now() where id = $1 and status = 'rendering' and rev = $2`, [id, b.rev]);
+    await clearSubmitting(pool, id);
     return res;
   };
 
@@ -56,7 +59,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     return back(refuse(`Giá đã thay đổi: video này bây giờ khoảng $${Number(model.estimateUsd).toFixed(2)}. Hãy kiểm tra lại giá.`, 409, { estimateUsd: model.estimateUsd }));
   }
   const capped = await withTransaction(pool, async (tx): Promise<Response | null> => {
-    // Under the lock a Run takes, so the slots counted here are not taken by another Run meanwhile; the job's own Run takes it again.
+    // Up front, for the refusal that names the scenes; the job's own Run checks the same N slots again under the lock with its insert (api/jobs), so a parallel Run cannot slip in between.
     await tx.query(`select pg_advisory_xact_lock(hashtext('caps'))`);
     const clips = await dailyClips(tx, userId);
     const clipsToday = { used: clips.today, cap: clips.cap };
@@ -84,6 +87,8 @@ export async function POST(request: Request, { params }: RouteContext) {
   }
   if (res.status !== 201) return back(res);
   const jobId = ((await res.json()) as { id: string }).id;
-  const saved = (await pool.query(`update storyboards set seamless_job_id = $2, rev = rev + 1 where id = $1 and status = 'rendering' returning ${BOARD_COLUMNS}`, [id, jobId])).rows[0] as BoardRow | undefined;
+  await pool.query(`update storyboards set seamless_job_id = $2, rev = rev + 1 where id = $1 and status = 'rendering'`, [id, jobId]);
+  await clearSubmitting(pool, id);
+  const saved = (await pool.query(`select ${BOARD_COLUMNS} from storyboards where id = $1 and status = 'rendering'`, [id])).rows[0] as BoardRow | undefined;
   return Response.json(await boardView(pool, saved ?? (await ownBoard(pool, id, userId, g.workspaceId))!, fal), { status: 201 });
 }

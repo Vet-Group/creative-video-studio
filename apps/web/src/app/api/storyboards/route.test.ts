@@ -545,6 +545,62 @@ describe('POST /api/storyboards/:id/seamless', () => {
     expect((await boardOf(id)).status).toBe('draft');
   });
 
+  test('two 5-scene videos at once with 6 clips left make one job: the jobs API counts the 5 under the lock it inserts with', async () => {
+    const a = await board({ scenes: 5 });
+    const b = await board({ scenes: 5 });
+    await pool.query('update settings set member_daily_clip_cap = 6 where id = 1');
+    try {
+      const answers = await Promise.all([doSeamless(a.id, { rev: 0, maxUsd: 3 }), doSeamless(b.id, { rev: 0, maxUsd: 3 })]);
+      expect(answers.map((r) => r.status).sort()).toEqual([201, 429]);
+      expect([...(await jobsOf(a.id)), ...(await jobsOf(b.id))]).toHaveLength(1);
+      expect([(await boardOf(a.id)).status, (await boardOf(b.id)).status].sort()).toEqual(['draft', 'rendering']);
+    } finally {
+      await pool.query('update settings set member_daily_clip_cap = 1000 where id = 1');
+    }
+  });
+
+  test('a History retry of a failed seamless video is refused when the day lacks a clip per scene', async () => {
+    const { id } = await board({ scenes: 4 });
+    expect((await doSeamless(id, { rev: 0, maxUsd: 2 })).status).toBe(201);
+    const [job] = await jobsOf(id);
+    // It failed and its estimate was released, so it no longer takes any slot.
+    await pool.query(`update jobs set status = 'failed', error = 'fal: boom', finished_at = now() where id = $1`, [job.id]);
+    await pool.query(
+      `insert into cost_entries (kind, usd, month, day, user_id, team_id, job_id, provider, model, is_final, workspace_id) select 'release', -usd, month, day, user_id, team_id, job_id, provider, model, true, workspace_id from cost_entries where job_id = $1`,
+      [job.id],
+    );
+    await pool.query('update settings set member_daily_clip_cap = 3 where id = 1');
+    try {
+      const retry = await jobsRoute.POST(call('/api/jobs', 'POST', { retryOf: job.id }));
+      expect([retry.status, await errorOf(retry)]).toEqual([429, CAP_MESSAGES.daily_clips]);
+    } finally {
+      await pool.query('update settings set member_daily_clip_cap = 1000 where id = 1');
+    }
+    expect(await jobsOf(id)).toHaveLength(1);
+  });
+
+  test('while the claim is still making the job, a scene retry from another tab is refused and the board never reads as partial', async () => {
+    const { id, keys } = await board();
+    // The state the claim leaves until the job's id is stored: rendering, no job yet, every scene marked as being submitted.
+    await pool.query(
+      `update storyboards set status = 'rendering', rev = rev + 1, rendered_at = now(), scenes = (select jsonb_agg(e || jsonb_build_object('submitting', now()::text)) from jsonb_array_elements(scenes) e) where id = $1`,
+      [id],
+    );
+    const retry = await doClip(id, keys[0]!, { rev: 1 });
+    expect([retry.status, await errorOf(retry)]).toEqual([409, 'Clip cảnh 1 đang được gửi đi. Hãy đợi một chút.']);
+    expect(await jobsOf(id)).toEqual([]);
+    expect(((await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()) as { display: string }).display).toBe('rendering');
+  });
+
+  test('the marks go when the job is stored, and when a refusal puts the board back', async () => {
+    const ok = await board();
+    expect((await doSeamless(ok.id, { rev: 0, maxUsd: 2 })).status).toBe(201);
+    expect((await boardOf(ok.id)).scenes.some((s: { submitting?: string }) => s.submitting)).toBe(false);
+    const dear = await board();
+    expect((await doSeamless(dear.id, { rev: 0, maxUsd: 1 })).status).toBe(409);
+    expect((await boardOf(dear.id)).scenes.some((s: { submitting?: string }) => s.submitting)).toBe(false);
+  });
+
   test('the row is no pick of its own: the jobs API refuses it outside a board’s batch, and the clip models never list it', async () => {
     const { id } = await board();
     expect(((await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()) as { models: { id: string }[] }).models.map((m) => m.id)).not.toContain('sb-seamless');

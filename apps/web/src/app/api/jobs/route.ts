@@ -606,7 +606,8 @@ export async function POST(request: Request) {
       return Response.json({ error: `Giá đã thay đổi: lượt chạy lại này bây giờ khoảng $${Number(estimate).toFixed(2)}. Hãy kiểm tra lại giá.`, estimateUsd: estimate }, { status: 409 });
     }
     // A mock job books 0 USD (see the ledger), so it adds nothing to the monthly cap.
-    const cap = await checkCaps(tx, userId, provider === 'mock' ? '0' : estimate, undefined, feature);
+    // A seamless video takes a daily clip per scene (one input still each), as limits.ts dayClips counts it, for a Run, a retry and a rerun alike.
+    const cap = await checkCaps(tx, userId, provider === 'mock' ? '0' : estimate, undefined, feature, model.features.includes('storyboard') ? assetIds.length : 1);
     if (cap) return Response.json({ error: CAP_MESSAGES[cap] }, { status: 429 });
     if (overCredit(provider, estimate, credit)) {
       // The fal balance is the company's figure: another workspace is told only that it does not suffice.
