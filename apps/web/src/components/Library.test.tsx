@@ -84,6 +84,9 @@ test('a flagged result shows its reasons to everyone, and its creator one paid a
   expect(html).toContain('<li>Sai màu</li>');
   expect(html).toContain('<button type="button" class="lightbox-reuse lightbox-rerun">Làm lại · $1.00</button>');
   expect(html).not.toContain('Chạy lại');
+  // The redo button sits inside the flag under the reasons, as on a History card, not in the Reuse row.
+  expect(html).toMatch(/<div role="status" class="warn qc-flag">[\s\S]*<li>Sai màu<\/li>[\s\S]*Làm lại · \$1\.00<\/button><\/div>/);
+  expect(html.match(/<div class="lightbox-foot-actions">([\s\S]*?)<\/div>/)![1]).not.toContain('Làm lại');
   const other = detail({ ...own, mine: false, canEdit: false });
   expect(other).toContain('Sản phẩm có thể đã bị đổi');
   expect(other).not.toContain('Làm lại');
