@@ -269,7 +269,7 @@ describe('assetReader', () => {
     const { data, info } = await sharp(mask.bytes).raw().toBuffer({ resolveWithObject: true });
     const at = (x: number, y: number) => data[(Math.round(y * (info.height / 2000)) * info.width + Math.round(x * (info.width / 3000))) * info.channels];
     expect([new Set(data).size, at(30, 30), at(600, 400)]).toEqual([2, 0, 255]); // the box is 300..900 by 200..600 of the photo's own 3000 by 2000
-  });
+  }, 60_000); // shrinking a noisy 6 MP photo took just over 5 s on CI
 
   test('turns a small photo with a rotation tag upright when asked, and sizes its mask to the upright photo', async () => {
     // 120 x 80 stored, orientation 6: the browser shows it 80 x 120, and the member paints a mask of that shape.
