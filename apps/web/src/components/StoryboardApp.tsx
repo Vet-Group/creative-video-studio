@@ -170,6 +170,8 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
   const latest = useRef<Board | null>(null);
   const selected = useRef<string | null>(boardId);
   const saving = useRef<Promise<unknown>>(Promise.resolve());
+  /** The board whose first stills began with scene 1 alone: the rest are asked for once its still is done (see the effect below). */
+  const rest = useRef<string | null>(null);
   const ideaId = useId();
   const aspectId = useId();
   const reasonId = useId();
@@ -232,6 +234,15 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
     };
   }, [board?.id, planKey, reloads]);
 
+  // The first stills make scene 1 alone (images route); once its still succeeded the rest are made with it as their second image, so they show the same person and
+  // setting. A failed still stops here: the button makes the rest. A redo of scene 1 never sets `rest`, so it redoes no other scene.
+  useEffect(() => {
+    const first = board?.scenes[0];
+    if (!board || !first || rest.current !== board.id || busy || first.submitting || !first.imageJob || RUNNING.includes(first.imageJob.status)) return;
+    rest.current = null;
+    if (first.imageJob.status === 'succeeded' && board.status === 'draft' && board.scenes.some((x) => !x.imageJob)) void act('/images');
+  }, [board, busy]);
+
   /** Sends one change to the board and shows the board it answers with; a refusal shows its reason and reads the board again. */
   async function act(path: string, body: Record<string, unknown> = {}, method = 'POST') {
     await saving.current; // an edit saved on blur goes first, so the action carries its rev
@@ -242,6 +253,7 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
     try {
       const answer = await sendAction(b, path, body, method, () => selected.current);
       if (answer) show(answer);
+      if (answer && path === '/images' && body.scene === undefined && answer.scenes.some((x) => !x.imageJob)) rest.current = answer.id;
     } catch (e) {
       if (selected.current !== b.id) return; // a refusal for a board no longer open
       setError(boardError(e, 'Không thực hiện được, hãy thử lại.'));
@@ -465,6 +477,8 @@ export function BoardView({
   const draft = b.status === 'draft';
   const n = b.scenes.length;
   const missing = b.scenes.filter((x) => !x.imageJob).length;
+  // The rest wait for scene 1's still, which they take as their second image (images route).
+  const firstMaking = !!b.scenes[0] && (b.scenes[0].submitting || (!!b.scenes[0].imageJob && RUNNING.includes(b.scenes[0].imageJob.status)));
   const reason = draft ? renderReason(b) : null;
   const texts = b.scenes.map((x) => ({ key: x.key, vi: x.vi, image: x.image, motion: x.motion }));
   const clip = b.models.find((m) => m.id === b.modelId);
@@ -590,7 +604,7 @@ export function BoardView({
               Thêm cảnh
             </button>
             {missing > 0 && (
-              <button type="button" className="primary" disabled={busy || b.imagesLeft < missing} onClick={() => onAct('/images')}>
+              <button type="button" className="primary" disabled={busy || b.imagesLeft < missing || firstMaking} onClick={() => onAct('/images')}>
                 Tạo ảnh {missing} cảnh{b.imageUsd && ` – ${usd(Number(b.imageUsd) * missing)}`}
               </button>
             )}

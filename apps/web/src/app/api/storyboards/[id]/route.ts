@@ -20,7 +20,7 @@ const text = (v: unknown, max: number): string | null => (typeof v === 'string' 
 
 /**
  * The seller's edits to a draft: `{ rev, scenes?, modelId? }`. `scenes` is the whole list, STORYBOARD_MIN_SCENES to STORYBOARD_MAX_SCENES of `{ key?, vi, image, motion }`:
- * a known key keeps its image, redo count and jobs (an image whose prompt changed is marked stale), a missing or unknown one is a new scene. `modelId` is one of the
+ * a known key keeps its image, redo count and jobs (an image whose prompt changed is marked stale), a missing or unknown one is a new scene (with the board's cast line). `modelId` is one of the
  * board's clip models, whose clip length comes with it. 409 unless the board is a draft at `rev`, and while a scene whose still is still being made (images route) would
  * lose it or change its prompt, so the new still is never stored as up to date for a prompt it was not made from; the answer is the board with its new rev.
  */
@@ -55,7 +55,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     const next: StoryboardScene[] = scenes
       ? scenes.map((s) => {
           const old = b.scenes.find((o) => o.key === s.key);
-          if (!old) return { key: randomUUID().slice(0, 8), vi: s.vi, image: s.image, motion: s.motion, redos: 0 };
+          if (!old) return { key: randomUUID().slice(0, 8), vi: s.vi, image: s.image, motion: s.motion, cast: b.scenes[0]?.cast, redos: 0 };
           return { ...old, vi: s.vi, image: s.image, motion: s.motion, ...(old.imageJobId && (old.stale || old.image !== s.image) ? { stale: true } : {}) };
         })
       : b.scenes;

@@ -23,7 +23,7 @@ const { bucketName, deleteObject, ensureBucket, putObject, s3 } = await import('
 const { IMAGES_FULL, patchScene, sceneImageModel, STALE } = await import('@/lib/storyboard');
 const { falBalance } = await import('@/lib/provider-credit');
 const { CAP_MESSAGES } = await import('@/lib/caps');
-const { STORYBOARD_KEEP, STORYBOARD_WRITES_PER_DAY } = await import('@cvs/core/storyboard');
+const { STORYBOARD_ANCHOR, STORYBOARD_KEEP, STORYBOARD_WRITES_PER_DAY } = await import('@cvs/core/storyboard');
 const list = await import('./route');
 const one = await import('./[id]/route');
 const rewrite = await import('./[id]/rewrite/route');
@@ -46,6 +46,7 @@ const errorOf = async (res: Response) => ((await res.clone().json()) as { error:
 const jobsOf = async (batch: string) => (await pool.query(`select id, feature, model, status, retry_of, params from jobs where params->>'batch' = $1 order by created_at, id`, [batch])).rows;
 const ledgerOf = async (batch: string) => (await pool.query(`select c.kind, c.usd::text from cost_entries c join jobs j on j.id = c.job_id where j.params->>'batch' = $1`, [batch])).rows;
 const boardOf = async (id: string) => (await pool.query('select status, rev, scenes, model_id, duration_s, rendered_at from storyboards where id = $1', [id])).rows[0];
+const sent = async (jobId: string) => (await pool.query('select prompt, input_asset_ids from jobs where id = $1', [jobId])).rows[0] as { prompt: string; input_asset_ids: string[] };
 const inputs = async () => (await pool.query(`select count(*)::int as n from assets where kind = 'input'`)).rows[0].n as number;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
@@ -230,6 +231,15 @@ describe('PATCH /api/storyboards/:id', () => {
     ]);
   });
 
+  test('a scene added by an edit gets the board’s cast line', async () => {
+    const { id, keys } = await board();
+    await pool.query(`update storyboards set scenes = (select jsonb_agg(e || '{"cast":"A teen boy; a skate park."}' order by o) from jsonb_array_elements(scenes) with ordinality t(e, o)) where id = $1`, [id]);
+    const before = (await boardOf(id)).scenes;
+    const scenes = [...keys.map((key, i) => ({ key, vi: before[i].vi, image: before[i].image, motion: before[i].motion })), { vi: 'New scene', image: 'a hand holds the product', motion: 'tilt up' }];
+    expect((await doPatch(id, { rev: 0, scenes })).status).toBe(200);
+    expect((await boardOf(id)).scenes.map((s: { cast?: string }) => s.cast)).toEqual(Array(4).fill('A teen boy; a skate park.'));
+  });
+
   test('refuses a stale rev, an edit while writing, and 2 or 6 scenes', async () => {
     const { id } = await board({ rev: 2 });
     const stale = await doPatch(id, { rev: 1, modelId: 'sb-clip' });
@@ -244,15 +254,53 @@ describe('PATCH /api/storyboards/:id', () => {
 });
 
 describe('POST /api/storyboards/:id/images', () => {
-  test('makes the first stills of the scenes without one as image jobs of the image batch, with the keep rule appended', async () => {
+  test('the first stills make scene 1 alone, then the rest with its still as their second image, as image jobs of the image batch with the cast and keep rule appended', async () => {
     const { id, imageBatch } = await board({ stills: false });
+    const cast = 'A woman in her 20s with short black hair; a snowy street at dusk.';
+    await pool.query(`update storyboards set scenes = (select jsonb_agg(e || jsonb_build_object('cast', $2::text) order by o) from jsonb_array_elements(scenes) with ordinality t(e, o)) where id = $1`, [id, cast]);
     const res = await doImages(id, { rev: 0 });
     expect(res.status).toBe(201);
-    const jobs = await jobsOf(imageBatch);
+    let jobs = await jobsOf(imageBatch);
+    expect(jobs.map((j) => [j.feature, j.model, j.params.resolution])).toEqual([['image', 'sb-image', '1K']]);
+    expect(await sent(jobs[0].id)).toEqual({ prompt: `the product on a table, take 1 ${cast} ${STORYBOARD_KEEP}`, input_asset_ids: ['prod'] });
+    // The rest wait while scene 1's still is being made, then go with a copy of it after the product photo.
+    const early = await doImages(id, { rev: 1 });
+    expect([early.status, await errorOf(early)]).toEqual([409, 'Ảnh cảnh 1 đang được tạo. Các cảnh còn lại sẽ được tạo khi ảnh này xong.']);
+    await pool.query(`update jobs set status = 'succeeded', output_asset_id = $2 where id = $1`, [jobs[0].id, (await still(userId, randomUUID(), '9:16')).assetId]);
+    const before = await inputs();
+    expect((await doImages(id, { rev: 1 })).status).toBe(201);
+    jobs = await jobsOf(imageBatch);
     expect(jobs.map((j) => [j.feature, j.model, j.params.resolution])).toEqual(Array(3).fill(['image', 'sb-image', '1K']));
-    expect((await pool.query('select prompt from jobs where id = $1', [jobs[0].id])).rows[0].prompt).toBe(`the product on a table, take 1 ${STORYBOARD_KEEP}`);
+    expect(await inputs()).toBe(before + 1); // one copy for both scenes
+    const [two, three] = [await sent(jobs[1].id), await sent(jobs[2].id)];
+    expect(two.prompt).toBe(`the product on a table, take 2 ${cast} ${STORYBOARD_KEEP} ${STORYBOARD_ANCHOR}`);
+    expect(two.input_asset_ids).toHaveLength(2);
+    expect(two.input_asset_ids[0]).toBe('prod');
+    expect(three.input_asset_ids).toEqual(two.input_asset_ids);
     expect((await boardOf(id)).scenes.map((s: { redos: number }) => s.redos)).toEqual([0, 0, 0]);
     expect((await ledgerOf(imageBatch)).map((c) => c.usd)).toEqual(['0.0420', '0.0420', '0.0420']);
+  });
+
+  test('a redo of scene 1 makes its still alone without the anchor; a redo of a later scene takes scene 1’s still, unless the image model takes one image', async () => {
+    const { id, imageBatch, keys } = await board();
+    expect((await doImages(id, { rev: 0, scene: keys[0] })).status).toBe(201);
+    let jobs = await jobsOf(imageBatch);
+    expect(jobs).toHaveLength(4); // 3 first stills + the redo, no other scene redone
+    expect(await sent(jobs[3].id)).toEqual({ prompt: `the product on a table, take 1 ${STORYBOARD_KEEP}`, input_asset_ids: ['prod'] });
+
+    const other = await board();
+    expect((await doImages(other.id, { rev: 0, scene: other.keys[1] })).status).toBe(201);
+    jobs = await jobsOf(other.imageBatch);
+    const redo = await sent(jobs[3].id);
+    expect(redo.prompt).toBe(`the product on a table, take 2 ${STORYBOARD_KEEP} ${STORYBOARD_ANCHOR}`);
+    expect([redo.input_asset_ids.length, redo.input_asset_ids[0]]).toEqual([2, 'prod']);
+    await pool.query(`update model_configs set max_images = 1 where id = 'sb-image'`);
+    try {
+      expect((await doImages(other.id, { rev: 1, scene: other.keys[2] })).status).toBe(201);
+    } finally {
+      await pool.query(`update model_configs set max_images = 2 where id = 'sb-image'`);
+    }
+    expect(await sent((await jobsOf(other.imageBatch))[4].id)).toEqual({ prompt: `the product on a table, take 3 ${STORYBOARD_KEEP}`, input_asset_ids: ['prod'] });
   });
 
   test('two redos of one scene at once make one job and count one redo; the 4th redo is refused', async () => {
@@ -418,11 +466,13 @@ describe('the rest of a board’s life', () => {
 
   test('the whole path on the API: draft, stills, render, one failed clip retried, then every clip done and ready to join', async () => {
     const { id } = await board({ stills: false });
-    expect((await doImages(id, { rev: 0 })).status).toBe(201);
-    const row = await boardOf(id);
-    for (const s of row.scenes as { imageJobId: string }[]) {
-      const { assetId } = await still(userId, randomUUID(), '9:16');
-      await pool.query(`update jobs set status = 'succeeded', output_asset_id = $2 where id = $1`, [s.imageJobId, assetId]);
+    // Scene 1's still first, then the rest.
+    for (const rev of [0, 1]) {
+      expect((await doImages(id, { rev })).status).toBe(201);
+      for (const s of (await boardOf(id)).scenes as { imageJobId?: string }[]) {
+        const { assetId } = await still(userId, randomUUID(), '9:16');
+        if (s.imageJobId) await pool.query(`update jobs set status = 'succeeded', output_asset_id = $2 where id = $1 and status <> 'succeeded'`, [s.imageJobId, assetId]);
+      }
     }
     const view = (await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json()) as { totalUsd: string; rev: number };
     expect((await doRender(id, { rev: view.rev, maxUsd: Number(view.totalUsd) })).status).toBe(201);
@@ -505,7 +555,7 @@ describe('review fixes: a made job always keeps its scene, and a scene being sub
     );
     try {
       await pool.query('update settings set vertex_active_project = null where id = 1');
-      expect(await sceneImageModel(pool, '9:16', await falBalance())).toEqual({ id: 'sb-fimg', resolution: '1K', estimateUsd: '0.0300' });
+      expect(await sceneImageModel(pool, '9:16', await falBalance())).toEqual({ id: 'sb-fimg', resolution: '1K', estimateUsd: '0.0300', maxImages: 2 });
     } finally {
       await pool.query(`update model_configs set enabled = false where id in ('sb-vimg', 'sb-fimg')`);
     }

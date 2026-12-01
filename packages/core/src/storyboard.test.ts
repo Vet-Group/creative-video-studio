@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { Chat } from './analysis/translate';
-import { defaultVideoModel, nearestDuration, parseStoryboard, rewriteScene, STORYBOARD_KEEP, type StoryboardModelRow, type StoryboardScene, storyboardImagePrompt, writeStoryboard } from './storyboard';
+import { defaultVideoModel, nearestDuration, parseCast, parseStoryboard, rewriteScene, STORYBOARD_ANCHOR, STORYBOARD_CAST_MAX, STORYBOARD_KEEP, type StoryboardModelRow, type StoryboardScene, storyboardImagePrompt, writeStoryboard } from './storyboard';
 
 const scene = (n: number) => ({ vi: `Cảnh ${n}`, image: `Image ${n}`, motion: `Motion ${n}` });
 const answer = (n: number) => JSON.stringify({ scenes: Array.from({ length: n }, (_, i) => scene(i + 1)) });
@@ -55,6 +55,39 @@ describe('writing', () => {
   test('the keep line is appended by code to every image prompt', () => {
     expect(storyboardImagePrompt({ image: ' A hoodie on a bench. ' })).toBe(`A hoodie on a bench. ${STORYBOARD_KEEP}`);
     expect(STORYBOARD_KEEP).not.toMatch(/no faces/i);
+  });
+
+  test('the cast line goes into every image prompt as written, and the anchor line only into a scene sent with scene 1’s still', () => {
+    const cast = 'A woman in her 20s with short black hair, jeans; a sunlit city street.';
+    expect(storyboardImagePrompt({ image: 'A hoodie on a bench.', cast: ` ${cast} ` })).toBe(`A hoodie on a bench. ${cast} ${STORYBOARD_KEEP}`);
+    expect(storyboardImagePrompt({ image: 'A hoodie on a bench.', cast }, true)).toBe(`A hoodie on a bench. ${cast} ${STORYBOARD_KEEP} ${STORYBOARD_ANCHOR}`);
+    expect(storyboardImagePrompt({ image: 'A hoodie on a bench.', cast: '' }, true)).toBe(`A hoodie on a bench. ${STORYBOARD_KEEP} ${STORYBOARD_ANCHOR}`);
+    expect(STORYBOARD_ANCHOR).toMatch(/image 2.*image 1/);
+  });
+
+  test('a whole board keeps the writer’s cast on every scene; a rewrite hands the writer the cast and keeps it', async () => {
+    let system = '';
+    const cast = 'A man in his 30s with a beard, grey trousers; a cosy cabin interior.';
+    const scenes = await writeStoryboard(input, async (s) => ((system = s), { text: JSON.stringify({ cast, scenes: [scene(1), scene(2), scene(3)] }), costUsd: null }));
+    expect(scenes.map((s) => s.cast)).toEqual([cast, cast, cast]);
+    expect(system).toMatch(/"cast"/);
+    expect(system).toMatch(/settles before the end/);
+    expect(system).toMatch(/one clear camera move/);
+    const out = await rewriteScene(input, scenes, 1, async (_s, user) => {
+      expect(JSON.parse(user)).toMatchObject({ cast, rewrite: 1 });
+      return { text: JSON.stringify({ scenes: [scene(7)] }), costUsd: null };
+    });
+    expect(out[1]).toMatchObject({ ...scene(7), cast });
+  });
+});
+
+describe('parseCast', () => {
+  test('reads the cast line trimmed and cut to its limit; none, a non-string or Chinese script is an empty line', () => {
+    expect(parseCast(JSON.stringify({ cast: ' A teen girl, red scarf; a snowy park. ', scenes: [] }))).toBe('A teen girl, red scarf; a snowy park.');
+    expect(parseCast('```json\n' + JSON.stringify({ cast: 'x'.repeat(500) }) + '\n```')).toHaveLength(STORYBOARD_CAST_MAX);
+    expect(parseCast(answer(3))).toBe('');
+    expect(parseCast(JSON.stringify({ cast: 42 }))).toBe('');
+    expect(parseCast(JSON.stringify({ cast: '一位女士' }))).toBe('');
   });
 });
 

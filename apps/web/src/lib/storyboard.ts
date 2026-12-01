@@ -106,20 +106,20 @@ export async function clipModels(q: Queryable, aspect: string, fal: FalBalance):
 /**
  * The model a scene still is made on: STORYBOARD_IMAGE_MODEL at 1K while it is offered and offers `aspect`, else the cheapest offered Image Generation model that takes an
  * image and offers it, at its cheapest resolution. Offered is what a Run may name now: one row of each pair of duplicates (onePerPair: a Vertex row with no usable
- * account gives way to its fal twin), without a fal row its balance cannot pay for. The price is one job's, with the product photo as its one input. Undefined when
- * none offers the shape.
+ * account gives way to its fal twin), without a fal row its balance cannot pay for. The price is one job's, with the product photo as its one input; `maxImages` says
+ * whether it also takes scene 1's still (images route). Undefined when none offers the shape.
  */
-export async function sceneImageModel(q: Queryable, aspect: string, fal: FalBalance): Promise<{ id: string; resolution: string; estimateUsd: string } | undefined> {
+export async function sceneImageModel(q: Queryable, aspect: string, fal: FalBalance): Promise<{ id: string; resolution: string; estimateUsd: string; maxImages: number } | undefined> {
   const credit = await falCreditUsd(q, fal);
   const { rows } = await q.query(
-    `select id, provider, twin_of, endpoint, image_prices, thinking_levels, thinking_prices from model_configs
+    `select id, provider, twin_of, endpoint, max_images, image_prices, thinking_levels, thinking_prices from model_configs
       where enabled and kind = 'image' and 'image' = any(features) and max_images >= 1 and $1 = any(ratios) order by id`,
     [aspect],
   );
-  type Option = { id: string; resolution: string; estimateUsd: string };
+  type Option = { id: string; resolution: string; estimateUsd: string; maxImages: number };
   const priced: { id: string; provider: string; twin_of: string | null; options: Option[] }[] = rows.map((r) => ({
     ...r,
-    options: Object.entries(imagePricesFor(r)).map(([resolution, price]) => ({ id: r.id as string, resolution, estimateUsd: (Number(price) + extraInputUsd(r.endpoint, 1)).toFixed(4) })),
+    options: Object.entries(imagePricesFor(r)).map(([resolution, price]) => ({ id: r.id as string, resolution, estimateUsd: (Number(price) + extraInputUsd(r.endpoint, 1)).toFixed(4), maxImages: r.max_images as number })),
   }));
   // A row is locked when fal cannot pay even its cheapest resolution.
   const locked = (r: (typeof priced)[number]) => r.options.length === 0 || r.options.every((o) => overCredit(r.provider, o.estimateUsd, credit));
