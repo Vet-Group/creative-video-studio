@@ -148,7 +148,6 @@ function ProductForm({ product, stores, onClose, onSaved }: { product: ProductIt
           <div className={s.linkRow}>
             <input
               id={linkId}
-              type="url"
               inputMode="url"
               placeholder="https://tên-cửa-hàng/products/tên-sản-phẩm"
               value={link}

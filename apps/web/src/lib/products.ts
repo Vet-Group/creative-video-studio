@@ -78,5 +78,5 @@ export function shopifyProduct(body: unknown): { name: string; images: string[];
     });
   const words = [typeof p.product_type === 'string' ? p.product_type : '', p.title];
   const productType = words.map((w) => SHOPIFY_TYPES.find(([re]) => re.test(w))?.[1]).find(Boolean) ?? null;
-  return { name: [...p.title.trim()].slice(0, MAX_PRODUCT_NAME).join(''), images, productType };
+  return { name: [...p.title.trim()].slice(0, MAX_PRODUCT_NAME).join('').trimEnd(), images, productType };
 }

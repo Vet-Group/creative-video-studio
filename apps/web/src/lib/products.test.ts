@@ -21,6 +21,7 @@ test('the body gives the title, up to four https photos asked 1600 px wide, and 
   expect(shopifyProduct({ product: { title: 'Pumpkin Mug 11oz', product_type: '', images: [] } })).toMatchObject({ images: [], productType: 'mug' });
   expect(shopifyProduct({ product: { title: 'Gift for dad', images: [] } })?.productType).toBeNull();
   expect(shopifyProduct({ product: { title: 'x'.repeat(80), images: [] } })?.name).toHaveLength(MAX_PRODUCT_NAME);
+  expect(shopifyProduct({ product: { title: `${'x'.repeat(MAX_PRODUCT_NAME - 1)} Throw Blanket`, images: [] } })?.name).toBe('x'.repeat(MAX_PRODUCT_NAME - 1)); // the cut leaves no trailing space
   for (const bad of [null, {}, { product: {} }, { product: { title: 1, images: [] } }, { product: { title: 'T' } }]) expect(shopifyProduct(bad)).toBeNull();
 });
 
