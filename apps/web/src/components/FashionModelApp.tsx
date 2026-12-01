@@ -70,6 +70,16 @@ function Choice({ label, options, value, onChange }: { label: string; options: {
         ))}
       </div>
       {chosen?.swatch && <p className="help">{chosen.label}</p>}
+      {/* The swatches are the Monk Skin Tone Scale's published colours, under CC BY 4.0, which asks for this credit where they are shown. */}
+      {options.some((o) => o.swatch) && (
+        <p className="help">
+          Màu mẫu theo thang{' '}
+          <a href="https://skintone.google/" target="_blank" rel="noreferrer">
+            Monk Skin Tone Scale
+          </a>{' '}
+          (Ellis Monk, Google), giấy phép CC BY 4.0.
+        </p>
+      )}
     </div>
   );
 }
