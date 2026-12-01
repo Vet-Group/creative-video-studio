@@ -467,7 +467,7 @@ describe('POST /api/storyboards/:id/render', () => {
 
 describe('POST /api/storyboards/:id/seamless', () => {
   beforeAll(async () => {
-    // The seamless video's row as migration 0135 seeds it (that seed is off here with every other video row): it lists only 'storyboard'.
+    // The seamless video's row as migration 0136 seeds it (that seed is off here with every other video row): it lists only 'storyboard'.
     await pool.query(
       `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, max_prompt_chars, output_resolution, usd_per_second, sources, enabled) values
          ('sb-seamless', 'fal', 'kling/v4/image-to-video', 'Seamless', 'video', '{storyboard}', '{9:16,1:1,16:9}', '{9,12,15}', 5, 5000, '720p', 0.157, '{}', true)`,

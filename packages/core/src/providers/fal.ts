@@ -211,7 +211,7 @@ export const VIDEO_BODIES: Record<string, VideoBody> = {
   'minimax/h3-max-turbo/image-to-video': { crop: true, end: 'end_image_url', text: 'minimax/h3-max-turbo/text-to-video', build: (req, images) => ({ prompt: imageTokens(req.prompt, plainImage), ...first(images), duration: req.durationSec, resolution: (req.model.outputResolution ?? '768p').toUpperCase(), prompt_expansion_mode: 'balanced' }) },
   // A fixed-length clip: the schema has no duration, and the row offers 6 s only, as Fash does.
   'fal-ai/minimax/hailuo-2.3/pro/image-to-video': { crop: true, build: (req, images) => ({ prompt: imageTokens(req.prompt, plainImage), ...first(images) }) },
-  // The storyboard's seamless video (migration 0135, schema read 2026-12-01): no ratio field (the output follows the frames, so the crop) and no audio switch.
+  // The storyboard's seamless video (migration 0136, schema read 2026-12-01): no ratio field (the output follows the frames, so the crop) and no audio switch.
   'kling/v4/image-to-video': { crop: true, build: shots },
   'fal-ai/kling-video/v3/pro/motion-control': { upload: true, build: (req, inputs) => motion(req, inputs) },
   'fal-ai/kling-video/v3/standard/motion-control': { upload: true, build: (req, inputs) => motion(req, inputs) },

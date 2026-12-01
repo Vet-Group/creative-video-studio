@@ -105,7 +105,7 @@ export async function clipModels(q: Queryable, aspect: string, fal: FalBalance):
 }
 
 /**
- * The seamless video's model, the enabled video row listing 'storyboard' that offers `aspect` (Kling 4.0, migration 0135), and its price for `n` scenes of
+ * The seamless video's model, the enabled video row listing 'storyboard' that offers `aspect` (Kling 4.0, migration 0136), and its price for `n` scenes of
  * STORYBOARD_SEAMLESS_SCENE_SEC (sound is its row's price: ALWAYS_AUDIO); undefined when it is off or a fal balance read now cannot pay for it.
  */
 export async function seamlessModel(q: Queryable, aspect: string, n: number, fal: FalBalance): Promise<{ id: string; provider: string; estimateUsd: string } | undefined> {

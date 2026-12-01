@@ -218,7 +218,7 @@ export const AUDIO_USD_PER_SECOND: Record<string, number> = {
  * speech from each at the row's own price, so audio on costs the stored price and the switch cannot turn it off. Gemini Omni 1.2 Flash on Vertex
  * (vertex-omni.ts) is listed too: Google states it generates native audio and the video pages show no switch to turn it off. MiniMax H3 Max Turbo
  * image-to-video is listed after the canary of 2026-11-26 (job 7bfdcccb, 480p, 5 s): its clip carried an audible track (mean -23.8 dB). Kling 4.0, the storyboard's seamless video
- * (migration 0135), has no switch either and the owner's paid call of 2026-12-01 came back with an AAC track at the row's $0.157.
+ * (migration 0136), has no switch either and the owner's paid call of 2026-12-01 came back with an AAC track at the row's $0.157.
  */
 export const ALWAYS_AUDIO: ReadonlySet<string> = new Set(['google/gemini-omni-flash/v1.2/reference-to-video', 'gemini-omni-1.2-flash', 'minimax/h3-max/reference-to-video', 'xai/grok-imagine-video/reference-to-video', 'fal-ai/wan/v2.7/reference-to-video', 'minimax/h3-max-turbo/image-to-video', 'kling/v4/image-to-video']);
 
