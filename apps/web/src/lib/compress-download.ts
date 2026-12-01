@@ -5,7 +5,7 @@ import { decodeOptimizerImage, optimizeImage } from './media-optimizer';
 /** The compressed copy's name: the result's own name with `-nen` and the Media Optimizer's default type (WebP). */
 export const compressedName = (name: string): string => `${name.replace(/\.[^.]+$/, '')}-nen.webp`;
 
-function save(blob: Blob, name: string) {
+export function save(blob: Blob, name: string) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
