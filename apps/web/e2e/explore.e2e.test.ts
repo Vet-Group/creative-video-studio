@@ -50,7 +50,7 @@ test('the job buttons open their tools, the season card first and the TikTok vid
   // Smart Remake joins only when the REA flags are on (tool-guide.test.ts), so the rest are checked whatever this machine sets.
   const season = seasonNow();
   const hrefs = await jobs.evaluateAll((as) => as.map((a) => a.getAttribute('href')));
-  expect(hrefs.filter((h) => h !== '/apps/smart-remake')).toEqual([`/image-generation?pack=${season.id}`, '/apps/hook-effects', '/apps/listing-set', '/apps/mockup-pack', '/try-on', '/image-generation', '/marketing-studio']);
+  expect(hrefs.filter((h) => h !== '/apps/smart-remake')).toEqual([`/image-generation?pack=${season.id}`, '/apps/hook-effects', '/apps/listing-set', '/apps/mockup-pack', '/apps/storyboard-video', '/try-on', '/image-generation', '/marketing-studio']);
   await expect(jobs.first()).toContainText(season.label);
   for (const height of await jobs.evaluateAll((as) => as.map((a) => a.getBoundingClientRect().height))) expect(height).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

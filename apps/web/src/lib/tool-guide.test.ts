@@ -70,4 +70,8 @@ describe("Explore's job buttons", () => {
     expect(new Set(START_JOBS.map((j) => j.href)).size).toBe(START_JOBS.length);
     expect(START_JOBS.find((j) => j.title === 'Video TikTok cho sản phẩm')?.href).toBe('/apps/hook-effects');
   });
+
+  it('open the storyboard video app with its card art, whatever the Smart Remake flags', () => {
+    for (const on of [true, false]) expect(startJobs(on).find((j) => j.href === '/apps/storyboard-video')).toMatchObject({ title: 'Video kể chuyện cho sản phẩm', art: 'app-storyboard-video' });
+  });
 });

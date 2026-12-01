@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { appBySlug } from '@/lib/apps';
 import { ApiError } from '@/lib/api';
-import { type Board, BoardList, BoardView, boardError, clipLabel, fresher, pollPlan, renderReason, StoryboardApp, sendAction } from './StoryboardApp';
+import { type Board, BoardList, BoardView, boardError, clipLabel, fresher, pollPlan, renderReason, STORYBOARD_EXAMPLE, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
 
 const samples = vi.hoisted(() => ({ have: new Set<string>() }));
 const fetched = vi.hoisted(() => ({ answer: null as unknown }));
@@ -113,6 +113,39 @@ test('the app opens on the write form: the product slot, the idea box and the th
   expect(html).toContain('Ý tưởng video');
   expect(html.match(/type="radio"/g)).toHaveLength(3);
   expect(html).toContain('Viết kịch bản');
+});
+
+describe('the Examples tab', () => {
+  const tabs = (html: string) => [...html.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((m) => m[1]);
+
+  test('is absent until the example clip is uploaded', () => {
+    samples.have = new Set([STORYBOARD_EXAMPLE.product]);
+    expect(tabs(renderToStaticMarkup(<StoryboardApp app={app} />))).toEqual(['Lịch sử', 'Giới thiệu']);
+  });
+
+  test('sits between History and About once the clip is uploaded', () => {
+    samples.have = new Set([STORYBOARD_EXAMPLE.video]);
+    expect(tabs(renderToStaticMarkup(<StoryboardApp app={app} />))).toEqual(['Lịch sử', 'Ví dụ', 'Giới thiệu']);
+  });
+
+  test('shows the clip with its poster, product photo and idea, and offers to reuse it once the photo is uploaded', () => {
+    samples.have = new Set([STORYBOARD_EXAMPLE.video, STORYBOARD_EXAMPLE.poster, STORYBOARD_EXAMPLE.product]);
+    const html = renderToStaticMarkup(<StoryboardExamples busy={false} onPick={() => {}} />);
+    expect(html).toContain(`src="/api/samples/${STORYBOARD_EXAMPLE.video}"`);
+    expect(html).toContain(`poster="/api/samples/${STORYBOARD_EXAMPLE.poster}"`);
+    expect(html).toContain(`src="/api/samples/${STORYBOARD_EXAMPLE.product}"`);
+    expect(html).toContain(STORYBOARD_EXAMPLE.idea);
+    expect(html).toContain('Dùng ví dụ này');
+  });
+
+  test('without the photo sample shows the clip alone, with nothing to reuse', () => {
+    samples.have = new Set([STORYBOARD_EXAMPLE.video]);
+    const html = renderToStaticMarkup(<StoryboardExamples busy={false} onPick={() => {}} />);
+    expect(html).toContain(`src="/api/samples/${STORYBOARD_EXAMPLE.video}"`);
+    expect(html).not.toContain('poster=');
+    expect(html).not.toContain(STORYBOARD_EXAMPLE.product);
+    expect(html).not.toContain('Dùng ví dụ này');
+  });
 });
 
 describe('review fixes', () => {
