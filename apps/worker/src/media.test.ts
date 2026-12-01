@@ -96,6 +96,63 @@ describe('Smart Remake cuts and joins', () => {
     expect((await probe(silent)).streams.map((s) => s.codec_type)).toEqual(['video']); // no sound in, no track out
   });
 
+  describe('crossfade joins', () => {
+    const clip = async (name: string, color: string, size: string, rate: number, seconds: number, tone = false) => {
+      const file = join(dir, name);
+      const sound = tone ? ['-f', 'lavfi', '-t', String(seconds), '-i', 'sine=frequency=440:sample_rate=44100', '-c:a', 'aac'] : [];
+      await run(requireFfmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-t', String(seconds), '-i', `color=c=${color}:size=${size}:rate=${rate}`, ...sound, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', file]);
+      return file;
+    };
+    const lengths = async (file: string) => {
+      const streams = JSON.parse((await run(ffprobe.path, ['-v', 'error', '-show_entries', 'stream=codec_type,duration', '-of', 'json', file])).stdout).streams as { codec_type: string; duration: string }[];
+      return { video: Number(streams.find((s) => s.codec_type === 'video')?.duration), audio: Number(streams.find((s) => s.codec_type === 'audio')?.duration), kinds: streams.map((s) => s.codec_type) };
+    };
+
+    test('two clips overlap by the fade, picture and sound, and the middle of the fade is a blend of both', async () => {
+      const red = await clip('xf-red.mp4', 'red', '180x320', 24, 2, true);
+      const blue = await clip('xf-blue.mp4', 'blue', '180x320', 24, 2, true);
+      const joined = join(dir, 'xf-two.mp4');
+      await concatClips([red, blue], joined, { audio: true, fade: 0.3, timeoutMs: 60_000 });
+      const l = await lengths(joined);
+      expect(Math.abs(l.video - 3.7)).toBeLessThanOrEqual(0.1);
+      expect(Math.abs(l.audio - l.video)).toBeLessThanOrEqual(0.1);
+      const [early, mid, late] = await Promise.all([frame(joined, 0.5), frame(joined, 1.85), frame(joined, 3)]);
+      expect(meanDiff(mid, early)).toBeGreaterThan(10); // not still the first clip, as a hard cut would be at 1.85 s
+      expect(meanDiff(mid, late)).toBeGreaterThan(10); // nor already the second
+    });
+
+    test('three clips of other sizes and rates, one silent and two with sound, join at the first size and lose the fade at each join', async () => {
+      const wide = await clip('xf-wide.mp4', 'green', '320x180', 30, 2); // silent, landscape, 30 fps
+      const tall = await clip('xf-tall.mp4', 'red', '180x320', 24, 1.5, true);
+      const small = await clip('xf-small.mp4', 'blue', '90x160', 24, 2, true);
+      const joined = join(dir, 'xf-three.mp4');
+      await concatClips([tall, wide, small], joined, { audio: true, fade: 0.3, timeoutMs: 60_000 });
+      expect(await probeSize(joined)).toEqual({ width: 180, height: 320 });
+      const l = await lengths(joined);
+      expect(Math.abs(l.video - 4.9)).toBeLessThanOrEqual(0.1); // 1.5 + 2 + 2 - 2 * 0.3
+      expect(Math.abs(l.audio - l.video)).toBeLessThanOrEqual(0.1);
+    });
+
+    test('without sound the join is picture only; one clip passes through at its own length; a fade over half a clip is cut down to fit', async () => {
+      const a = await clip('xf-a.mp4', 'red', '180x320', 24, 2);
+      const b = await clip('xf-b.mp4', 'blue', '180x320', 24, 1);
+      const silent = join(dir, 'xf-silent.mp4');
+      await concatClips([a, b], silent, { audio: true, fade: 0.3 });
+      const s = await lengths(silent);
+      expect(s.kinds).toEqual(['video']);
+      expect(Math.abs(s.video - 2.7)).toBeLessThanOrEqual(0.1);
+
+      const alone = join(dir, 'xf-alone.mp4');
+      await concatClips([a], alone, { audio: true, fade: 0.3 });
+      expect(Math.abs((await lengths(alone)).video - 2)).toBeLessThanOrEqual(0.1);
+
+      const brief = await clip('xf-brief.mp4', 'green', '180x320', 24, 0.4); // half of it is 0.2 s: the fade is 0.2 s
+      const cut = join(dir, 'xf-brief-join.mp4');
+      await concatClips([a, brief], cut, { fade: 0.3 });
+      expect(Math.abs((await lengths(cut)).video - 2.2)).toBeLessThanOrEqual(0.1);
+    });
+  });
+
   test('kills the join at its timeout', async () => {
     await expect(concatClips([source, source], join(dir, 'late.mp4'), { audio: true, timeoutMs: 1 })).rejects.toThrow();
   });

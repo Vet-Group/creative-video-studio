@@ -1,7 +1,7 @@
 // The storyboard steps against a disposable database: clips are read from and written to memory, ffmpeg runs for real on tiny clips.
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -9,7 +9,7 @@ import { effectiveClips, type StoryboardScene } from '@cvs/core/storyboard';
 import { createPool } from '@cvs/db/client';
 import { createTestDatabase } from '@cvs/db/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { requireFfmpeg } from './media';
+import { probeSeconds, requireFfmpeg } from './media';
 import { claimJoin, closeStoryboards, fakeStoryboardWriter, joinDueAfter, runStoryboardJoin, runStoryboardWrite, type StoryboardWriter } from './storyboard';
 
 const run = promisify(execFile);
@@ -138,6 +138,9 @@ describe('join', () => {
     const b = await row(id);
     expect([b.status, b.output_clip_ids, b.error]).toEqual(['succeeded', jobs, null]);
     expect(store.get(`assets/${b.output_asset_id}`)?.length).toBeGreaterThan(0);
+    const joined = join(dir, 'joined.mp4');
+    await writeFile(joined, store.get(`assets/${b.output_asset_id}`)!);
+    expect(Math.abs((await probeSeconds(joined)) - 2.4)).toBeLessThanOrEqual(0.15); // three 1 s clips, each join a 0.3 s crossfade
     expect(await outputs(id)).toBe(1);
     await runStoryboardJoin(pool, id, undefined, seams);
     expect((await row(id)).output_asset_id).toBe(b.output_asset_id);
