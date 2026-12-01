@@ -159,8 +159,11 @@ function ChangeMenu({ current }: { current: string }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const searchId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  // The current app's card may sit far down the list (on a phone, a whole screen or more): show it, instantly, once the dialog is open. The focus stays where the dialog put it.
+  useEffect(() => void (open && box.current?.querySelector('dialog [aria-current="page"]')?.scrollIntoView({ block: 'center' })), [open]);
   return (
-    <div className="app-change">
+    <div ref={box} className="app-change">
       {/* Short like the live "Change" chip and Create's banner chip; the name says what it changes. */}
       <button type="button" aria-label="Đổi ứng dụng" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         <Icon name="edit" size={12} />

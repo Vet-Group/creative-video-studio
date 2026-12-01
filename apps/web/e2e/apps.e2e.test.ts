@@ -633,8 +633,14 @@ test('the change-app picker: app cards by category in a dialog over the header l
 
   for (const [width, height, columns] of [[390, 844, 2], [820, 1180, 3], [1280, 900, 4]] as const) {
     await page.setViewportSize({ width, height });
+    const pageY = await page.evaluate(() => scrollY);
     await change.click();
     await expect(dialog).toBeVisible();
+    // The current app (Video group, near the end) is scrolled into the list's view as the dialog opens, and the page behind does not move.
+    await expect
+      .poll(() => current.evaluate((e) => { const r = e.getBoundingClientRect(), list = e.closest('.app-picker-groups')!.getBoundingClientRect(); return r.top >= list.top - 1 && r.bottom <= list.bottom + 1; }), `current app in view at ${width}`)
+      .toBe(true);
+    expect(await page.evaluate(() => scrollY)).toBe(pageY);
     const box = (await dialog.boundingBox())!;
     if (width === 390) expect(box, 'a full-screen sheet on a phone').toEqual({ x: 0, y: 0, width, height });
     else expect(box.width).toBeLessThanOrEqual(960);

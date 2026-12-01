@@ -1922,6 +1922,7 @@ dialog.modal.example-detail { width: min(1100px, calc(100vw - 32px)); max-width:
 .prompt-template-edit { grid-column: -2 / -1; padding: 0 12px 8px; font-size: 12px; line-height: 18px; }
 .prompt-template-edit label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
 .prompt-template-grid .choice-name { font-weight: 600; }
+.prompt-template-grid .choice-desc { color: var(--text-muted); } /* 12 px on the card: --text-subtle read 3.9:1 on white */
 /* The recent group: the member's last hooks and endings under the cards, each a full-width button of its own words (two lines at most). */
 .prompt-recent h3 { margin: 20px 0 4px; font-size: 14px; line-height: 20px; font-weight: 600; }
 .prompt-recent .help { margin-top: 8px; }
@@ -2897,7 +2898,7 @@ dialog.modal.tool-guide { width: min(52rem, calc(100vw - 2rem)); }
   .library-search input, .library-field :is(select, input) { height: 42px; }
   .library-tools .zip-toggle, .zip-tools .zip-toggle { line-height: 42px; }
   .library-tools .library-share { width: 44px; height: 44px; }
-  :is(.library-active .link-button, .library-empty-actions :is(.button, button), .acct-rows + .actions button, .zip-tools .link-button, .job-turntable .link-button) { display: inline-flex; align-items: center; min-height: 44px; }
+  :is(.library-active .link-button, .library-empty-actions :is(.button, button), .acct-rows + .actions button, .zip-tools .link-button, .job-turntable .link-button, .prompt-template-empty .link-button) { display: inline-flex; align-items: center; min-height: 44px; }
   :is(.end-scene, .highlights) input[type='text'] { min-height: 44px; }
   .zip-bar .lookbook-title { min-height: 44px; font-size: 16px; } /* 16 px: iOS Safari zooms into a smaller field */
   .fb-new, .fb-uploads > button, .fb-filters .fb-mine, .fb-comment-actions button, .fb-copy { min-height: 44px; }
