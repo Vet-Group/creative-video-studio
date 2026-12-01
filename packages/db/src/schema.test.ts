@@ -1417,7 +1417,7 @@ describe('migration 0134 listing keep exactly', () => {
   });
 });
 
-describe('migration 0135 area fix', () => {
+describe('migration 0137 area fix', () => {
   test('adds Bria GenFill as the one enabled row of the paint-to-fix app (photo, then mask, a flat 0.04 under 1K), a 50 USD soft cap, and accepts the feature on a job', async () => {
     const { rows } = await pool.query(`select id, provider, endpoint, features, ratios, max_images, image_prices, enabled, sources->'imagePrices' as price_source from model_configs where 'area_fix' = any(features) order by id`);
     expect(rows).toEqual([

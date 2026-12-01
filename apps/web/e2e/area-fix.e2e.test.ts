@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 import sharp from 'sharp';
 import { signIn } from './support.test';
 
-// The paint-to-fix app on the real Bria GenFill row (migration 0135, fal: the page shows its $0.04, and the e2e worker has no fal adapter, so a Run is posted, stored and released): the member
+// The paint-to-fix app on the real Bria GenFill row (migration 0137, fal: the page shows its $0.04, and the e2e worker has no fal adapter, so a Run is posted, stored and released): the member
 // opens the painter on an uploaded photo, paints a stroke with the mouse, and "Xong" puts the mask, white where painted and the photo's own size, in the second slot.
 const runButton = (page: Page) => page.getByRole('button', { name: /^Chạy(?! lại)/ }); // not a History card's rerun button
 const reason = (page: Page) => page.locator('.form-message').getByRole('status');

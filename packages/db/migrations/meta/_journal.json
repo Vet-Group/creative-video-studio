@@ -946,6 +946,13 @@
       "when": 1798700000000,
       "tag": "0136_storyboard_seamless",
       "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1798800000000,
+      "tag": "0137_area_fix",
+      "breakpoints": true
     }
   ]
 }
