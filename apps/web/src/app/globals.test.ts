@@ -172,3 +172,11 @@ test('view transitions and the .skeleton sweep animate only under no-preference,
   expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*::view-transition-group\(\*\), ::view-transition-old\(\*\), ::view-transition-new\(\*\) \{ animation: none !important; \}/);
   expect(css).toMatch(/:root::view-transition \{ pointer-events: none; \}/); // the overlay never takes a click
 });
+
+// A colour fade from the grey not-ready look to the brand red passes frames under 4.5:1 (axe caught 4.42 on paint-to-fix right after its mask landed).
+test('the Run button changes colour at once: only its shadow and scale ease', () => {
+  const css = readFileSync(new URL('./globals.css', import.meta.url), 'utf8');
+  const rules = [...css.matchAll(/^\.runbar button\.primary\.run(?::[^{]*)? \{([^}]*)\}/gm)].map((m) => m[1]!);
+  const transitions = rules.flatMap((r) => r.match(/transition:[^;]*/g) ?? []);
+  expect(transitions).toEqual(['transition: box-shadow var(--dur-base) var(--ease-out), scale var(--dur-fast) var(--ease-out)']);
+});
