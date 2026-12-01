@@ -5,7 +5,7 @@ import { FEATURE_PROMPTS, PRODUCT_VIEWS } from '@cvs/core/models';
 import Link from 'next/link';
 import { createContext, type CSSProperties, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import { api, errorText, sendJson } from '@/lib/api';
-import { type AppConfig, appInputs, appMedia, appReason, jobImages, type AppCategory, BATCH_FEATURES, type BatchItem, CATEGORIES, cleanName, colorLabel, DEFAULT_VIEWS, DOG_BREEDS, filterApps, itemLabel, itemPrompt, KEEP_MODEL, LISTING_SHOTS, MAX_BATCH, MAX_NAME, MAX_PICTURES, MAX_POSE_TEXT, MAX_POSES, MOCKUP_PRODUCTS, motionReason, OWN_POSE, parseHexColor, parseNames, PET_STYLES, POSE_BACKGROUNDS, POSE_PHOTOS, RECOLOR_COLORS, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, VIEW_LABELS } from '@/lib/apps';
+import { type AppConfig, appInputs, appMedia, appReason, clearMaskAfter, jobImages, type AppCategory, BATCH_FEATURES, type BatchItem, CATEGORIES, cleanName, colorLabel, DEFAULT_VIEWS, DOG_BREEDS, filterApps, itemLabel, itemPrompt, KEEP_MODEL, LISTING_SHOTS, MAX_BATCH, MAX_NAME, MAX_PICTURES, MAX_POSE_TEXT, MAX_POSES, MOCKUP_PRODUCTS, motionReason, OWN_POSE, parseHexColor, parseNames, PET_STYLES, POSE_BACKGROUNDS, POSE_PHOTOS, RECOLOR_COLORS, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, VIEW_LABELS } from '@/lib/apps';
 import type { CustomAppConfig } from '@/lib/custom-apps';
 import { waitLabel } from '@/lib/explore';
 import { parseFashionTraits } from '@/lib/fashion-model';
@@ -435,8 +435,11 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
     };
   }
 
+  // The member's own change to a slot (an upload, a pick, a remove, a result put in it): a mask painted on the photo before a mask slot goes with that photo. A refill sets every slot at once and never goes through here.
+  const setSlots = (slot: number, next: (cur: Img[][]) => Img[][]) => setImages((cur) => clearMaskAfter(app, next(cur), slot));
+
   // A photo the member already has comes back from an upload as the same asset; on the pose generator's model slot it is kept once, as the server counts a model photo by its asset.
-  const add = (slot: number) => upload((assets) => setImages((cur) => cur.map((list, i) => (i !== slot ? list : app.poses && slot === 0 ? [...new Map([...list, ...assets].map((x) => [x.id, x])).values()] : [...list, ...assets]))));
+  const add = (slot: number) => upload((assets) => setSlots(slot, (cur) => cur.map((list, i) => (i !== slot ? list : app.poses && slot === 0 ? [...new Map([...list, ...assets].map((x) => [x.id, x])).values()] : [...list, ...assets]))));
   const addPoseRefs = upload((assets) => setPoseRefs((cur) => [...cur, ...assets]));
 
   /** History's Dùng kết quả: the result, copied as the member's own input, in the last required slot (the picture the app works on: the swaps' target,
@@ -447,7 +450,7 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
     try {
       const img = await photoImg(p).finally(loading('Đang tải ảnh...'));
       // A one-photo slot, or a bulk slot holding one photo at most, takes the result in place; a bulk slot with a batch waiting adds it, up to its max.
-      setImages((cur) =>
+      setSlots(into, (cur) =>
         cur.map((list, i) => {
           if (i !== into) return list;
           const max = slotMax(app, i, chosen?.maxImages ?? 1);
@@ -467,7 +470,7 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
     setBusy(true);
     try {
       const copied = await copySamples([name]);
-      setImages((cur) => cur.map((list, i) => (i === slot ? copied : list)));
+      setSlots(slot, (cur) => cur.map((list, i) => (i === slot ? copied : list)));
     } catch (e) {
       setError(copyError(e, UPLOAD_ERROR));
     } finally {
@@ -580,8 +583,8 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
                     one={app.bulk && i === 0}
                     busy={busy}
                     onAdd={add(i)}
-                    onRemove={(id) => setImages((cur) => cur.map((list, j) => (j === i ? list.filter((x) => x.id !== id) : list)))}
-                    onPick={(img) => setImages((cur) => cur.map((list, j) => (j === i ? (max === 1 ? [img] : [...list, img]) : list)))}
+                    onRemove={(id) => setSlots(i, (cur) => cur.map((list, j) => (j === i ? list.filter((x) => x.id !== id) : list)))}
+                    onPick={(img) => setSlots(i, (cur) => cur.map((list, j) => (j === i ? (max === 1 ? [img] : [...list, img]) : list)))}
                     onBrowse={templates || offersModels ? () => setPicker(i) : undefined}
                     shelf={s.shelf}
                   />

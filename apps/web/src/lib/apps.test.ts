@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { APP_ABOUT } from './about-apps';
 import { basePrompt } from './prompt-limit';
 import { GARMENT_PRESETS, POSE_PRESETS, POSES } from './try-on-stock';
-import { APPS, appBySlug, appInputs, appReason, type AppDraft, BATCH_FEATURES, breedSwapPrompt, cleanName, colorLabel, csvNames, DEFAULT_VIEWS, DOG_BREEDS, filterApps, EDIT_BACKGROUNDS, HOOK_EFFECTS, hookEffect, hookEffectPrompt, hookReason, isBatchId, isHexColor, isNewApp, itemLabel, itemPrompt, JOB_APPS, jobImages, KEEP_MODEL, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, MAX_MODELS, MAX_PICTURES, MAX_POSES, MOCKUP_PRODUCTS, mockupPrompt, motionReason, nameColumn, nameOk, nameSwapPrompt, OWN_POSE, parseHexColor, parseNames, PET_STYLES, petPortraitPrompt, POSE_BACKGROUNDS, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt, REF_POSE, relatedApps, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, videoEditPrompt, videoEditReason, VIEW_LABELS, visibleApps } from './apps';
+import { APPS, appBySlug, appInputs, appReason, type AppDraft, BATCH_FEATURES, breedSwapPrompt, cleanName, clearMaskAfter, colorLabel, csvNames, DEFAULT_VIEWS, DOG_BREEDS, filterApps, EDIT_BACKGROUNDS, HOOK_EFFECTS, hookEffect, hookEffectPrompt, hookReason, isBatchId, isHexColor, isNewApp, itemLabel, itemPrompt, JOB_APPS, jobImages, KEEP_MODEL, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, MAX_MODELS, MAX_PICTURES, MAX_POSES, MOCKUP_PRODUCTS, mockupPrompt, motionReason, nameColumn, nameOk, nameSwapPrompt, OWN_POSE, parseHexColor, parseNames, PET_STYLES, petPortraitPrompt, POSE_BACKGROUNDS, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt, REF_POSE, relatedApps, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, videoEditPrompt, videoEditReason, VIEW_LABELS, visibleApps } from './apps';
 import { byPacks, PACKS, packState } from './seasons';
 
 const img = (id: string) => ({ id });
@@ -962,5 +962,23 @@ describe('Sửa bằng cọ', () => {
   it('puts the member’s words to the model as they are, with no fixed instruction before them', () => {
     expect(basePrompt('area_fix', 'chữ VET GROUP in phẳng màu trắng')).toBe('chữ VET GROUP in phẳng màu trắng');
     expect(basePrompt('area_fix', undefined)).toBeUndefined();
+  });
+});
+
+describe('the area fix mask', () => {
+  const app = appBySlug('area-fix')!;
+  const slots = (photo: string[], mask: string[]) => [photo, mask];
+
+  it('goes when the member replaces or removes the photo before it, whatever its id, and only then', () => {
+    const before = slots(['photo-a'], ['mask-a']);
+    expect(clearMaskAfter(app, [['photo-b'], ['mask-a']], 0)).toEqual([['photo-b'], []]); // replaced: the same mask id is no excuse, as byte-identical masks share an id
+    expect(clearMaskAfter(app, [[], ['mask-a']], 0)).toEqual([[], []]); // removed
+    expect(clearMaskAfter(app, before, 1)).toBe(before); // painting or removing the mask itself keeps the photo and the mask slot as they are
+    expect(clearMaskAfter(appBySlug('print-fix')!, [['p'], ['d']], 0)).toEqual([['p'], ['d']]); // an app with no mask slot is untouched
+  });
+
+  it('is kept by a refill, which sets both slots from the job and never goes through the member’s changes, even when the mask is the one the page already holds', () => {
+    const job = ['photo-b', 'mask-a'].map((id) => ({ id }));
+    expect(splitImages(app, job)).toEqual([[{ id: 'photo-b' }], [{ id: 'mask-a' }]]);
   });
 });

@@ -40,9 +40,6 @@ function paint(ctx: CanvasRenderingContext2D, strokes: Stroke[], scale: number, 
   ctx.restore();
 }
 
-/** Whether the slot's mask no longer fits its photo: the photo changed and the mask did not, so it was painted on the old one. A refill that brings a new photo and a new mask together keeps its mask. */
-export const maskIsStale = (was: { photo?: string; mask?: string }, now: { photo?: string; mask?: string }): boolean => now.mask !== undefined && now.photo !== was.photo && now.mask === was.mask;
-
 /** Whether a finished upload may still become the slot's mask: the dialog it was painted in is still open, on the photo it was painted on (the member may have closed it, or changed the photo, while it was sent). */
 export const maskLands = (open: boolean, paintedOn: string, photoNow: string | undefined): boolean => open && paintedOn === photoNow;
 
@@ -183,17 +180,12 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
 
 /**
  * The area fix's mask slot: while the photo slot before it is empty it waits; with a photo its tile opens the painter, and the painted mask shows as a thumbnail with a remove button.
- * Another photo (or none) in the first slot takes the mask away, as it was painted on the old one; a refill that brings both at once keeps it.
+ * The page empties it when the member changes the photo (lib/apps.ts clearMaskAfter); a refill sets both slots and keeps it.
  */
 export function MaskSlot({ label, empty, photo, mask, busy, onMask }: { label: string; empty: string; photo: Img | undefined; mask: Img | undefined; busy: boolean; onMask: (img: Img | null) => void }) {
   const hydrated = useHydrated();
   const [open, setOpen] = useState(false);
   const labelId = useId();
-  const was = useRef({ photo: photo?.id, mask: mask?.id });
-  useEffect(() => {
-    if (maskIsStale(was.current, { photo: photo?.id, mask: mask?.id })) onMask(null);
-    was.current = { photo: photo?.id, mask: mask?.id };
-  }, [photo?.id, mask?.id]);
   // What a finished upload is checked against: the dialog it was painted in must still be open, on the photo it was painted on.
   const now = useRef({ open, photo: photo?.id });
   now.current = { open, photo: photo?.id };

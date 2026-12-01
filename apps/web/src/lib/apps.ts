@@ -577,6 +577,9 @@ export function stockGroups(slot: AppSlot, have: ReadonlySet<string>): { label?:
     .filter((g) => g.names.length > 0);
 }
 
+/** The slots after the member changed `slot`: a mask slot right after it (the area fix's) is emptied, as its mask was painted on the photo that was there. A refill never calls this. */
+export const clearMaskAfter = <T>(app: AppConfig, images: T[][], slot: number): T[][] => (app.slots[slot + 1]?.mask ? images.map((list, i) => (i === slot + 1 ? [] : list)) : images);
+
 /** The asset ids of a Run, slot by slot, and the prompt the body carries (only Background Changer sends one). */
 /** How many images slot `i` takes with a model that accepts `maxImages`. */
 /** How many photos one job of the app sends: a bulk app's job takes one photo of its first slot. */
