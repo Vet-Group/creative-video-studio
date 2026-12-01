@@ -254,6 +254,23 @@ describe('assetReader', () => {
     expect(await assetReader(pool([asset]), read)('asset://a1', { flatten: true })).toEqual({ bytes: small, contentType: 'image/png' });
   });
 
+  test('reads a mask at the size its photo is sent at, two-tone and still a PNG, though the photo is shrunk', async () => {
+    const files: Record<string, Uint8Array> = {
+      photo: await png(3000, 2000, true), // noisy and large: sent as a 2048 px JPEG
+      mask: new Uint8Array(await sharp({ create: { width: 3000, height: 2000, channels: 3, background: '#000000' } }).composite([{ input: { create: { width: 600, height: 400, channels: 3, background: '#ffffff' } }, left: 300, top: 200 }]).png().toBuffer()),
+    };
+    const db = { query: vi.fn(async (_sql: string, [id]: string[]) => ({ rows: [{ s3_key: id, mime: 'image/png' }] })) } as never;
+    const reader = assetReader(db, async (key) => files[key]!);
+    const photo = await reader('asset://photo');
+    const mask = await reader('asset://mask', { like: 'asset://photo' });
+    const [p, m] = await Promise.all([sharp(photo.bytes).metadata(), sharp(mask.bytes).metadata()]);
+    expect(p.width).toBeLessThan(3000); // the photo was shrunk
+    expect([mask.contentType, m.format, m.width, m.height]).toEqual(['image/png', 'png', p.width, p.height]);
+    const { data, info } = await sharp(mask.bytes).raw().toBuffer({ resolveWithObject: true });
+    const at = (x: number, y: number) => data[(Math.round(y * (info.height / 2000)) * info.width + Math.round(x * (info.width / 3000))) * info.channels];
+    expect([new Set(data).size, at(30, 30), at(600, 400)]).toEqual([2, 0, 255]); // the box is 300..900 by 200..600 of the photo's own 3000 by 2000
+  });
+
   test('passes a reference audio clip through untouched', async () => {
     const clip = new Uint8Array([0x49, 0x44, 0x33, 4, 0]);
     expect(await assetReader(pool([{ s3_key: 'assets/a1', mime: 'audio/mpeg' }]), async () => clip)('asset://a1')).toEqual({ bytes: clip, contentType: 'audio/mpeg' });

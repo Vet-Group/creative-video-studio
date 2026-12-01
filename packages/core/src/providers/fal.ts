@@ -480,6 +480,9 @@ function megapixelSize(image: string | undefined): Size {
   return { width: edge(Math.sqrt(1_000_000 * shape)), height: edge(Math.sqrt(1_000_000 / shape)) };
 }
 
+/** The paint-to-fix app's endpoint (Bria GenFill), which takes the photo and a mask the photo's size. */
+const GENFILL = 'fal-ai/bria/genfill';
+
 /** The request body of each image endpoint, built from its input schema (read 2026-10-24). Output is png wherever the schema offers a format; Topaz is left at its jpeg default, and the other endpoints have no choice. */
 const IMAGE_BODIES: Record<string, ImageBody> = {
   'fal-ai/nano-banana-pro/edit': nano(true),
@@ -519,6 +522,12 @@ const IMAGE_BODIES: Record<string, ImageBody> = {
   },
   // A prompt would be billed extra and change the cutout, so none is sent.
   'fal-ai/bria/background/remove': (_req, [image_url]) => ({ image_url }),
+  // The photo, then its binary mask (white is redrawn, the image's size: submit reads it to follow the photo); the prompt goes as the member wrote it (schema read 2026-12-01).
+  [GENFILL]: (req, [image_url, mask_url]) => {
+    if (!image_url || !mask_url) throw new ImageReadError('bria genfill needs the photo and its mask');
+    if (!req.prompt.trim()) throw new ImageReadError('bria genfill needs a prompt');
+    return { image_url, mask_url, prompt: req.prompt, num_images: 1 };
+  },
   // One view per job; the endpoint writes its own camera prompt from the angles and appends the fixed prompt to it (additional_prompt). Zoom stays at its medium-shot default.
   'fal-ai/qwen-image-edit-2511-multiple-angles': (req, [image]) => {
     const view = PRODUCT_VIEWS.find((v) => v.id === req.view);
@@ -542,7 +551,14 @@ export function createFalImageProvider(opts: { apiKey: string; fetch?: Fetch; re
       if (!endpoint) throw new ImageReadError(`fal image: ${req.model.endpoint} needs an input image`);
       // Built before any network call, so a request the model cannot take submits nothing.
       // The app names its images [Image1].. (see imageTokens); no image schema reads that, so they get the plain words "image 1"..
-      const body = build({ ...req, prompt: imageTokens(req.prompt, plainImage) }, req.imageUrls.length > MAX_INLINE_INPUTS ? await uploadInputs(f, opts.apiKey, req.imageUrls, opts.readImage) : await resolveImages(req.imageUrls, opts.readImage));
+      // GenFill's mask must be the photo's size, and the reader may shrink the photo to inline it, so the mask is read to follow the photo as it is sent.
+      const inputs =
+        req.model.endpoint === GENFILL && req.imageUrls.length === 2
+          ? [...(await resolveImages(req.imageUrls.slice(0, 1), opts.readImage)), ...(await resolveImages(req.imageUrls.slice(1), opts.readImage, { like: req.imageUrls[0] }))]
+          : req.imageUrls.length > MAX_INLINE_INPUTS
+            ? await uploadInputs(f, opts.apiKey, req.imageUrls, opts.readImage)
+            : await resolveImages(req.imageUrls, opts.readImage);
+      const body = build({ ...req, prompt: imageTokens(req.prompt, plainImage) }, inputs);
       if (text) {
         delete body.image_urls;
         // Nano Banana's text endpoint has no 'auto' ratio; without one each takes its own default.

@@ -32,6 +32,8 @@ export interface AppSlot {
   aiModels?: boolean;
   /** False for a slot no product photo goes in (the person or pet put into the result) whose label maps to no upload slot; a slot whose label maps to the model slot is already left out. */
   shelf?: false;
+  /** The slot is a mask painted on the slot before it (components/MaskPainter.tsx), never uploaded as a file: white is redrawn, black kept. */
+  mask?: boolean;
 }
 
 export interface AppConfig {
@@ -44,9 +46,9 @@ export interface AppConfig {
   keywords?: string;
   category: AppCategory;
   slots: AppSlot[];
-  /** A prompt box. `background` (Background Changer) excludes the reference image; `optional` (the two swaps) adds the member's text to the fixed instruction. The other apps send their fixed prompt. */
-  prompt?: 'background' | 'optional';
-  /** The `optional` prompt box's own placeholder, where the generic one would mislead (the print fix's note says where the print is). */
+  /** A prompt box. `background` (Background Changer) excludes the reference image; `optional` (the two swaps) adds the member's text to the fixed instruction; `required` (the area fix) has no fixed instruction and sends the member's words as they are. The other apps send their fixed prompt. */
+  prompt?: 'background' | 'optional' | 'required';
+  /** The prompt box's own placeholder, where the generic one would mislead (the print fix's note says where the print is). */
   notePlaceholder?: string;
   /** Shows the ratio field (Reframe); the options are the model's own ratios. */
   ratio?: boolean;
@@ -406,6 +408,23 @@ export const APPS: AppConfig[] = [
     resolution: true,
   },
   {
+    // Ours too (owner pick 2026-12-01): the member paints over the wrong area of a photo (the product check's flag on a result, a garbled word) and writes what belongs there; Bria GenFill
+    // redraws only the painted area. History and the Library open it on an image result (ImageToolButtons). The mask is painted in the page (components/MaskPainter.tsx), not uploaded.
+    slug: 'area-fix',
+    added: '2026-12-01',
+    feature: 'area_fix',
+    name: 'Sửa bằng cọ',
+    description: 'Tô lên chỗ bị sai trên ảnh và ghi cần vẽ gì ở đó. AI chỉ vẽ lại vùng đã tô, phần còn lại của ảnh giữ nguyên.',
+    keywords: 'area fix, paint to fix, inpaint, sửa vùng, tô, cọ, mask, sửa lỗi',
+    category: 'photo',
+    slots: [
+      { label: 'Ảnh cần sửa', inputLabel: 'Ảnh cần sửa bằng cọ', empty: 'Thêm 1 ảnh có chỗ cần sửa' },
+      { label: 'Vùng cần sửa', inputLabel: 'Vùng cần sửa', empty: 'Thêm ảnh trước, rồi tô lên chỗ cần sửa', mask: true },
+    ],
+    prompt: 'required',
+    notePlaceholder: 'Ví dụ: chữ VET GROUP in phẳng màu trắng, đúng như ảnh gốc',
+  },
+  {
     // Ours too, with its own page (components/SmartRemakeApp.tsx) and off unless both REA flags are on (visibleApps). It spends no job: a remake is video spend
     // of its own (api/remakes), so it borrows the `video` feature rather than add one whose per-feature cap would never apply.
     slug: 'smart-remake',
@@ -490,8 +509,9 @@ export function appReason(app: AppConfig, d: AppDraft): string | null {
   const model = d.models[0];
   if (!model) return 'Ứng dụng này chưa được Admin bật';
   for (const [i, slot] of app.slots.entries()) {
-    if (!slot.optional && d.images[i]!.length === 0) return `Tải lên ảnh: ${slot.label}.`;
+    if (!slot.optional && d.images[i]!.length === 0) return slot.mask ? 'Tô vùng cần sửa trên ảnh.' : `Tải lên ảnh: ${slot.label}.`;
   }
+  if (app.prompt === 'required' && d.prompt.trim() === '') return 'Nhập điều cần vẽ ở vùng đã tô.';
   // Both of the seamless pattern's inputs are optional, but it needs one of them.
   if (app.feature === 'seamless_pattern' && d.images[0]!.length === 0 && d.prompt.trim() === '') return 'Tải lên ảnh hoạ tiết hoặc nhập mô tả hoạ tiết.';
   if (app.views && !d.views) return 'Chọn ít nhất một góc.';

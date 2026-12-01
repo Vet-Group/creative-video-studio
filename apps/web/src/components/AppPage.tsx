@@ -31,6 +31,7 @@ import { CsvNames } from './CsvNames';
 import { Icon, type IconName } from './Icon';
 import { copyError, copySamples, fashionTiles, FormNotice, Gallery, type Img, PhotoDialog, photoImg, RATIO_LABEL, Slot, uploadError, uploadImages, UPLOAD_ERROR, type UploadKind, useImageChoice, useImageModels, useReuse, WorkTabs } from './image-tools';
 import { FormContext, type Photo, useApplier, useJobs } from './jobs';
+import { MaskSlot } from './MaskPainter';
 import { Modal } from './Modal';
 import { type ModelOption, ModelPicker } from './ModelPicker';
 import { PackChips } from './PackChips';
@@ -441,7 +442,7 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
   /** History's Dùng kết quả: the result, copied as the member's own input, in the last required slot (the picture the app works on: the swaps' target,
    * the try-ons' wearer, a one-slot app's photo), so it goes through this app again. */
   async function takeResult(p: Photo) {
-    const into = app.slots.map((s) => !s.optional).lastIndexOf(true);
+    const into = app.slots.map((s) => !s.optional && !s.mask).lastIndexOf(true);
     setError('');
     try {
       const img = await photoImg(p).finally(loading('Đang tải ảnh...'));
@@ -565,6 +566,7 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
                 const max = slotMax(app, i, chosen?.maxImages ?? 1);
                 const templates = stockGroups(s, have).length > 0;
                 const offersModels = s.aiModels && aiModels.length > 0;
+                if (s.mask) return <MaskSlot key={s.inputLabel} label={s.label} empty={s.empty} photo={images[i - 1]![0]} mask={images[i]![0]} busy={busy} onMask={(img) => setImages((cur) => cur.map((list, j) => (j === i ? (img ? [img] : []) : list)))} />;
                 return (
                   <Slot
                     key={s.inputLabel}
@@ -980,7 +982,8 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
               <PromptComposer
                 id={promptId}
                 label={app.prompt === 'background' ? 'Mô tả nền' : 'Mô tả'}
-                optional
+                optional={app.prompt !== 'required'}
+                required={app.prompt === 'required'}
                 feature={app.feature}
                 value={prompt}
                 onChange={setPrompt}

@@ -1,0 +1,101 @@
+import { expect, type Page, test } from '@playwright/test';
+import sharp from 'sharp';
+import { signIn } from './support.test';
+
+// The paint-to-fix app on the real Bria GenFill row (migration 0135, fal: the page shows its $0.04, and the e2e worker has no fal adapter, so a Run is posted, stored and released): the member
+// opens the painter on an uploaded photo, paints a stroke with the mouse, and "Xong" puts the mask, white where painted and the photo's own size, in the second slot.
+const runButton = (page: Page) => page.getByRole('button', { name: /^Chạy(?! lại)/ }); // not a History card's rerun button
+const reason = (page: Page) => page.locator('.form-message').getByRole('status');
+const photoSlot = (page: Page) => page.getByRole('group', { name: 'Ảnh cần sửa', exact: true });
+const maskSlot = (page: Page) => page.getByRole('group', { name: 'Vùng cần sửa', exact: true });
+
+test('area fix: the mask slot waits for the photo, the painter paints a mask the photo’s size, and a Run sends the photo, the mask and the member’s words as they are', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page, 'areaa');
+  await page.goto('/apps');
+  await page.getByRole('list', { name: 'Danh sách ứng dụng' }).getByRole('link').filter({ hasText: 'Sửa bằng cọ' }).click();
+  await expect(page).toHaveURL(/\/apps\/area-fix$/);
+
+  // Before a photo: both slots, the painter's button off, Run waiting for the photo; the prompt is required, so its box carries no optional note.
+  await expect(photoSlot(page)).toBeVisible();
+  await expect(maskSlot(page)).toBeVisible();
+  await expect(maskSlot(page).getByRole('button', { name: 'Thêm ảnh trước, rồi tô lên chỗ cần sửa' })).toBeDisabled();
+  await expect(reason(page)).toHaveText('Tải lên ảnh: Ảnh cần sửa.');
+  await expect(runButton(page)).toBeDisabled();
+  await expect(page.getByLabel('Mô tả', { exact: true })).toHaveAttribute('placeholder', 'Ví dụ: chữ VET GROUP in phẳng màu trắng, đúng như ảnh gốc');
+
+  const [width, height] = [240, 160];
+  const photo = await sharp({ create: { width, height, channels: 3, background: '#c8102e' } }).png().toBuffer();
+  await page.getByLabel('Ảnh cần sửa bằng cọ', { exact: true }).setInputFiles({ name: 'tee.png', mimeType: 'image/png', buffer: photo });
+  await expect(photoSlot(page).getByRole('img', { name: 'tee.png' })).toBeVisible();
+  await expect(reason(page)).toHaveText('Tô vùng cần sửa trên ảnh.');
+
+  // The painter: a heading, real buttons, the brush sizes; "Xong" waits for a stroke, and a stroke can be undone.
+  const open = maskSlot(page).getByRole('button', { name: 'Tô vùng cần sửa' });
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: 'Tô vùng cần sửa' });
+  await expect(dialog.getByRole('heading', { name: 'Tô vùng cần sửa' })).toBeVisible();
+  await expect(dialog.getByRole('radiogroup', { name: 'Cỡ cọ' }).getByRole('radio')).toHaveCount(3);
+  await expect(dialog.getByRole('button', { name: 'Xong' })).toBeDisabled();
+  const canvas = dialog.getByRole('img', { name: 'Ảnh cần sửa, tô lên vùng cần sửa' });
+  await expect(canvas).toBeVisible();
+  const box = (await canvas.boundingBox())!;
+  const at = (x: number, y: number) => [box.x + box.width * x, box.y + box.height * y] as const;
+  await page.mouse.move(...at(0.3, 0.5));
+  await page.mouse.down();
+  await page.mouse.move(...at(0.5, 0.5), { steps: 5 });
+  await page.mouse.move(...at(0.7, 0.5), { steps: 5 });
+  await page.mouse.up();
+  await expect(dialog.getByRole('button', { name: 'Xoá nét cuối' })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Xoá nét cuối' }).click();
+  await expect(dialog.getByRole('button', { name: 'Xong' })).toBeDisabled();
+  await page.mouse.move(...at(0.3, 0.5));
+  await page.mouse.down();
+  await page.mouse.move(...at(0.7, 0.5), { steps: 10 });
+  await page.mouse.up();
+  await dialog.getByRole('button', { name: 'Xong' }).click();
+  await expect(dialog).toBeHidden();
+
+  // The mask is in the second slot, and Run now waits for the words.
+  await expect(maskSlot(page).getByRole('img', { name: 'Vùng đã tô, màu trắng' })).toBeVisible();
+  await expect(reason(page)).toHaveText('Nhập điều cần vẽ ở vùng đã tô.');
+  await expect(runButton(page)).toBeDisabled();
+  const words = 'chữ VET GROUP in phẳng màu trắng';
+  await page.getByLabel('Mô tả', { exact: true }).fill(words);
+  await expect(reason(page)).toHaveCount(0);
+  await expect(runButton(page)).toBeEnabled();
+  await expect(runButton(page)).toContainText('$0.04');
+
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/jobs');
+  await runButton(page).click();
+  const body = (await sent).postDataJSON() as { feature: string; assetIds: string[]; prompt: string; ratio: string; params: Record<string, string> };
+  expect([body.feature, body.assetIds.length, body.prompt, body.ratio, body.params]).toEqual(['area_fix', 2, words, 'auto', { resolution: '1K', brief: words }]);
+
+  // The stored mask is the photo's size and two-tone: white on the stroke, black away from it.
+  const mask = await (await page.request.get(`/api/assets/${body.assetIds[1]}/content`)).body();
+  const { data, info } = await sharp(mask).greyscale().raw().toBuffer({ resolveWithObject: true });
+  const pixel = (x: number, y: number) => data[Math.round(y * (info.height - 1)) * info.width + Math.round(x * (info.width - 1))];
+  expect([info.width, info.height, pixel(0.5, 0.5), pixel(0.05, 0.05), pixel(0.5, 0.95)]).toEqual([width, height, 255, 0, 0]);
+});
+
+test('area fix: another photo, or none, takes the painted mask away', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page, 'areaa');
+  await page.goto('/apps/area-fix');
+  const photo = await sharp({ create: { width: 120, height: 80, channels: 3, background: '#2a6f4e' } }).png().toBuffer();
+  await page.getByLabel('Ảnh cần sửa bằng cọ', { exact: true }).setInputFiles({ name: 'first.png', mimeType: 'image/png', buffer: photo });
+  await maskSlot(page).getByRole('button', { name: 'Tô vùng cần sửa' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Tô vùng cần sửa' });
+  const canvas = dialog.getByRole('img', { name: 'Ảnh cần sửa, tô lên vùng cần sửa' });
+  await expect(canvas).toBeVisible();
+  const box = (await canvas.boundingBox())!;
+  // A tap paints a dot.
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await dialog.getByRole('button', { name: 'Xong' }).click();
+  await expect(maskSlot(page).getByRole('img', { name: 'Vùng đã tô, màu trắng' })).toBeVisible();
+
+  await photoSlot(page).getByRole('button', { name: 'Bỏ ảnh first.png' }).click();
+  await expect(maskSlot(page).getByRole('img')).toHaveCount(0);
+  await expect(maskSlot(page).getByRole('button', { name: 'Thêm ảnh trước, rồi tô lên chỗ cần sửa' })).toBeDisabled();
+  await expect(reason(page)).toHaveText('Tải lên ảnh: Ảnh cần sửa.');
+});
