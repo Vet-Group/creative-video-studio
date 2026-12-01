@@ -592,7 +592,9 @@ dialog.modal.jobs-drawer[open] { animation: jobs-drawer-in .28s cubic-bezier(.2,
 .qc-flag :is(p, ul) { margin: 0; }
 .qc-flag ul { padding-left: 18px; }
 .qc-flag .job-reuse { height: 44px; } /* the card's one paid action on a flagged result: a full tap at every width */
-.image-viewer-qc { width: max-content; max-width: calc(100% - 32px); text-align: center; }
+/* The viewer's product-check note takes its own row under the picture instead of lying over it (it can name the very detail it covers). */
+.image-viewer .modal-body:has(> .image-viewer-qc) { grid-template-rows: minmax(0, 1fr) auto; }
+.image-viewer-note.image-viewer-qc { position: static; justify-self: center; width: max-content; max-width: calc(100% - 32px); margin: 8px 16px max(12px, env(safe-area-inset-bottom)); transform: none; font-size: 13px; text-align: center; }
 .job-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border); }
 .job-actions .icon-button, .reframe .icon-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); }
 .job-reuse { display: flex; align-items: center; justify-content: center; gap: 6px; height: 36px; border-radius: 8px; background: var(--fill); color: var(--ink-strong); font-size: 12px; font-weight: 500; text-decoration: none; }

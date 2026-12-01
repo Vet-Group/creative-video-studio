@@ -165,7 +165,11 @@ export function ImageViewer({ src, alt, placeholder, downloadId, note, onPrev, o
           Không tải xuống được.
         </p>
       ) : (
-        note && <p className="image-viewer-note image-viewer-qc">{note}</p>
+        note && (
+          <p className="image-viewer-note image-viewer-qc" role="status">
+            {note}
+          </p>
+        )
       )}
     </Modal>
   );
