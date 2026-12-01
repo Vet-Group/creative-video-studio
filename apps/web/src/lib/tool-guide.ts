@@ -179,6 +179,7 @@ export const START_JOBS: { title: string; get: string; href: string; art: string
   { title: 'Bộ ảnh listing', get: 'Tải 1 ảnh, nhận ảnh nền trắng, lifestyle, cận cảnh', href: '/apps/listing-set', art: 'app-listing-set', icon: 'list' },
   { title: 'Mockup hàng loạt', get: 'Tải 1 thiết kế, nhận mockup áo, cốc, chăn…', href: '/apps/mockup-pack', art: 'app-mockup-pack', icon: 'apps' },
   { title: 'Làm giống video mẫu', get: 'Đưa 1 video mẫu và 1 ảnh, nhận video tương tự', href: '/apps/smart-remake', art: 'app-smart-remake', icon: 'film' },
+  { title: 'Video kể chuyện cho sản phẩm', get: 'Tải 1 ảnh, viết ý tưởng, nhận video nhiều cảnh', href: '/apps/storyboard-video', art: 'app-storyboard-video', icon: 'film' },
   { title: 'Ảnh người mẫu mặc sản phẩm', get: 'Tải 1 ảnh áo, nhận ảnh người mẫu mặc nó', href: '/try-on', art: 'feature-try-on', icon: 'tryon' },
   { title: 'Ảnh sản phẩm ở bối cảnh mới', get: 'Tải 1 ảnh, mô tả cảnh, nhận ảnh sản phẩm trong cảnh đó', href: '/image-generation', art: 'feature-image-generation', icon: 'image' },
   { title: 'Video người thật giới thiệu', get: 'Ảnh người mẫu và ảnh sản phẩm, nhận clip khoe sản phẩm', href: '/marketing-studio', art: 'feature-marketing-studio', icon: 'megaphone' },

@@ -10,9 +10,10 @@ import type { AppConfig } from '@/lib/apps';
 import type { QcView } from '@/lib/qc';
 import { confirmRun, usd } from '@/lib/run-guard';
 import { NARROW, useMediaQuery } from '@/lib/use-media-query';
+import { useSamples, versionedSample } from '@/lib/use-samples';
 import { AppAbout, AppArt, AppHeader, TAB_LABEL } from './AppPage';
 import { confirmDialog } from './Confirm';
-import { type Img, Slot, uploadError, uploadImages, WorkTabs } from './image-tools';
+import { copyError, copySamples, type Img, Slot, uploadError, uploadImages, WorkTabs } from './image-tools';
 import { JobFailureNote } from './JobFailure';
 import { ListSkeleton } from './ListSkeleton';
 import { LoadError } from './LoadError';
@@ -20,8 +21,18 @@ import { ModelPicker } from './ModelPicker';
 import { QcFlag } from './QcFlag';
 import s from './StoryboardApp.module.css';
 
-type BoardTab = 'create' | 'history' | 'about';
-const LABEL: Record<BoardTab, string> = { create: TAB_LABEL.create, history: TAB_LABEL.history, about: TAB_LABEL.about };
+type BoardTab = 'create' | 'history' | 'examples' | 'about';
+const LABEL: Record<BoardTab, string> = { create: TAB_LABEL.create, history: TAB_LABEL.history, examples: TAB_LABEL.examples, about: TAB_LABEL.about };
+
+/** The Examples tab's one fixed sample (owner, 2026-12-01): a joined video, its product photo and its idea, as uploaded samples (lib/samples.ts). The tab waits for the clip. */
+export const STORYBOARD_EXAMPLE = {
+  video: 'storyboard-video-example-1.mp4',
+  poster: 'storyboard-video-example-1.jpg',
+  product: 'storyboard-video-example-1-input.jpg',
+  idea: 'Áo nỉ xanh rêu cho một ngày dạo phố mùa đông: ấm, mềm, dễ phối đồ, hợp đi cà phê cuối tuần.',
+  aspect: '16:9',
+  meta: 'Ngang 16:9 · 4 cảnh × 6 giây · Veo 3.1 Lite',
+};
 const ASPECTS = [
   { id: '9:16', label: 'Dọc 9:16' },
   { id: '1:1', label: 'Vuông 1:1' },
@@ -143,6 +154,7 @@ const syncUrl = (slug: string, id: string | null) => window.history.replaceState
 /** `initialBoard`: a board to open again (?board=). `isAdmin`: a failed job's raw error is shown to an Admin. */
 export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: AppConfig; initialBoard?: string; isAdmin?: boolean }) {
   const narrow = useMediaQuery(NARROW);
+  const have = useSamples();
   const [tab, setTab] = useState<BoardTab | null>(null);
   const [boardId, setBoardId] = useState<string | null>(initialBoard ?? null);
   const [board, setBoard] = useState<Board | null>(null);
@@ -260,6 +272,23 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
     }
   }
 
+  /** Fills the form from the example: its product photo copied as the member's own input, its idea and its frame. */
+  async function pickExample() {
+    setBoardId(null);
+    if (narrow) setTab('create');
+    setError('');
+    setBusy(true);
+    try {
+      setPhoto(await copySamples([STORYBOARD_EXAMPLE.product], 'product'));
+      setIdea(STORYBOARD_EXAMPLE.idea);
+      setAspect(STORYBOARD_EXAMPLE.aspect);
+    } catch (e) {
+      setError(copyError(e, 'Không dùng được ví dụ này, hãy thử lại.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function write() {
     setBusy(true);
     setError('');
@@ -286,8 +315,9 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
     return true;
   }
 
-  const tabs: BoardTab[] = narrow ? ['create', 'history', 'about'] : ['history', 'about'];
-  const shown: BoardTab = narrow ? (tab ?? 'create') : tab === 'history' ? tab : 'about';
+  const example = have.has(STORYBOARD_EXAMPLE.video);
+  const tabs: BoardTab[] = [...(narrow ? (['create'] as const) : []), 'history', ...(example ? (['examples'] as const) : []), 'about'];
+  const shown: BoardTab = narrow ? (tab ?? 'create') : tab === 'history' || (tab === 'examples' && example) ? tab : 'about';
   const panel = shown === 'create' ? 'about' : shown;
   const writeReason = photo.length === 0 ? 'Thêm 1 ảnh sản phẩm.' : idea.trim() === '' ? 'Viết vài dòng ý tưởng cho video.' : null;
 
@@ -379,10 +409,40 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
               // On a phone the form is its own tab: open it first, then focus the idea once it has rendered.
               onStart={() => (narrow && setTab('create'), requestAnimationFrame(() => document.getElementById(ideaId)?.focus()))}
             />
+          ) : shown === 'examples' ? (
+            <StoryboardExamples busy={busy} onPick={() => void pickExample()} />
           ) : (
             <AppAbout app={app} />
           )}
         </div>
+      </div>
+    </section>
+  );
+}
+
+/** The Examples tab: the example's video, its product photo and idea, and a button that fills the form from them once the photo sample is uploaded. */
+export function StoryboardExamples({ busy, onPick }: { busy: boolean; onPick: () => void }) {
+  const have = useSamples();
+  const ex = STORYBOARD_EXAMPLE;
+  return (
+    <section aria-labelledby="storyboard-examples">
+      <h2 id="storyboard-examples" className={s.listTitle}>
+        Video ví dụ
+      </h2>
+      <div className={s.item}>
+        <video src={versionedSample(`/api/samples/${ex.video}`)} poster={have.has(ex.poster) ? versionedSample(`/api/samples/${ex.poster}`) : undefined} controls playsInline preload="metadata" aria-label={`Video ví dụ: ${ex.idea}`} />
+        <div className={s.example}>
+          {have.has(ex.product) && <img src={versionedSample(`/api/samples/${ex.product}`)} alt="Ảnh sản phẩm của ví dụ" width={48} height={48} />}
+          <p className={s.itemIdea}>{ex.idea}</p>
+        </div>
+        <p className="muted">{ex.meta}</p>
+        {have.has(ex.product) && (
+          <div className={s.actions}>
+            <button type="button" disabled={busy} onClick={onPick}>
+              Dùng ví dụ này
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );
