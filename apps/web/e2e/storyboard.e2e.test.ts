@@ -26,9 +26,9 @@ async function stills(page: Page): Promise<void> {
   for (const n of [1, 2, 3]) await expect(page.getByRole('img', { name: `Ảnh cảnh ${n}` })).toBeVisible({ timeout: 90_000 });
 }
 
-/** The serious axe findings once the colours a theme switch fades and the tab panel's fade-in have settled, as apps.e2e waits. */
+/** The serious axe findings once the colours a theme switch fades, the tab panel's fade-in and a toast's fade-in have settled, as apps.e2e waits. */
 const blocking = async (page: Page) => {
-  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition || (a instanceof CSSAnimation && a.animationName === 'panel-in')).map((a) => a.finished.catch(() => {}))));
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition || (a instanceof CSSAnimation && ['panel-in', 'toast-in'].includes(a.animationName))).map((a) => a.finished.catch(() => {}))));
   return (await new AxeBuilder({ page }).exclude('nextjs-portal').analyze()).violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`);
@@ -59,6 +59,8 @@ test('storyboard: write, edit a scene, make and redo stills, then one video join
   await scene(page, 2).getByRole('button', { name: /^Tạo lại ảnh.*\(còn 3 lần\)$/ }).click();
   await expect(scene(page, 2).getByRole('button', { name: /^Tạo lại ảnh.*\(còn 2 lần\)$/ })).toBeVisible({ timeout: 90_000 });
   await expect(page.getByRole('img', { name: 'Ảnh cảnh 2' })).toBeVisible({ timeout: 90_000 });
+  // The redo's done toast comes from the jobs poll, after the board shows the still: the axe checks below wait for it, not run over its fade-in.
+  await expect(page.getByRole('region', { name: 'Thông báo' }).getByText('Ảnh đã xong')).toHaveCount(4, { timeout: 30_000 });
 
   for (const [width, height] of [[390, 844], [820, 1180], [1280, 900]] as const) {
     await page.setViewportSize({ width, height });
