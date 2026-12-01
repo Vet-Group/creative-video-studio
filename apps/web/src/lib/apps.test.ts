@@ -3,7 +3,7 @@ import { FEATURES } from '@cvs/db';
 import { describe, expect, it } from 'vitest';
 import { APP_ABOUT } from './about-apps';
 import { GARMENT_PRESETS, POSE_PRESETS, POSES } from './try-on-stock';
-import { APPS, appBySlug, appInputs, appReason, type AppDraft, BATCH_FEATURES, breedSwapPrompt, cleanName, colorLabel, csvNames, DEFAULT_VIEWS, DOG_BREEDS, filterApps, EDIT_BACKGROUNDS, HOOK_EFFECTS, hookEffect, hookEffectPrompt, hookReason, isBatchId, isHexColor, isNewApp, itemLabel, itemPrompt, JOB_APPS, jobImages, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, MAX_MODELS, MAX_PICTURES, MAX_POSES, MOCKUP_PRODUCTS, mockupPrompt, motionReason, nameColumn, nameOk, nameSwapPrompt, OWN_POSE, parseHexColor, parseNames, PET_STYLES, petPortraitPrompt, POSE_BACKGROUNDS, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt, REF_POSE, relatedApps, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, videoEditPrompt, videoEditReason, VIEW_LABELS, visibleApps } from './apps';
+import { APPS, appBySlug, appInputs, appReason, type AppDraft, BATCH_FEATURES, breedSwapPrompt, cleanName, colorLabel, csvNames, DEFAULT_VIEWS, DOG_BREEDS, filterApps, EDIT_BACKGROUNDS, HOOK_EFFECTS, hookEffect, hookEffectPrompt, hookReason, isBatchId, isHexColor, isNewApp, itemLabel, itemPrompt, JOB_APPS, jobImages, KEEP_MODEL, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, MAX_MODELS, MAX_PICTURES, MAX_POSES, MOCKUP_PRODUCTS, mockupPrompt, motionReason, nameColumn, nameOk, nameSwapPrompt, OWN_POSE, parseHexColor, parseNames, PET_STYLES, petPortraitPrompt, POSE_BACKGROUNDS, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt, REF_POSE, relatedApps, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, videoEditPrompt, videoEditReason, VIEW_LABELS, visibleApps } from './apps';
 import { byPacks, PACKS, packState } from './seasons';
 
 const img = (id: string) => ({ id });
@@ -677,6 +677,9 @@ describe('the batch apps', () => {
     expect(itemPrompt('pose_generator', { poseText: 'ngồi trên ghế gỗ' })).toBe(posePrompt('ngồi trên ghế gỗ'));
     expect(itemPrompt('product_recolor', { color: '#111111' })).toBe(recolorPrompt('#111111'));
     expect(itemPrompt('listing_set', { shot: 'gift' })).toBe(listingShotPrompt('gift'));
+    expect(itemPrompt('listing_set', { shot: 'gift' }, false, 'nano-banana-2.1')).toBe(listingShotPrompt('gift'));
+    expect(itemPrompt('listing_set', { shot: 'gift' }, false, KEEP_MODEL)).toBe(LISTING_SHOTS.find((s) => s.id === 'gift')!.scene);
+    expect(LISTING_SHOTS.filter((s) => s.redraws).map((s) => s.id)).toEqual(['detail', 'in-hand', 'in-use', 'unboxing']); // the shots the keep-exactly model cannot make
     expect(itemPrompt('multi_angle', { view: 'back' })).toBeUndefined();
     expect(itemPrompt('reframe', {})).toBeUndefined();
   });

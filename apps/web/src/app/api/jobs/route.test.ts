@@ -18,7 +18,7 @@ const { GET: listJobs, POST } = await import('./route');
 const { GET } = await import('../stores/route');
 const { settle } = await import('@cvs/core/ledger');
 const { FEATURE_PROMPTS } = await import('@cvs/core/models');
-const { breedSwapPrompt, itemLabel, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, mockupPrompt, nameSwapPrompt, petPortraitPrompt, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt } = await import('@/lib/apps');
+const { breedSwapPrompt, itemLabel, KEEP_MODEL, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, mockupPrompt, nameSwapPrompt, petPortraitPrompt, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt } = await import('@/lib/apps');
 const { forgetFalBalance } = await import('@/lib/provider-credit');
 
 const PASSWORD = 'correct-horse-battery';
@@ -1108,6 +1108,27 @@ describe('POST /api/jobs for an image feature', () => {
       const count = await jobCount();
       expect((await post(gift, 1)).error).toBe('a listing set Run (params.batch) takes at most 15 pictures');
       expect(await jobCount()).toBe(count);
+    });
+
+    test('the listing set on the keep-exactly model (migration 0134) takes the scene alone as its prompt, and no shot that redraws the product', async () => {
+      const was = (await pool.query(`select enabled, features from model_configs where id = $1`, [KEEP_MODEL])).rows[0];
+      expect(was.features).toContain('listing_set');
+      await pool.query(`update model_configs set enabled = true where id = $1`, [KEEP_MODEL]);
+      try {
+        const post = await runner('listing_set', 1);
+        const keep = (shot: string, prompt = listingShotPrompt(shot, true)) => post({ modelId: KEEP_MODEL, prompt, params: { resolution: '1K', shot, batch: BATCH } });
+        expect(listingShotPrompt('gift', true)).toBe(LISTING_SHOTS.find((s) => s.id === 'gift')!.scene);
+        const before = await jobCount();
+        for (const shot of ['detail', 'in-hand', 'in-use', 'unboxing']) expect([shot, (await keep(shot)).error]).toEqual([shot, 'this shot redraws the product: the keep-exactly model cannot make it']);
+        expect((await keep('gift', listingShotPrompt('gift'))).error).toBe('the prompt must be the one the shot makes'); // the redraw prompt is not the keep one
+        expect(await jobCount()).toBe(before);
+        const ok = await keep('christmas');
+        expect([ok.status, ok.job?.model, ok.job?.prompt]).toEqual([201, KEEP_MODEL, LISTING_SHOTS.find((s) => s.id === 'christmas')!.scene]);
+        // Another model still takes the full prompt only.
+        expect((await post({ prompt: listingShotPrompt('gift', true), params: { resolution: '1K', shot: 'gift', batch: BATCH } })).error).toBe('the prompt must be the one the shot makes');
+      } finally {
+        await pool.query(`update model_configs set enabled = $1 where id = $2`, [was.enabled, KEEP_MODEL]);
+      }
     });
 
     test("History's list carries a product recolor job's colour and a listing set job's shot, which title its card", async () => {

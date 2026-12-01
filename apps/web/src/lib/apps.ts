@@ -806,18 +806,19 @@ export function recolorPrompt(hex: string): string {
 }
 
 /** The shots of the listing set, in the page's two groups: the id a job keeps as `params.shot`, the page's label and the English scene its prompt takes;
- * a seasonal shot's packs (lib/seasons.ts) order and filter the group. Ids are kept forever: History labels old jobs by them. */
-export const LISTING_SHOTS: { id: string; label: string; group: 'basic' | 'seasonal'; scene: string; packs?: PackId[] }[] = [
+ * a seasonal shot's packs (lib/seasons.ts) order and filter the group; `redraws` marks a shot that must redraw the product (a close-up, hands, a person, a box),
+ * which the keep-exactly model (KEEP_MODEL) cannot make. Ids are kept forever: History labels old jobs by them. */
+export const LISTING_SHOTS: { id: string; label: string; group: 'basic' | 'seasonal'; scene: string; packs?: PackId[]; redraws?: true }[] = [
   { id: 'white', label: 'Nền trắng', group: 'basic', scene: 'an Amazon main image, with the product alone, centered, on a pure white (#FFFFFF) background, filling about 85% of the frame, with no props, no text and no other objects' },
   { id: 'lifestyle', label: 'Lifestyle trong nhà', group: 'basic', scene: 'a lifestyle shot in a bright, tasteful home interior where the product is naturally used, placed naturally on a surface in soft daylight, the background softly out of focus' },
-  { id: 'detail', label: 'Cận cảnh chi tiết', group: 'basic', scene: "a close-up detail shot of the product's print, material and finish, filling the frame, showing the texture and print quality up close" },
+  { id: 'detail', label: 'Cận cảnh chi tiết', group: 'basic', redraws: true, scene: "a close-up detail shot of the product's print, material and finish, filling the frame, showing the texture and print quality up close" },
   { id: 'flat-lay', label: 'Flat lay', group: 'basic', scene: 'a flat lay photographed from directly above on a clean neutral surface, with a few small, tasteful props around the product that do not cover it' },
-  { id: 'in-hand', label: 'Cầm trên tay', group: 'basic', scene: "the product held in a person's hands, only the hands and wrists in view, so its real size is clear, against a softly blurred background" },
+  { id: 'in-hand', label: 'Cầm trên tay', group: 'basic', redraws: true, scene: "the product held in a person's hands, only the hands and wrists in view, so its real size is clear, against a softly blurred background" },
   { id: 'gift', label: 'Gói quà', group: 'basic', scene: 'the product presented as a gift, beside an open gift box with tissue paper and a ribbon on a table, the product fully visible' },
   { id: 'outdoor', label: 'Ngoài trời', group: 'basic', scene: 'an outdoor shot in natural daylight in a fitting setting such as a garden, park or patio, the background softly out of focus' },
-  { id: 'in-use', label: 'Trên người mẫu / đang dùng', group: 'basic', scene: 'the product worn or used naturally by a person in a realistic everyday moment, clearly visible and in focus' },
+  { id: 'in-use', label: 'Trên người mẫu / đang dùng', group: 'basic', redraws: true, scene: 'the product worn or used naturally by a person in a realistic everyday moment, clearly visible and in focus' },
   { id: 'studio-color', label: 'Nền màu studio tối giản', group: 'basic', scene: 'a minimal studio shot on a seamless backdrop of one soft, muted solid color that suits the product, with soft even light, a soft shadow and no props' },
-  { id: 'unboxing', label: 'Mở hộp', group: 'basic', scene: 'an unboxing moment: the product being lifted out of an open shipping box with tissue paper, on a table, seen from slightly above' },
+  { id: 'unboxing', label: 'Mở hộp', group: 'basic', redraws: true, scene: 'an unboxing moment: the product being lifted out of an open shipping box with tissue paper, on a table, seen from slightly above' },
   { id: 'christmas', label: 'Giáng sinh', group: 'seasonal', packs: ['christmas'], scene: 'a cozy Christmas setting with a decorated tree, warm string lights and a few wrapped presents around the product, nothing covering it' },
   { id: 'autumn', label: 'Halloween / mùa thu', group: 'seasonal', packs: ['halloween', 'thanksgiving'], scene: 'a cozy autumn and Halloween setting with pumpkins, fallen leaves and warm light around the product' },
   { id: 'valentine', label: 'Valentine', group: 'seasonal', packs: ['valentines'], scene: "a romantic Valentine's Day setting in soft pink and red tones, with a few roses and small hearts around the product" },
@@ -849,8 +850,13 @@ export const LISTING_SHOTS: { id: string; label: string; group: 'basic' | 'seaso
   { id: 'faith', label: 'Đức tin Cơ Đốc', group: 'seasonal', packs: ['faith'], scene: 'a peaceful sunrise setting with a plain empty wooden cross on a hill and white lilies softly out of focus behind the product' },
 ];
 
-/** The prompt of one listing set job: the product of the photo, reproduced exactly, in the scene of `shot` (an id of LISTING_SHOTS). POST /api/jobs takes no other. */
-export const listingShotPrompt = (shot: string): string =>
+/** The listing set's keep-exactly model (migration 0134): Bria Background Replace keeps the photo's own product pixels and draws only the scene, so its prompt is the scene alone. */
+export const KEEP_MODEL = 'bria-background-replace';
+
+/** The prompt of one listing set job: the product of the photo, reproduced exactly, in the scene of `shot` (an id of LISTING_SHOTS); with `keep` (the job runs on
+ * KEEP_MODEL) only the scene. POST /api/jobs takes no other. */
+export const listingShotPrompt = (shot: string, keep = false): string =>
+  keep ? LISTING_SHOTS.find((s) => s.id === shot)!.scene :
   `Make a professional e-commerce listing photo of the product in [Image1]: ${LISTING_SHOTS.find((s) => s.id === shot)!.scene}. ` +
   'Reproduce the product exactly as it is in [Image1]: the same shape, proportions, colors, material, print, text and spelling, logo and every detail, not redrawn, restyled, recolored, mirrored or simplified. ' +
   'Show a single one of this product, in sharp focus, photorealistic, with natural light and shadows. Do not add any other text, logos, watermarks, price tags or badges.';
@@ -1033,15 +1039,15 @@ export const itemLabel = (p: BatchItem): string | null =>
   null;
 
 /** The prompt of one job of an app that writes its own (breed swap, pet portrait, mockup pack, name swap, pose generator, product recolor, listing set, hook effect, a video edit's quick edit), which POST /api/jobs holds the job to; undefined for any other app.
- * `blank`: the mockup pack's job has the member's blank product photo. */
-export function itemPrompt(feature: string, p: BatchItem, blank = false): string | undefined {
+ * `blank`: the mockup pack's job has the member's blank product photo; `modelId`: the job's model (the listing set's KEEP_MODEL takes the scene alone). */
+export function itemPrompt(feature: string, p: BatchItem, blank = false, modelId = ''): string | undefined {
   if (feature === 'breed_swap') return breedSwapPrompt(p.breed!);
   if (feature === 'pet_portrait') return petPortraitPrompt(p.style!);
   if (feature === 'mockup_pack') return mockupPrompt(p.product!, blank);
   if (feature === 'name_swap') return nameSwapPrompt(p.name!, p.breed ?? undefined);
   if (feature === 'pose_generator') return p.poseRef ? poseRefPrompt(p.background) : posePrompt(poseOf(p.pose)?.words ?? p.poseText!, p.background);
   if (feature === 'product_recolor') return recolorPrompt(p.color!);
-  if (feature === 'listing_set') return listingShotPrompt(p.shot!);
+  if (feature === 'listing_set') return listingShotPrompt(p.shot!, modelId === KEEP_MODEL);
   if (feature === 'hook_effect') return hookEffectPrompt(p.effect ?? '');
   if (feature === 'video_edit') return videoEditPrompt(p);
   return undefined;

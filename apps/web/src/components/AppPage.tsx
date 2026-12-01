@@ -5,7 +5,7 @@ import { FEATURE_PROMPTS, PRODUCT_VIEWS } from '@cvs/core/models';
 import Link from 'next/link';
 import { createContext, type CSSProperties, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import { api, errorText, sendJson } from '@/lib/api';
-import { type AppConfig, appInputs, appMedia, appReason, jobImages, type AppCategory, BATCH_FEATURES, type BatchItem, CATEGORIES, cleanName, colorLabel, DEFAULT_VIEWS, DOG_BREEDS, filterApps, itemLabel, itemPrompt, LISTING_SHOTS, MAX_BATCH, MAX_NAME, MAX_PICTURES, MAX_POSE_TEXT, MAX_POSES, MOCKUP_PRODUCTS, motionReason, OWN_POSE, parseHexColor, parseNames, PET_STYLES, POSE_BACKGROUNDS, POSE_PHOTOS, RECOLOR_COLORS, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, VIEW_LABELS } from '@/lib/apps';
+import { type AppConfig, appInputs, appMedia, appReason, jobImages, type AppCategory, BATCH_FEATURES, type BatchItem, CATEGORIES, cleanName, colorLabel, DEFAULT_VIEWS, DOG_BREEDS, filterApps, itemLabel, itemPrompt, KEEP_MODEL, LISTING_SHOTS, MAX_BATCH, MAX_NAME, MAX_PICTURES, MAX_POSE_TEXT, MAX_POSES, MOCKUP_PRODUCTS, motionReason, OWN_POSE, parseHexColor, parseNames, PET_STYLES, POSE_BACKGROUNDS, POSE_PHOTOS, RECOLOR_COLORS, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, VIEW_LABELS } from '@/lib/apps';
 import type { CustomAppConfig } from '@/lib/custom-apps';
 import { waitLabel } from '@/lib/explore';
 import { parseFashionTraits } from '@/lib/fashion-model';
@@ -246,10 +246,15 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
   const turntableHelpId = useId();
   const hexId = useId();
   const hexErrorId = useId();
+  const keepId = useId();
+  const keepName = useId();
   const { models, failed } = useImageModels(app.feature);
   const count = jobImages(app, images) + (poseRefs.length > 0 ? 1 : 0); // a pose photo job sends the person and the picture
-  const pick = useImageChoice(models, Math.max(1, count));
+  // The listing set's keep-exactly model is chosen by its own switch, never automatically or in the model picker.
+  const pick = useImageChoice(models, Math.max(1, count), '', (m) => !(app.shots && m.id === KEEP_MODEL));
   const { chosen } = pick;
+  const keepRow = app.shots ? models?.find((m) => m.id === KEEP_MODEL) : undefined;
+  const keep = !!keepRow && pick.modelId === KEEP_MODEL;
   // The saved AI models a slot offers (the pose generator's model photo), as Try On's model picker does.
   const aiModels = usable(useFashionModels(app.slots.some((s) => s.aiModels)).models ?? []);
   // The pose pictures' gender: the member's choice, else the photo's (a catalog portrait's, a saved AI model's), else the first one with pictures, as Try On's pose step.
@@ -359,7 +364,7 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
   // Background Changer: a reference photo stands in for the description, whose box is off meanwhile; its words stay in the box's state but are not used.
   const reference = app.prompt === 'background' && images[1]!.length > 0;
   const used = reference ? '' : prompt;
-  const reason = (recall.answered ? null : 'Đang tải cài đặt đã dùng...') ?? appReason(app, { images, prompt: used, models: chosen ? [chosen] : models === null ? null : [], failed, views: views.length, breeds: breeds.length, styles: styles.length, products: products.length, names, poses: posesPicked, colors: colors.length, shots: shots.length, poseRefs: poseRefs.length }) ?? (images[0]!.some((m) => poseRefs.some((r) => r.id === m.id)) ? `${POSE_PHOTOS} không được trùng ảnh người mẫu: bỏ một trong hai.` : null) ?? promptTooLong(chosen, used.trim() ? used.trim().length + fixed : 0);
+  const reason = (recall.answered ? null : 'Đang tải cài đặt đã dùng...') ?? appReason(app, { images, prompt: used, models: chosen ? [chosen] : models === null ? null : [], failed, views: views.length, breeds: breeds.length, styles: styles.length, products: products.length, names, poses: posesPicked, colors: colors.length, shots: shots.filter((id) => !(keep && LISTING_SHOTS.find((s) => s.id === id)?.redraws)).length, poseRefs: poseRefs.length }) ?? (images[0]!.some((m) => poseRefs.some((r) => r.id === m.id)) ? `${POSE_PHOTOS} không được trùng ảnh người mẫu: bỏ một trong hai.` : null) ?? promptTooLong(chosen, used.trim() ? used.trim().length + fixed : 0);
   const canRun = reason === null && !busy;
   /** What Run sends: the app's fixed instruction, with or replaced by the member's words as POST /api/jobs composes it. */
   const sent = basePrompt(app.feature, appInputs(app, { images, prompt: used }).prompt);
@@ -388,7 +393,7 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
               : app.colors
                 ? colors.map((color) => ({ color })) // in the order picked
                 : app.shots
-                  ? LISTING_SHOTS.filter((s) => shots.includes(s.id)).map((s) => ({ shot: s.id }))
+                  ? LISTING_SHOTS.filter((s) => shots.includes(s.id) && !(keep && s.redraws)).map((s) => ({ shot: s.id }))
                   : app.bulk
                     ? images[0]!.map(() => ({})) // one job per photo of the first slot
                     : [{}];
@@ -402,7 +407,7 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
   const priced = runs.length > 0 && !namesProblem;
   const estimate = batchApp ? (priced ? runTotal(pick.estimate, runs.length) : undefined) : pick.estimate;
   // The item prompts differ only in their item, so the preview shows the first one.
-  const first = runs[0] && itemPrompt(app.feature, runs[0], blank);
+  const first = runs[0] && itemPrompt(app.feature, runs[0], blank, pick.modelId);
   const prompts = first ? [first] : sent ? [sent] : [];
   const runCost = priced && pick.estimate !== undefined && (
     <p className="help" role="status">
@@ -477,7 +482,7 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
     const batch = batchApp ? crypto.randomUUID() : undefined; // one id on every job of this Run, by which History's Reuse and "Chọn cả lô" find it again
     try {
       for (const [n, one] of runs.entries()) {
-        const own = itemPrompt(app.feature, one, blank);
+        const own = itemPrompt(app.feature, one, blank, pick.modelId);
         const inputs = appInputs(app, { images: app.bulk ? images.map((list, i) => (i === 0 ? [list[Math.floor(n / perPhoto)]!] : list)) : images, prompt: used });
         const body = {
           feature: app.feature,
@@ -608,7 +613,7 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
               onClose={() => setPicker(null)}
             />
 
-            {models && models.length > 1 && <ModelPicker models={pick.options} value={pick.modelId} onChange={pick.setModelId} />}
+            {models && models.length > 1 && !keep && <ModelPicker models={app.shots ? pick.options.filter((o) => o.id !== KEEP_MODEL) : pick.options} value={pick.modelId} onChange={pick.setModelId} />}
 
             {app.views && (
               <div className="field">
@@ -873,7 +878,30 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
 
             {app.shots && (
               <>
-                <ItemChecks label="Cảnh cơ bản" items={LISTING_SHOTS.filter((s) => s.group === 'basic')} picked={shots} onChange={setShots} />
+                {/* Keep exactly: the product's own pixels with only a new scene drawn around them (KEEP_MODEL); the shots that must redraw the product are left out. */}
+                {keepRow && (
+                  <div className="field">
+                    <span id={keepId} className="field-label">
+                      Cách tạo ảnh
+                    </span>
+                    <div className="segmented theme-choice" role="radiogroup" aria-labelledby={keepId}>
+                      <label>
+                        <input type="radio" name={keepName} checked={!keep} disabled={busy} onChange={() => pick.setModelId('')} />
+                        AI vẽ lại cả ảnh
+                      </label>
+                      <label>
+                        <input type="radio" name={keepName} checked={keep} disabled={busy} onChange={() => pick.setModelId(KEEP_MODEL)} />
+                        Giữ y nguyên sản phẩm
+                      </label>
+                    </div>
+                    <p className="help">
+                      {keep
+                        ? 'AI chỉ vẽ bối cảnh mới quanh sản phẩm: sản phẩm, hình in và chữ giữ đúng từng điểm ảnh của ảnh gốc, cả người đang mặc hay cầm sản phẩm trong ảnh. Không có các cảnh phải vẽ lại sản phẩm: cận cảnh, cầm trên tay, trên người mẫu, mở hộp.'
+                        : 'AI vẽ lại cả ảnh nên cảnh đa dạng hơn, nhưng hình in hoặc chữ đôi khi bị lệch. Cần đúng từng chi tiết thì chọn Giữ y nguyên sản phẩm.'}
+                    </p>
+                  </div>
+                )}
+                <ItemChecks label="Cảnh cơ bản" items={LISTING_SHOTS.filter((s) => s.group === 'basic' && !(keep && s.redraws))} picked={shots} onChange={setShots} />
                 {packs && <PackChips chips={packs.chips} more={packs.more} value={pack} onChange={setPack} />}
                 {/* Every seasonal shot, those in season first: with no pack the rest fold behind one button (a picked or refilled shot stays out); a pack filters, keeping the picked ones. */}
                 <ItemChecks
