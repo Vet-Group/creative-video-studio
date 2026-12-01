@@ -10,7 +10,7 @@ import type { AppConfig } from '@/lib/apps';
 import type { QcView } from '@/lib/qc';
 import { confirmRun, usd } from '@/lib/run-guard';
 import { NARROW, useMediaQuery } from '@/lib/use-media-query';
-import { AppAbout, AppHeader, TAB_LABEL } from './AppPage';
+import { AppAbout, AppArt, AppHeader, TAB_LABEL } from './AppPage';
 import { confirmDialog } from './Confirm';
 import { type Img, Slot, uploadError, uploadImages, WorkTabs } from './image-tools';
 import { JobFailureNote } from './JobFailure';
@@ -370,7 +370,18 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
         </div>
 
         <div className="side" id={`app-panel-${panel}`} role="tabpanel" aria-labelledby={`app-tab-${panel}`} hidden={narrow && shown === 'create'}>
-          {shown === 'history' ? <BoardList openId={boardId} onOpen={(id) => (setBoardId(id), narrow && setTab('create'))} onRemove={remove} /> : <AppAbout app={app} />}
+          {shown === 'history' ? (
+            <BoardList
+              app={app}
+              openId={boardId}
+              onOpen={(id) => (setBoardId(id), narrow && setTab('create'))}
+              onRemove={remove}
+              // On a phone the form is its own tab: open it first, then focus the idea once it has rendered.
+              onStart={() => (narrow && setTab('create'), requestAnimationFrame(() => document.getElementById(ideaId)?.focus()))}
+            />
+          ) : (
+            <AppAbout app={app} />
+          )}
         </div>
       </div>
     </section>
@@ -591,7 +602,21 @@ export function BoardView({
 type BoardPage = { boards: BoardItem[]; next: string | null };
 
 /** The History tab: the member's boards, newest first, a page at a time (Xem thêm reads the next), each opened again on the form. `initial`: a first page already read. */
-export function BoardList({ openId, onOpen, onRemove, initial = null }: { openId: string | null; onOpen: (id: string) => void; onRemove: (item: BoardItem) => Promise<boolean>; initial?: BoardPage | null }) {
+export function BoardList({
+  app,
+  openId,
+  onOpen,
+  onRemove,
+  onStart,
+  initial = null,
+}: {
+  app: AppConfig;
+  openId: string | null;
+  onOpen: (id: string) => void;
+  onRemove: (item: BoardItem) => Promise<boolean>;
+  onStart: () => void;
+  initial?: BoardPage | null;
+}) {
   const [items, setItems] = useState<BoardItem[] | null>(initial?.boards ?? null);
   const [next, setNext] = useState<string | null>(initial?.next ?? null);
   const [more, setMore] = useState(false);
@@ -624,7 +649,20 @@ export function BoardList({ openId, onOpen, onRemove, initial = null }: { openId
   }
   if (failed && !items) return <LoadError text="Không tải được các kịch bản của bạn." onRetry={() => setTries((t) => t + 1)} />;
   if (!items) return <ListSkeleton text="Đang tải…" />;
-  if (items.length === 0) return <p className="muted">Chưa có kịch bản nào. Viết kịch bản đầu tiên ở khung bên cạnh.</p>;
+  // The empty History of every app page (Shell's HistoryEmpty): the app's card art, what will appear here and a way to the form.
+  if (items.length === 0)
+    return (
+      <div className="library-empty">
+        <AppArt app={app} page />
+        <p className="library-empty-title">Chưa có kịch bản nào.</p>
+        <p className="muted">Mỗi kịch bản bạn viết sẽ hiện ở đây, kèm video sau khi ghép xong.</p>
+        <p className="library-empty-actions">
+          <button type="button" onClick={onStart}>
+            Viết kịch bản đầu tiên
+          </button>
+        </p>
+      </div>
+    );
   return (
     <section aria-labelledby="storyboard-history">
       <h2 id="storyboard-history" className={s.listTitle}>

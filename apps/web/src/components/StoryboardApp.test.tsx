@@ -12,6 +12,7 @@ beforeEach(() => {
   samples.have = new Set();
 });
 
+const app = appBySlug('storyboard-video')!;
 type Scene = Board['scenes'][number];
 const job = (status: string, o: object = {}) =>
   ({ id: `j-${status}`, status, error: null, failureReason: null, resolution: '1K', unbilled: false, outputAssetId: status === 'succeeded' ? 'out' : null, gone: false, qc: null, ...o }) as NonNullable<Scene['imageJob']>;
@@ -144,9 +145,19 @@ describe('review fixes', () => {
 
   test('History pages with Xem thêm while the list has a next page', () => {
     const item = { id: 'b1', idea: 'a hoodie', status: 'draft' as const, scenes: 3, outputAssetId: null, createdAt: '2026-12-01T03:00:00Z' };
-    const list = (next: string | null) => renderToStaticMarkup(<BoardList openId={null} onOpen={() => {}} onRemove={async () => false} initial={{ boards: [item], next }} />);
+    const list = (next: string | null) => renderToStaticMarkup(<BoardList app={app} openId={null} onOpen={() => {}} onRemove={async () => false} onStart={() => {}} initial={{ boards: [item], next }} />);
     expect(list('b1')).toContain('>Xem thêm</button>');
     expect(list(null)).not.toContain('Xem thêm');
+  });
+
+  test('an empty History shows the app card art and a way to the form, as every app page does', () => {
+    const empty = () => renderToStaticMarkup(<BoardList app={app} openId={null} onOpen={() => {}} onRemove={async () => false} onStart={() => {}} initial={{ boards: [], next: null }} />);
+    samples.have = new Set(['app-storyboard-video.jpg', 'app-storyboard-video.mp4']);
+    const html = empty();
+    expect(html).toContain('class="library-empty"');
+    expect(html).toContain('app-storyboard-video.mp4');
+    expect(html).toContain('Chưa có kịch bản nào.');
+    expect(html).toContain('>Viết kịch bản đầu tiên</button>');
   });
 });
 
