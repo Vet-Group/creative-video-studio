@@ -2,7 +2,7 @@ import type { ImageModelConfig } from '@cvs/core/models';
 import type { ImageProvider, ImageSubmitRequest, ProviderStatus } from '@cvs/core/providers';
 import sharp from 'sharp';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { AREA_REF_ENDPOINT, AREA_REF_JOB, createAreaRef, cropBox, cropForModel, parseAreaRefId, pasteBack } from './area-ref';
+import { AREA_REF_ENDPOINT, AREA_REF_JOB, blankPainted, createAreaRef, cropBox, cropForModel, parseAreaRefId, pasteBack } from './area-ref';
 
 const W = 400;
 const H = 300;
@@ -93,6 +93,28 @@ test('cropForModel sends only the framed part of the photo, from a grey or an RG
   half.forEach((v, i) => rgba.fill(v, i * 4, i * 4 + 4));
   const canvas = await sharp(rgba, { raw: { width: W / 2, height: H / 2, channels: 4 } }).png().toBuffer();
   expect(await size(await cropForModel(photo, canvas))).toEqual([144, 104]);
+});
+
+test('cropForModel blanks the painted area with the fabric around it, so the model never sees the wrong print', async () => {
+  // A light grey shirt (W x H) with a black print on 150..250 x 100..200, painted over exactly.
+  const shirt = Buffer.alloc(W * H * 3, 200);
+  for (let y = 120; y < 180; y++) for (let x = 170; x < 230; x++) shirt.fill(0, (y * W + x) * 3, (y * W + x) * 3 + 3);
+  const url = await cropForModel(await png(shirt, W, H, 3), await png(maskRaw(150, 100, 250, 200), W, H, 1));
+  const { data, info } = await rawOf(Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
+  expect([info.width, info.height]).toEqual([164, 164]); // the crop 118..282 x 68..232
+  const at = (x: number, y: number) => [...data.subarray(((y - 68) * info.width + (x - 118)) * info.channels, ((y - 68) * info.width + (x - 118)) * info.channels + 3)];
+  near(at(200, 150), [200, 200, 200]); // where the print was: the fabric
+  near(at(175, 125), [200, 200, 200]);
+  expect(at(125, 75)).toEqual([200, 200, 200]); // the margin is the photo's own
+});
+
+test('blankPainted handles a crop longer than 8000 px (blur sigma within the sharp limit)', async () => {
+  const box = { left: 0, top: 0, width: 9000, height: 2 };
+  const grey = new Uint8Array(9000 * 2);
+  grey.fill(255, 1500, 7500);
+  const rgb = Buffer.alloc(9000 * 2 * 3, 120);
+  await blankPainted(rgb, grey, box, 9000);
+  near([...rgb.subarray(3000 * 3, 3000 * 3 + 3)], [120, 120, 120]);
 });
 
 test('parseAreaRefId reads the photo, mask and fal ids back, fal’s own colons included', () => {
