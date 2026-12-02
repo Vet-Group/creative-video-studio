@@ -15,7 +15,7 @@ import { findChoice } from '@/lib/choices';
 import { providerRefusal, TWIN_REASONS } from '@/lib/job-failure';
 import { qcView } from '@/lib/qc';
 import { jobNeed, offeredNow, retryTwin, servingRow, twinEstimate } from '@/lib/model-twins';
-import { BATCH_FEATURES, cleanName, DOG_BREEDS, EDIT_BACKGROUNDS, HOOK_RATIO, HOOK_SECONDS, hookEffect, isBatchId, isHexColor, itemPrompt, KEEP_MODEL, LISTING_SHOTS, MAX_BATCH, MAX_MODELS, MAX_NAME, MAX_PICTURES, MAX_POSE_TEXT, MAX_POSES, MOCKUP_PRODUCTS, nameOk, PET_STYLES, POSE_BACKGROUNDS, RECOLOR_COLORS } from '@/lib/apps';
+import { ANGLE_GRIDS, BATCH_FEATURES, cleanName, DOG_BREEDS, EDIT_BACKGROUNDS, HOOK_RATIO, HOOK_SECONDS, hookEffect, isBatchId, isHexColor, itemPrompt, KEEP_MODEL, LISTING_SHOTS, MAX_BATCH, MAX_MODELS, MAX_NAME, MAX_PICTURES, MAX_POSE_TEXT, MAX_POSES, MOCKUP_PRODUCTS, nameOk, PET_STYLES, POSE_BACKGROUNDS, RECOLOR_COLORS } from '@/lib/apps';
 import { BRAND_FEATURES, withBrand } from '@/lib/brand';
 import { fashionModelPrompt, mentionsMinor, parseFashionTraits } from '@/lib/fashion-model';
 import { basePrompt } from '@/lib/prompt-limit';
@@ -50,7 +50,7 @@ type Spec = {
   useBrand: boolean;
 };
 /** What the item of each app that writes its own prompt is called, in the refusal of another prompt. */
-const ITEM: Record<string, string> = { breed_swap: 'breed', pet_portrait: 'style', mockup_pack: 'product', name_swap: 'name', pose_generator: 'pose', product_recolor: 'color', listing_set: 'shot', hook_effect: 'effect', video_edit: 'quick edit' };
+const ITEM: Record<string, string> = { breed_swap: 'breed', pet_portrait: 'style', mockup_pack: 'product', name_swap: 'name', pose_generator: 'pose', product_recolor: 'color', listing_set: 'shot', angle_grid: 'grid', hook_effect: 'effect', video_edit: 'quick edit' };
 const bad = (error: string) => Response.json({ error }, { status: 400 });
 
 /** The most of an MP4's `moov` box clipProblem reads: a clip's header is a few hundred KB, so a bigger one is left to fal. */
@@ -140,7 +140,7 @@ export async function GET(request: Request) {
       text: r.params.brief ?? r.params.poseText ?? ((r.feature === 'video' && !r.preset_id) || r.feature === 'image' || (r.feature === 'video_edit' && !r.params.color && !r.params.background && !r.params.swap) ? r.prompt : null), inputAssetIds: r.input_asset_ids,
       traits: r.feature === 'fashion_model' ? (r.params.traits ?? null) : null, garments: r.params.garments ? Number(r.params.garments) : null, format: r.params.format ?? null, roles: r.params.roles ?? null, view: r.params.view ?? null, breed: r.params.breed ?? null, style: r.params.style ?? null, product: r.params.product ?? null, name: r.params.name ?? null,
       // The pose generator's pose (Try On keeps its own pose too, which its card does not name) or its own words.
-      pose: r.feature === 'pose_generator' ? (r.params.pose ?? null) : null, poseText: r.params.poseText ?? null, poseRef: r.params.poseRef ?? null, faceMatch: r.face_match, qc: qcView(r), color: r.params.color ?? null, shot: r.params.shot ?? null, effect: r.params.effect ?? null, background: r.feature === 'video_edit' ? (r.params.background ?? null) : null, batch: r.params.batch ?? null, favorite: r.favorite, estimateUsd: g.workspaceId === COMPANY_WORKSPACE_ID ? r.estimate_usd : null, unbilled: r.unbilled, seamless: r.seamless,
+      pose: r.feature === 'pose_generator' ? (r.params.pose ?? null) : null, poseText: r.params.poseText ?? null, poseRef: r.params.poseRef ?? null, faceMatch: r.face_match, qc: qcView(r), color: r.params.color ?? null, shot: r.params.shot ?? null, grid: r.params.grid ?? null, effect: r.params.effect ?? null, background: r.feature === 'video_edit' ? (r.params.background ?? null) : null, batch: r.params.batch ?? null, favorite: r.favorite, estimateUsd: g.workspaceId === COMPANY_WORKSPACE_ID ? r.estimate_usd : null, unbilled: r.unbilled, seamless: r.seamless,
     })),
   });
 }
@@ -177,6 +177,7 @@ export async function GET(request: Request) {
  * POSE_BACKGROUNDS), with exactly the prompt posePrompt (poseRefPrompt for a pose photo) makes of them: one job per pose and model photo (a catalogue Run is the same poses for up to MAX_MODELS photos).
  * `product_recolor` and `listing_set` take exactly one image (the product) and `params.color` (#RRGGBB in capitals, a swatch's or the member's own) or `params.shot` (an id of
  * LISTING_SHOTS; on KEEP_MODEL not a shot that redraws the product), with exactly the prompt its item makes: one job per colour or shot. `print_fix` takes exactly two images (the photo to fix, then the design) and its fixed instruction with the member's optional note after it.
+ * `angle_grid` takes exactly one image (the product), `params.grid` (an id of ANGLE_GRIDS), that grid's ratio, 1K or 2K, and exactly the prompt gridPrompt makes of the grid; one job per Run, priced as one image.
  * `seamless_pattern` takes ratio 1:1, 1K or 2K (SEAMLESS_RESOLUTIONS), at most one image (the motif) and its fixed instruction with the member's optional description after it, at least one of the two;
  * its estimate is the price of two images (callsPerJob). `area_fix` takes two images (the photo, then its mask: white where it is redrawn) or three (then the right design or product, apps/worker/src/area-ref.ts) and a prompt, which goes to the model as written.
  * The batch apps (BATCH_FEATURES), Create image (a Run of 2 or 4 pictures), Create video (a Run of 2 to 4 camera angles) and Marketing Studio (a Run of several clips) also take `params.batch`, a UUID the page gives every job of one Run, by which History finds the whole Run again. As on the pages, a Run
@@ -238,7 +239,7 @@ export async function POST(request: Request) {
     // Images take resolution, quality and thinking, plus the member's own text (and Try On its garment count) kept for reuse; Marketing Studio takes format ('advanced', 'unboxing' or 'review'),
     // audio ('on' or 'off'), an end frame, the end text the worker burns in (endText, endTextPos) and the form's own inputs. The kept inputs are never read by the
     // worker. Create video takes audio, an end frame, reference audio and its prompt's sections (hookText, ending); the others none.
-    const keys = isImage ? ['resolution', 'quality', 'thinking', 'brief', ...(feature === 'try_on' ? ['garments', 'pose'] : feature === 'fashion_model' ? ['traits'] : feature === 'multi_angle' ? ['view'] : feature === 'breed_swap' ? ['breed'] : feature === 'pet_portrait' ? ['style'] : feature === 'mockup_pack' ? ['product'] : feature === 'name_swap' ? ['name', 'breed'] : feature === 'pose_generator' ? ['pose', 'poseText', 'poseRef', 'background'] : feature === 'product_recolor' ? ['color'] : feature === 'listing_set' ? ['shot'] : []), ...(BATCH_FEATURES.includes(feature) || feature === 'image' ? ['batch'] : []), ...(feature === 'image' ? ['app'] : [])] : feature === 'marketing' ? ['format', 'audio', 'endAssetId', 'videoAssetId', 'hook', 'hookText', 'location', 'brief', 'script', 'ending', 'endText', 'endTextPos', 'roles', 'highlights', 'batch'] : feature === 'video' ? ['audio', 'endAssetId', 'audioAssetIds', 'hookText', 'ending', 'batch', 'app'] : motion ? ['orientation'] : feature === 'hook_effect' ? ['effect', 'endAssetId'] : edit ? ['color', 'background', 'swap'] : [];
+    const keys = isImage ? ['resolution', 'quality', 'thinking', 'brief', ...(feature === 'try_on' ? ['garments', 'pose'] : feature === 'fashion_model' ? ['traits'] : feature === 'multi_angle' ? ['view'] : feature === 'breed_swap' ? ['breed'] : feature === 'pet_portrait' ? ['style'] : feature === 'mockup_pack' ? ['product'] : feature === 'name_swap' ? ['name', 'breed'] : feature === 'pose_generator' ? ['pose', 'poseText', 'poseRef', 'background'] : feature === 'product_recolor' ? ['color'] : feature === 'listing_set' ? ['shot'] : feature === 'angle_grid' ? ['grid'] : []), ...(BATCH_FEATURES.includes(feature) || feature === 'image' ? ['batch'] : []), ...(feature === 'image' ? ['app'] : [])] : feature === 'marketing' ? ['format', 'audio', 'endAssetId', 'videoAssetId', 'hook', 'hookText', 'location', 'brief', 'script', 'ending', 'endText', 'endTextPos', 'roles', 'highlights', 'batch'] : feature === 'video' ? ['audio', 'endAssetId', 'audioAssetIds', 'hookText', 'ending', 'batch', 'app'] : motion ? ['orientation'] : feature === 'hook_effect' ? ['effect', 'endAssetId'] : edit ? ['color', 'background', 'swap'] : [];
     if (!entries || entries.some(([k, v]) => !keys.includes(k) || typeof v !== 'string')) {
       return bad(keys.length > 0 ? `params may hold only ${keys.length > 1 ? `${keys.slice(0, -1).join(', ')} and ${keys.at(-1)}` : keys[0]}, as text` : 'params are for image features, Create video and Marketing Studio only');
     }
@@ -268,6 +269,14 @@ export async function POST(request: Request) {
     if (feature === 'product_recolor' && !isHexColor(given.color ?? '')) return bad('params.color must be one color as #RRGGBB, in capitals');
     if (feature === 'listing_set' && !LISTING_SHOTS.some((s) => s.id === given.shot)) return bad(`params.shot must be one of ${LISTING_SHOTS.map((s) => s.id).join(', ')}`);
     if (feature === 'listing_set' && modelId === KEEP_MODEL && LISTING_SHOTS.find((s) => s.id === given.shot)!.redraws) return bad('this shot redraws the product: the keep-exactly model cannot make it');
+    // One product photo in, one picture of a grid of its views out: the grid is the page's (ANGLE_GRIDS), the frame is the one that fits it, and its prompt is checked with the other item prompts below.
+    if (feature === 'angle_grid') {
+      if (assetIds.length !== 1) return bad('the angle grid takes exactly one image: the product');
+      const grid = ANGLE_GRIDS.find((g) => g.id === given.grid);
+      if (!grid) return bad(`params.grid must be one of ${ANGLE_GRIDS.map((g) => g.id).join(', ')}`);
+      if (ratio !== grid.ratio) return bad(`the ${grid.id} grid is ratio ${grid.ratio}`);
+      if (!SEAMLESS_RESOLUTIONS.includes(given.resolution!)) return bad(`the angle grid is made at ${SEAMLESS_RESOLUTIONS.join(' or ')}`);
+    }
     if (feature === 'print_fix' && assetIds.length !== 2) return bad('the print fix takes exactly two images: the photo to fix, then the design');
     if (feature === 'area_fix' && assetIds.length !== 2 && assetIds.length !== 3) return bad('the area fix takes two or three images: the photo to fix, its mask, then optionally the right design or product');
     if (feature === 'area_fix' && freePrompt === null) return bad('the area fix needs a prompt: what to draw in the painted area');

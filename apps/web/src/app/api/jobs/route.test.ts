@@ -18,7 +18,7 @@ const { GET: listJobs, POST } = await import('./route');
 const { GET } = await import('../stores/route');
 const { settle } = await import('@cvs/core/ledger');
 const { FEATURE_PROMPTS } = await import('@cvs/core/models');
-const { breedSwapPrompt, itemLabel, KEEP_MODEL, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, mockupPrompt, nameSwapPrompt, petPortraitPrompt, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt } = await import('@/lib/apps');
+const { ANGLE_GRIDS, breedSwapPrompt, gridPrompt, itemLabel, KEEP_MODEL, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, mockupPrompt, nameSwapPrompt, petPortraitPrompt, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt } = await import('@/lib/apps');
 const { forgetFalBalance } = await import('@/lib/provider-credit');
 
 const PASSWORD = 'correct-horse-battery';
@@ -809,6 +809,37 @@ describe('POST /api/jobs for an image feature', () => {
         status: 201, error: undefined, job: { prompt: `${FEATURE_PROMPTS.seamless_pattern}. hoa cúc vàng`, aspect: '1:1', inputs: [], estimate: '0.1000' },
       });
       expect((await post({ prompt: 'hoa cúc vàng' })).job?.prompt).toBe(`${FEATURE_PROMPTS.seamless_pattern}. hoa cúc vàng`);
+    });
+
+    test('the angle grid takes exactly one image, a known grid at its own ratio and 1K or 2K only, with the prompt of that grid, and is estimated at one image', async () => {
+      // A priced Vertex row (a mock row books 0): Nano Banana 2.1 at its prices, taking two images and the ratios of every grid, so only the app's own rules refuse.
+      await pool.query(
+        `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, image_prices, sources, enabled)
+         values ('app-grid', 'vertex', 'gemini-nano-banana-2.1', 'App grid', 'image', '{angle_grid}', '{auto,1:1,3:2,16:9}', '{}', 2, '{"1K": "0.034", "2K": "0.05", "4K": "0.08"}', '{}', true)`,
+      );
+      const m = await newMember();
+      await insertAsset(`${m.id}-i1`, m.id);
+      const post = async (extra: Record<string, unknown>) => {
+        const grid = ((extra.params as Record<string, string> | undefined) ?? {}).grid ?? '2x2';
+        const res = await run(m.cookie, { feature: 'angle_grid', modelId: 'app-grid', assetIds: [m.asset], ratio: ANGLE_GRIDS.find((g) => g.id === grid)?.ratio ?? '1:1', prompt: ANGLE_GRIDS.some((g) => g.id === grid) ? gridPrompt(grid) : 'x', params: { resolution: '1K', grid: '2x2' }, ...extra });
+        const body = (await res.json()) as { id?: string; error?: string };
+        const job = body.id ? (await pool.query(`select j.prompt, j.aspect, j.params, c.usd::text as estimate from jobs j join cost_entries c on c.job_id = j.id and c.kind = 'estimate' where j.id = $1`, [body.id])).rows[0] : undefined;
+        return { status: res.status, error: body.error, job };
+      };
+      expect(await post({ assetIds: [] })).toMatchObject({ status: 400, error: 'assetIds must list 1 to 16 different asset ids' });
+      expect(await post({ assetIds: [m.asset, `${m.id}-i1`] })).toMatchObject({ status: 400, error: 'the angle grid takes exactly one image: the product' });
+      for (const grid of ['4x4', '']) expect(await post({ params: { resolution: '1K', grid } })).toMatchObject({ status: 400, error: 'params.grid must be one of 2x2, 3x2, 3x3' });
+      expect(await post({ params: { resolution: '1K' } })).toMatchObject({ status: 400, error: 'params.grid must be one of 2x2, 3x2, 3x3' });
+      expect(await post({ params: { resolution: '1K', grid: '2x2', batch: '7d0e2f54-3c55-4a0e-9a59-2f3f0c8b1a11' } })).toMatchObject({ status: 400, error: 'params may hold only resolution, quality, thinking, brief and grid, as text' });
+      expect(await post({ params: { resolution: '1K', grid: '2x2', view: 'back' } })).toMatchObject({ status: 400 });
+      for (const [grid, ratio] of [['2x2', '3:2'], ['3x2', '1:1'], ['3x3', '3:2'], ['2x2', 'auto']]) expect(await post({ ratio, params: { resolution: '1K', grid } })).toMatchObject({ status: 400, error: `the ${grid} grid is ratio ${ANGLE_GRIDS.find((g) => g.id === grid)!.ratio}` });
+      expect(await post({ params: { resolution: '4K', grid: '3x3' } })).toMatchObject({ status: 400, error: 'the angle grid is made at 1K or 2K' }); // the model prices 4K, the app does not offer it
+      for (const prompt of [undefined, '', 'Make a grid.', gridPrompt('3x2')]) expect(await post({ prompt })).toMatchObject({ status: 400, error: 'the prompt must be the one the grid makes' });
+      // One image at $0.034 at 1K and $0.05 at 2K, whatever the grid.
+      for (const [grid, resolution, estimate] of [['2x2', '1K', '0.0340'], ['3x2', '1K', '0.0340'], ['3x3', '2K', '0.0500']]) {
+        const ok = await post({ params: { resolution, grid } });
+        expect([ok.status, ok.error, ok.job]).toEqual([201, undefined, { prompt: gridPrompt(grid!), aspect: ANGLE_GRIDS.find((g) => g.id === grid)!.ratio, params: { resolution, grid }, estimate }]);
+      }
     });
 
     test('Jewelry Try-On takes one or more pieces and then the person, up to the model limit, and stores its fixed instruction', async () => {
