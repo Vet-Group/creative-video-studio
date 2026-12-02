@@ -594,7 +594,7 @@ test('the change-app picker: app cards by category in a dialog over the header l
     await expect(dialog).toBeVisible({ timeout: 1_000 });
   }).toPass();
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Thời trang', 'Chỉnh ảnh', 'Video', 'Tiện ích']);
-  await expect(dialog.getByRole('link')).toHaveCount(26);
+  await expect(dialog.getByRole('link')).toHaveCount(27);
   const current = dialog.getByRole('link', { name: /^Sửa video/ });
   await expect(current).toHaveAttribute('aria-current', 'page');
   await expect(current).toContainText('Đang dùng');
@@ -780,7 +780,7 @@ test('Run is disabled with a reason when the app has no enabled model, and "Đ�
     await change.click();
     await expect(dialog).toBeVisible({ timeout: 1_000 });
   }).toPass();
-  await expect(dialog.getByRole('link')).toHaveCount(26);
+  await expect(dialog.getByRole('link')).toHaveCount(27);
   await expect(dialog.getByRole('link', { name: /^Đổi người mẫu/ })).toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
@@ -797,7 +797,7 @@ for (const [width, height, columns] of [[390, 844, 2], [1024, 768, 2], [1440, 10
     await page.setViewportSize({ width, height });
     await signIn(page, 'appsb');
     await page.goto('/apps');
-    await expect(cards(page)).toHaveCount(26);
+    await expect(cards(page)).toHaveCount(27);
     const lefts = await cards(page).evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().left))).size);
     expect(lefts).toBe(columns);
     expect(await fits(page)).toBe(true);
