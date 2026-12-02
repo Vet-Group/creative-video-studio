@@ -1,0 +1,7 @@
+ALTER TABLE "jobs" DROP CONSTRAINT "jobs_feature_check";--> statement-breakpoint
+ALTER TABLE "jobs" ADD CONSTRAINT "jobs_feature_check" CHECK ("jobs"."feature" in ('video', 'marketing', 'try_on', 'image', 'character_swap', 'model_swap', 'background_changer', 'reframe', 'image_upscale', 'face_swap', 'background_remover', 'motion_control', 'media_optimizer', 'jewelry_try_on', 'lingerie_try_on', 'fashion_model', 'multi_angle', 'breed_swap', 'pet_portrait', 'mockup_pack', 'name_swap', 'pose_generator', 'product_recolor', 'listing_set', 'hook_effect', 'video_edit', 'print_fix', 'seamless_pattern', 'area_fix', 'angle_grid'));--> statement-breakpoint
+-- Angle grid app (owner-approved 2026-12-02, apps/web/src/lib/apps.ts): one job feature, `angle_grid`, one product photo in, ONE picture out that tiles 4, 6 or 9 views of the product (2x2, 3x2 or 3x3) in one
+-- call, so it is priced and booked as one image. It runs on the Nano Banana edit rows the listing set runs on: Nano Banana 2.1 and Nano Banana Pro, each with its Vertex twin (0075), which all list the 1:1 and
+-- 3:2 ratios the grids are drawn at. No row is enabled or repriced here. A soft cap of 50 USD a month, as the other photo apps got.
+INSERT INTO "feature_caps" ("feature", "monthly_usd") VALUES ('angle_grid', 50) ON CONFLICT DO NOTHING;--> statement-breakpoint
+UPDATE "model_configs" SET "features" = array_append("features", 'angle_grid') WHERE "id" IN ('nano-banana-2.1', 'nano-banana-2.1-vertex', 'nano-banana-pro', 'nano-banana-pro-vertex') AND NOT ('angle_grid' = ANY("features"));
