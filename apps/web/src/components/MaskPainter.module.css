@@ -1,14 +1,25 @@
 /* The photo with a canvas over it: the strokes are drawn opaque and faded as a whole, so crossing strokes do not darken. The stage keeps the photo's shape and fits the dialog (at most 60 vh tall). */
 .stage { position: relative; min-height: 160px; margin: 12px auto; max-width: 100%; border-radius: 12px; overflow: hidden; background: var(--fill); }
+/* Zoom: the view is --z times the stage (set by the painter) and the scroller moves it; no scrollbars, so the view keeps the photo's shape at every zoom. */
+.scroller { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.scroller::-webkit-scrollbar { display: none; }
+.view { position: relative; width: calc(var(--z, 1) * 100%); height: calc(var(--z, 1) * 100%); }
 .stage img, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .stage img { object-fit: fill; user-select: none; }
 .stage canvas { opacity: .55; cursor: crosshair; touch-action: none; transition: opacity var(--dur-fast) var(--ease-out); }
 .stage[data-peek] canvas, .stage[data-peek] .ring { opacity: 0; }
+.stage[data-pan] canvas { cursor: grab; }
+.stage[data-pan] canvas:active { cursor: grabbing; }
+.stage[data-pan] .ring { display: none; }
 /* The brush outline under a mouse or pen, light with a dark edge so it reads on any photo; dashed while erasing. */
 .ring { position: absolute; top: 0; left: 0; border: 1.5px solid var(--on-dark); border-radius: 50%; box-shadow: 0 0 0 1px rgb(var(--shade) / 45%); pointer-events: none; }
 .stage[data-erase] .ring { border-style: dashed; }
 /* Hold to see the photo: a round button on the photo's corner, out of the way of most fixes. */
-.peek { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: rgb(var(--shade) / 55%); color: var(--on-dark); touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.peek { position: absolute; top: 8px; right: 8px; }
+/* Zoom out and in on the bottom corner, the same round buttons. */
+.zoom { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 8px; }
+.zoom button:disabled { opacity: .4; }
+.peek, .zoom button { display: grid; place-items: center; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: rgb(var(--shade) / 55%); color: var(--on-dark); touch-action: none; user-select: none; -webkit-touch-callout: none; }
 .peek[aria-pressed='true'] { background: rgb(var(--shade) / 80%); }
 /* The key list is for a keyboard: hidden on touch-only screens. */
 @media (hover: none) { .keys { display: none; } }
