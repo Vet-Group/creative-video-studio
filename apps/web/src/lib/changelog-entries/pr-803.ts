@@ -1,7 +1,7 @@
 import type { ChangeEntry } from '../changelog';
 
 export default {
-  at: '2026-12-02T10:30:00+07:00',
+  at: '2026-12-02T10:45:00+07:00',
   kind: 'new',
   title: 'Ứng dụng mới: Ảnh ghép nhiều góc',
   details: [
@@ -10,6 +10,6 @@ export default {
     'Cần từng góc rõ nét, cỡ lớn? Dùng Ảnh nhiều góc.',
   ],
   href: '/apps/angle-grid',
-  prs: [800],
+  prs: [803],
   audience: 'all',
 } satisfies ChangeEntry;
