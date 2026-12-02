@@ -1343,6 +1343,28 @@ describe('image jobs', () => {
     }
   });
 
+  test('an angle grid job makes one provider call with its saved prompt and its grid ratio, and books one image', async () => {
+    const photo = randomUUID();
+    await putObject(`assets/${photo}`, await sharp({ create: { width: 600, height: 800, channels: 3, background: '#ccc' } }).png().toBuffer(), 'image/png');
+    await pool.query(`insert into assets (id, owner_id, kind, s3_key, filename, mime, bytes, workspace_id) values ($1, 'u1', 'input', $2, 'p.png', 'image/png', 1, 'ws_vet')`, [photo, `assets/${photo}`]);
+    const prompt = 'Make one picture that is an exact grid of 3 columns by 2 rows: 6 equal square cells of the product in [Image1].';
+    const id = randomUUID();
+    await pool.query(
+      `insert into jobs (id, user_id, team_id, feature, model, provider, prompt, aspect, duration_s, params, input_asset_ids, workspace_id)
+       values ($1, 'u1', 'team-unassigned', 'angle_grid', 'mock-image', 'mock', $2, '3:2', 0, '{"resolution": "1K", "grid": "3x2"}', $3, 'ws_vet')`,
+      [id, prompt, [photo]],
+    );
+    await withTransaction(pool, (tx) => reserve(tx, id, '0.1500'));
+    const requests: ImageSubmitRequest[] = [];
+    await startImages(recording(requests));
+    await send(id, 'u1');
+    await waitFor('the job to succeed', async () => (await status(id)) === 'succeeded');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ prompt, ratio: '3:2', resolution: '1K', imageUrls: [`asset://${photo}`] });
+    expect((await costs(id)).map((c) => [c.kind, c.usd])).toEqual([['estimate', '0.1500'], ['actual_adjustment', '0.0000']]);
+    expect(await total(id)).toEqual({ usd: '0.1500', is_final: true });
+  });
+
   // Reproduces a bug seen in the Try On bake-off of 2026-10-29 (plan A4): the Try On page sends ratio 'auto', the worker passes it on, and on 'auto'
   // Nano Banana Pro takes the ratio of the garment photo, not the person's, so a square Shopify mockup gave a square, reframed person (6 of 10 pairs).
   test.each([
