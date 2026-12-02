@@ -1,7 +1,7 @@
 import type { ChangeEntry } from '../changelog';
 
 export default {
-  at: '2026-12-02T10:00:00+07:00',
+  at: '2026-12-02T09:55:00+07:00',
   kind: 'improved',
   title: 'Bộ mẫu theo mùa luôn hiện dưới ô Mô tả',
   details: [
@@ -9,6 +9,6 @@ export default {
     'Đổi bộ mẫu bất cứ lúc nào để lọc lại các gợi ý nhanh trong ô.',
   ],
   href: '/image-generation',
-  prs: [799],
+  prs: [801],
   audience: 'all',
 } satisfies ChangeEntry;
