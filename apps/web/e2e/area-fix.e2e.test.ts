@@ -212,16 +212,22 @@ test('area fix: the photo zooms with the buttons, keys and two fingers (which dr
   await expect(zoomOut).toBeDisabled();
   await page.keyboard.press('+');
   await zoomIn.click();
+  // Space and a drag a quarter of the stage to the left moves the photo by it, even with the + button still focused (Space does not press it again), and paints nothing;
+  // a dot then lands an eighth of the photo right of the middle. The same drag back to the right, and a dot lands on the middle.
+  const spaceDrag = async (dx: number) => {
+    await page.mouse.move(cx, cy);
+    await page.keyboard.down(' ');
+    await page.mouse.down();
+    await page.mouse.move(cx + dx, cy, { steps: 5 });
+    await page.mouse.up();
+    await page.keyboard.up(' ');
+  };
+  await spaceDrag(-box.width / 4);
+  await expect(dialog.getByRole('button', { name: 'Xoá nét cuối' })).toBeDisabled();
   await dialog.getByRole('radio', { name: 'Nhỏ' }).check();
-  await page.mouse.click(cx, cy); // the photo's middle
-  // Space and a drag a quarter of the stage to the left moves the photo by it; the drag paints nothing, and the next dot lands an eighth of the photo to the right.
-  await page.mouse.move(cx, cy);
-  await page.keyboard.down(' ');
-  await page.mouse.down();
-  await page.mouse.move(cx - box.width / 4, cy, { steps: 5 });
-  await page.mouse.up();
-  await page.keyboard.up(' ');
   await page.mouse.click(cx, cy);
+  await spaceDrag(box.width / 4);
+  await page.mouse.click(cx, cy); // the photo's middle
   await expect(page.evaluate(() => visualViewport?.scale)).resolves.toBe(1);
   await dialog.getByRole('button', { name: 'Xong' }).click();
   await expect(dialog).toBeHidden();

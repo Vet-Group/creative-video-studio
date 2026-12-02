@@ -106,6 +106,7 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
   const pinch = useRef<{ dist: number; zoom: number; fx: number; fy: number } | null>(null); // two fingers: their distance and the photo point between them when they came down
   const pinched = useRef(false); // after two fingers, the one left does not paint until all are lifted
   const drag = useRef<{ clientX: number; clientY: number; left: number; top: number } | null>(null); // a Space or middle-button drag moving the photo
+  const over = useRef(false); // a mouse or pen is over the photo
   const ring = useRef<HTMLDivElement>(null); // the brush outline that follows a mouse or pen
   const pointer = useRef<{ clientX: number; clientY: number; pointerType: string } | null>(null); // where the outline was last put
   const live = useRef(true); // false once the dialog is closed or the photo changed (the painter is then unmounted)
@@ -251,8 +252,10 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof HTMLElement ? e.target : null;
-      // Space held lets a drag move the zoomed photo; on a button or a radio it stays theirs (the eye's hold, a choice).
-      if (e.key === ' ' && !(t && (t.isContentEditable || t.matches('button, input, textarea, select, a')))) {
+      // Space held lets a drag move the zoomed photo. With a control focused (the + just clicked, a brush size) it stays the control's, unless the mouse is over the photo:
+      // then it is the drag's, and the control is not pressed by it.
+      if (e.key === ' ') {
+        if (t && (t.isContentEditable || t.matches('button, input, textarea, select, a')) && !over.current) return;
         e.preventDefault();
         return setSpaceHeld(true);
       }
@@ -265,7 +268,11 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
       else if (action === 'zoomIn' || action === 'zoomOut' || action === 'fit') zoomBy(action === 'zoomIn' ? 1 : action === 'zoomOut' ? -1 : 0);
       else setErasing(action === 'erase');
     };
-    const offSpace = (e: KeyboardEvent | FocusEvent) => (e.type === 'blur' || (e as KeyboardEvent).key === ' ') && setSpaceHeld(false);
+    const offSpace = (e: KeyboardEvent | FocusEvent) => {
+      if (e.type !== 'blur' && (e as KeyboardEvent).key !== ' ') return;
+      if (spaceHeld && e.type === 'keyup') e.preventDefault(); // a focused button would take the release as a press
+      setSpaceHeld(false);
+    };
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', offSpace);
     window.addEventListener('blur', offSpace);
@@ -334,7 +341,7 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
           <div ref={view} className={styles.view}>
             <img src={photo.url ?? `/api/assets/${photo.id}/content`} alt="" draggable={false} onLoad={(e) => setSize({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />
             {size && (
-              <canvas ref={canvas} role="img" aria-label="Ảnh cần sửa, tô lên vùng cần sửa" aria-describedby={helpId} width={Math.round(size.width * scale)} height={Math.round(size.height * scale)} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => ring.current && (ring.current.hidden = true)} />
+              <canvas ref={canvas} role="img" aria-label="Ảnh cần sửa, tô lên vùng cần sửa" aria-describedby={helpId} width={Math.round(size.width * scale)} height={Math.round(size.height * scale)} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerEnter={(e) => void (over.current = e.pointerType !== 'touch')} onPointerLeave={() => { over.current = false; if (ring.current) ring.current.hidden = true; }} />
             )}
           </div>
         </div>
