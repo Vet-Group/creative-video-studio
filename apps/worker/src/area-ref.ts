@@ -68,7 +68,30 @@ export async function cropForModel(photo: Uint8Array, mask: Uint8Array): Promise
 }
 
 /**
- * The photo with the model's crop `out` pasted back where it was cut: scaled to the crop (the model answers at its own size, in the crop's shape), then blended through the mask
+ * Shifts the model's crop (RGB, box-sized) in place by the mean difference, per channel, between the photo and the crop on the crop's margin: the opaque pixels outside the
+ * painted area and its soft edge, which the paste keeps from the photo. Seedream redraws the whole crop a few levels lighter or darker (the first prod run, 2026-12-02: the
+ * fabric inside the fix about 10 levels lighter), which showed the painted area as a pale patch; the shift carries the photo's own tone into it. No margin, no shift.
+ */
+export function matchTone(crop: Buffer, rgba: Uint8Array, alpha: Uint8Array, box: Box, width: number): void {
+  const sum = [0, 0, 0];
+  let n = 0;
+  for (let y = 0; y < box.height; y++) {
+    for (let x = 0; x < box.width; x++) {
+      const i = (box.top + y) * width + box.left + x;
+      if (alpha[i] !== 0 || rgba[i * 4 + 3] !== 255) continue;
+      const c = (y * box.width + x) * 3;
+      for (let k = 0; k < 3; k++) sum[k]! += rgba[i * 4 + k]! - crop[c + k]!;
+      n++;
+    }
+  }
+  if (n === 0) return;
+  // At most 32 levels: a lighting drift, never a change the model was asked for (a crop redrawn in another colour keeps it).
+  const shift = sum.map((s) => Math.max(-32, Math.min(32, Math.round(s / n))));
+  for (let c = 0; c < crop.length; c += 3) for (let k = 0; k < 3; k++) crop[c + k] = Math.min(255, Math.max(0, crop[c + k]! + shift[k]!));
+}
+
+/**
+ * The photo with the model's crop `out` pasted back where it was cut: scaled to the crop (the model answers at its own size, in the crop's shape), its tone matched to the photo (matchTone), then blended through the mask
  * blurred by featherSigma, so the seam is soft. Outside the painted area and its soft edge (which the crop's margin covers) the photo's pixels are kept. A PNG.
  */
 export async function pasteBack(photo: Uint8Array, mask: Uint8Array, out: Uint8Array): Promise<Buffer> {
@@ -78,6 +101,7 @@ export async function pasteBack(photo: Uint8Array, mask: Uint8Array, out: Uint8A
   const crop = await sharp(out).resize(box.width, box.height, { fit: 'fill' }).flatten({ background: '#ffffff' }).toColourspace('srgb').raw().toBuffer();
   // sharp's blur answers a raw grey picture in three channels; one is enough.
   const alpha = await sharp(grey, { raw: { width, height, channels: 1 } }).blur(featherSigma(width, height)).extractChannel(0).raw().toBuffer();
+  matchTone(crop, rgba, alpha, box, width);
   const px = Buffer.from(rgba);
   for (let y = 0; y < box.height; y++) {
     for (let x = 0; x < box.width; x++) {
