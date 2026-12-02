@@ -1,7 +1,7 @@
 import type { ChangeEntry } from '../changelog';
 
 export default {
-  at: '2026-12-02T10:45:00+07:00',
+  at: '2026-12-02T10:40:00+07:00',
   kind: 'improved',
   title: 'Sửa bằng cọ: phóng to ảnh để tô chỗ nhỏ cho chính xác',
   details: [
