@@ -186,7 +186,8 @@ test('the bar comes first for the keyboard: a few Tabs from the page tabs reach 
   await expect(run).toContainText('Đang tải…');
   // Moving through the bar is not a change: the memory, answering after it, still sets the ratio.
   await page.getByRole('tab', { name: 'Ví dụ' }).focus();
-  for (let i = 0; i < 6 && !(await prompt.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab');
+  // The season pack row sits above the prompt, so its chips come first; still a dozen Tabs at most, not the whole gallery.
+  for (let i = 0; i < 12 && !(await prompt.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab');
   await expect(prompt).toBeFocused();
   memory();
   await expect(run).not.toContainText('Đang tải…');
@@ -202,7 +203,7 @@ test('the bar comes first for the keyboard: a few Tabs from the page tabs reach 
     await page.keyboard.press('Tab');
     tabs++;
   }
-  expect(tabs).toBeLessThanOrEqual(4); // the uploaded-photos link, the add tile, then the prompt
+  expect(tabs).toBeLessThanOrEqual(8); // the uploaded-photos link, the add tile, the season pack chips, then the prompt
   // Docked under the pane all the same.
   expect((await bar.boundingBox())!.y).toBeGreaterThan((await page.locator('.imagegen > .side').boundingBox())!.y);
 });

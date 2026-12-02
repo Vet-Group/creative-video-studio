@@ -1,6 +1,6 @@
 'use client';
-// The one prompt field of every form (Create, Marketing Studio and its lines, Try On, the apps): the label with an Optional chip, a box that
-// grows with the text, starter chips while it is empty, a toolbar (Enhance when the page has it, AI suggestions, recent words, the tall editor)
+// The one prompt field of every form (Create, Marketing Studio and its lines, Try On, the apps): the label with an Optional chip, the season
+// pack chips under it (image generation, always shown), a box that grows with the text, starter chips while it is empty, a toolbar (Enhance when the page has it, AI suggestions, recent words, the tall editor)
 // and a meta row with the Ctrl+Enter hint while typing and the count, red near the model's limit. With 2 or more input images the box also holds one
 // chip per image that puts its [ImageN] token in the words.
 import { type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -135,13 +135,13 @@ export function PromptComposer({ id, label, optional, feature, format, value, on
           </span>
         )}
       </div>
+      {!disabled && packs && (
+        <div className={s.packs} data-text={value ? '' : undefined}>
+          <PackChips chips={packs.chips} more={packs.more} value={pack} onChange={setPack} />
+        </div>
+      )}
       <div className={`prompt-box ${s.box}`} data-disabled={disabled || undefined}>
         <textarea ref={input} id={id} className={s.input} value={disabled ? '' : value} maxLength={maxLength} disabled={disabled} aria-required={required || undefined} placeholder={placeholder} onFocus={() => (touched.current = true)} onChange={(e) => onChange(e.target.value)} onKeyDown={runKey(() => void onRun())} />
-        {!disabled && !value && packs && (
-          <div className={s.packs}>
-            <PackChips chips={packs.chips} more={packs.more} value={pack} onChange={setPack} />
-          </div>
-        )}
         {!disabled && !value && chips.length > 0 && <Starters starters={chips} onPick={onChange} />}
         {!disabled && refs && refs.length >= 2 && (
           <div className={s.refs} role="group" aria-labelledby={refsId}>
