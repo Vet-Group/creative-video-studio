@@ -9,6 +9,6 @@ export default {
     'Link mở một kết quả trong Thư viện (từ thông báo xong việc, Khám phá hay kịch bản) giờ mở đúng kết quả cả khi nó đã cũ, không chỉ khi còn trong 24 mục mới nhất.',
   ],
   href: '/apps/storyboard-video',
-  prs: [796],
+  prs: [797],
   audience: 'all',
 } satisfies ChangeEntry;
