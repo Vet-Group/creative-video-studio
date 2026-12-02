@@ -175,6 +175,69 @@ test('area fix: the eraser takes paint back out of the mask, keys undo and redo,
   expect([info.width, info.height, pixel(0.25, 0.5), pixel(0.75, 0.5), pixel(0.75, 0.1)]).toEqual([200, 200, 0, 255, 0]);
 });
 
+test('area fix: the photo zooms with the buttons, keys and two fingers (which drop the stroke the first finger began), a Space drag moves it, and strokes land where they show', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page, 'areaa');
+  await page.goto('/apps/area-fix');
+  const [width, height] = [240, 160];
+  const photo = await sharp({ create: { width, height, channels: 3, background: '#2f9e44' } }).png().toBuffer();
+  await page.getByLabel('Ảnh cần sửa bằng cọ', { exact: true }).setInputFiles({ name: 'zoom.png', mimeType: 'image/png', buffer: photo });
+  await maskSlot(page).getByRole('button', { name: 'Tô vùng cần sửa' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Tô vùng cần sửa' });
+  const canvas = dialog.getByRole('img', { name: 'Ảnh cần sửa, tô lên vùng cần sửa' });
+  await expect(canvas).toBeVisible();
+  const box = (await canvas.boundingBox())!; // the stage, at zoom 1
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  const zoomIn = dialog.getByRole('button', { name: 'Phóng to ảnh' });
+  const zoomOut = dialog.getByRole('button', { name: 'Thu nhỏ ảnh' });
+  await expect(zoomOut).toBeDisabled();
+
+  // Two fingers: the first one's stroke is dropped, spreading them zooms in, and nothing is painted.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: [number, number][]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+  await touch('touchStart', [[cx - 20, cy]]);
+  await touch('touchMove', [[cx - 25, cy]]);
+  await touch('touchStart', [[cx - 25, cy], [cx + 20, cy]]);
+  for (let i = 1; i <= 5; i++) await touch('touchMove', [[cx - 25 - i * 12, cy], [cx + 20 + i * 12, cy]]);
+  await touch('touchEnd', []);
+  await expect(zoomOut).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Xoá nét cuối' })).toBeDisabled();
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+
+  // 0 shows the whole photo again; + twice is 2x, kept on the middle, and the + button goes as far as 4x.
+  await page.mouse.move(cx, cy);
+  await page.keyboard.press('0');
+  await expect(zoomOut).toBeDisabled();
+  await page.keyboard.press('+');
+  await zoomIn.click();
+  await dialog.getByRole('radio', { name: 'Nhỏ' }).check();
+  await page.mouse.click(cx, cy); // the photo's middle
+  // Space and a drag a quarter of the stage to the left moves the photo by it; the drag paints nothing, and the next dot lands an eighth of the photo to the right.
+  await page.mouse.move(cx, cy);
+  await page.keyboard.down(' ');
+  await page.mouse.down();
+  await page.mouse.move(cx - box.width / 4, cy, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up(' ');
+  await page.mouse.click(cx, cy);
+  await expect(page.evaluate(() => visualViewport?.scale)).resolves.toBe(1);
+  await dialog.getByRole('button', { name: 'Xong' }).click();
+  await expect(dialog).toBeHidden();
+
+  const words = 'logo nhỏ màu trắng';
+  await page.getByLabel('Mô tả', { exact: true }).fill(words);
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/jobs');
+  await runButton(page).click();
+  const body = (await sent).postDataJSON() as { assetIds: string[] };
+  const mask = await (await page.request.get(`/api/assets/${body.assetIds[1]}/content`)).body();
+  const { data, info } = await sharp(mask).greyscale().raw().toBuffer({ resolveWithObject: true });
+  const px = (x: number, y: number) => data[y * info.width + x];
+  // Dots at the photo's x 120 and 150 (on its middle row), nothing between them or past the second.
+  expect([info.width, info.height, px(120, 80), px(150, 80), px(135, 80), px(170, 80), px(120, 100)]).toEqual([width, height, 255, 255, 0, 0, 0]);
+});
+
 test('area fix: erasing every painted stroke leaves Done with a message instead of an empty mask', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page, 'areaa');

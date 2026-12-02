@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { hasWhite, maskLands, paint, painterKey, wheelPixels } from './MaskPainter';
+import { hasWhite, maskLands, paint, painterKey, wheelPixels, zoomStep } from './MaskPainter';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) })); // the page's imports reach the app router
 
@@ -15,6 +15,7 @@ test('the painter keys: Ctrl/Cmd+Z undo, with Shift (or Ctrl+Y) redo, [ and ] th
     painterKey({ key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods }, typing);
   expect([key('z', { ctrlKey: true }), key('Z', { metaKey: true, shiftKey: true }), key('y', { ctrlKey: true })]).toEqual(['undo', 'redo', 'redo']);
   expect([key('['), key(']'), key('b'), key('E')]).toEqual(['smaller', 'larger', 'paint', 'erase']);
+  expect([key('+'), key('='), key('-'), key('0'), key('-', { ctrlKey: true }), key('=', { metaKey: true })]).toEqual(['zoomIn', 'zoomIn', 'zoomOut', 'fit', null, null]); // Ctrl/Cmd stays the browser's zoom
   expect([key('z'), key('x', { ctrlKey: true }), key('e', {}, true), key('z', { ctrlKey: true }, true), key('[', { altKey: true })]).toEqual([null, null, null, null, null]);
 });
 
@@ -38,6 +39,11 @@ test('a mask counts as painted only with a pixel at the worker threshold (128) o
   expect(hasWhite(mask(600, 590, 255), 2, 600)).toBe(true); // in the third strip
   expect(hasWhite(mask(600, 10, 128), 2, 600)).toBe(true);
   expect(hasWhite(mask(600, 10, 127), 2, 600)).toBe(false); // an eraser's faint edge
+});
+
+test('the zoom steps go up and down the list, from a step or from between two after a pinch, and stop at the ends', () => {
+  expect([zoomStep(1, 1), zoomStep(1.5, 1), zoomStep(4, 1), zoomStep(1, -1), zoomStep(2, -1)]).toEqual([1.5, 2, 4, 1, 1.5]);
+  expect([zoomStep(2.4, 1), zoomStep(2.4, -1)]).toEqual([3, 2]);
 });
 
 test('a wheel notch counts as pixels in every unit a browser reports, so one notch is at least one brush step (50 px)', () => {
