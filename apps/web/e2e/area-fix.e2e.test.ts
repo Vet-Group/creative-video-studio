@@ -136,8 +136,14 @@ test('area fix: the eraser takes paint back out of the mask, keys undo and redo,
   await page.mouse.wheel(0, 100);
   await expect(dialog.getByRole('radio', { name: 'Nhỏ' })).toBeChecked();
   await page.mouse.wheel(0, -100);
+  await expect(dialog.getByRole('radio', { name: 'Vừa' })).toBeChecked();
+  // Not in the middle of a stroke, which keeps the width it started with.
+  await page.mouse.down();
+  await page.mouse.wheel(0, -100);
+  await page.mouse.up();
   await page.keyboard.up('Control');
   await expect(dialog.getByRole('radio', { name: 'Vừa' })).toBeChecked();
+  await page.keyboard.press('Control+z');
   expect(await page.evaluate(() => visualViewport?.scale ?? 1)).toBe(1);
   await page.keyboard.press('Control+z');
   await expect(done).toBeDisabled();

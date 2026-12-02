@@ -185,6 +185,7 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
     const onWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
+      if (drawing.current) return; // as with the keys: a stroke keeps the width it started with, so the outline stays true to it
       sum += wheelPixels(e);
       if (Math.abs(sum) < 50) return;
       const larger = sum < 0;
