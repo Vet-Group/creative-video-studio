@@ -221,8 +221,12 @@ test('area fix: the photo zooms with the buttons, keys and two fingers (which dr
   await expect(zoomOut).toBeDisabled();
   box = await settledBox(); // again, at zoom 1, right before the clicks that are checked in the mask
   [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  const zoomed = dialog.getByRole('group', { name: 'Ảnh đang phóng to, dùng phím mũi tên để xem chỗ khác' });
+  await expect(zoomed).toHaveCount(0); // at 1x there is nothing to scroll
   await page.keyboard.press('+');
   await zoomIn.click();
+  // Zoomed, the scrolling area is a keyboard stop, so the arrow keys can move the photo.
+  await expect(zoomed).toHaveAttribute('tabindex', '0');
   // Space and a drag a quarter of the stage to the left moves the photo by it, even with the + button still focused (Space does not press it again), and paints nothing;
   // a dot then lands an eighth of the photo right of the middle. The same drag back to the right, and a dot lands on the middle.
   const spaceDrag = async (dx: number) => {

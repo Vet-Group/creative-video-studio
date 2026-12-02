@@ -336,8 +336,9 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
         Tô lên chỗ cần vẽ lại bằng chuột, ngón tay hoặc bút. Chỉ phần đã tô được vẽ lại, phần còn lại của ảnh giữ nguyên. Chỗ nhỏ thì phóng to bằng nút + ở góc ảnh hoặc chụm hai ngón, rồi kéo ảnh bằng hai ngón. Việc tô cần chuột, màn hình cảm ứng hoặc bút; bạn dùng bàn phím vẫn bấm được các nút bên dưới.
       </p>
       <div ref={stage} className={styles.stage} data-peek={peek || undefined} data-erase={erasing || undefined} data-pan={spaceHeld || undefined} style={size ? { width: `min(100%, calc(60vh * ${size.width / size.height}))`, aspectRatio: `${size.width} / ${size.height}` } : undefined}>
-        {/* Zoomed, the view grows past the stage and the scroller moves it: a wheel or trackpad scrolls it, a Space drag or two fingers move it. */}
-        <div ref={scroller} className={styles.scroller}>
+        {/* Zoomed, the view grows past the stage and the scroller moves it: a wheel or trackpad scrolls it, a Space drag or two fingers move it. Zoomed, it also takes the
+            keyboard's focus, so the arrow keys scroll it (a scrolling area nothing in which can be focused cannot be scrolled from the keyboard). */}
+        <div ref={scroller} className={styles.scroller} {...(zoom > 1 && { tabIndex: 0, role: 'group', 'aria-label': 'Ảnh đang phóng to, dùng phím mũi tên để xem chỗ khác' })}>
           <div ref={view} className={styles.view}>
             <img src={photo.url ?? `/api/assets/${photo.id}/content`} alt="" draggable={false} onLoad={(e) => setSize({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />
             {size && (
