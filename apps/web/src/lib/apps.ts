@@ -74,6 +74,8 @@ export interface AppConfig {
   colors?: boolean;
   /** Shows the listing shots (LISTING_SHOTS) to pick, by group (the listing set): Run sends one job per shot, each with its `params.shot` and the prompt listingShotPrompt makes. */
   shots?: boolean;
+  /** Shows the grids (ANGLE_GRIDS) to pick, one of them (the angle grid): Run sends one job with its `params.grid`, the ratio of the grid and the prompt gridPrompt makes. */
+  grids?: boolean;
   /** Its first slot takes up to MAX_BATCH photos: Run sends one job per photo, each with the same settings, the other slots and one `params.batch`. On the pose generator it takes up
    * to MAX_MODELS model photos, and Run sends one job per photo and pose, photo by photo. */
   bulk?: boolean;
@@ -250,6 +252,20 @@ export const APPS: AppConfig[] = [
     category: 'photo',
     slots: [{ label: 'Sản phẩm', inputLabel: 'Ảnh sản phẩm', empty: 'Thêm 1 ảnh mặt trước của sản phẩm hoặc người mẫu' }],
     views: true,
+  },
+  {
+    // Ours too (owner-approved 2026-12-02): one product photo, ONE picture that tiles 4, 6 or 9 views of the product in a grid, an overview picture for a listing. A Run is one call, priced
+    // and booked as one image; the grid is picked on the page (ANGLE_GRIDS) and its prompt is the fixed one gridPrompt makes.
+    slug: 'angle-grid',
+    added: '2026-12-02',
+    feature: 'angle_grid',
+    name: 'Ảnh ghép nhiều góc',
+    description: 'Từ một ảnh sản phẩm, tạo một ảnh duy nhất ghép 4, 6 hoặc 9 góc chụp thành lưới, dùng làm ảnh tổng quan cho listing.',
+    keywords: 'angle grid, multi angle collage, contact sheet, product views, ảnh ghép, lưới, listing',
+    category: 'photo',
+    slots: [{ label: 'Sản phẩm', inputLabel: 'Ảnh sản phẩm', empty: 'Thêm 1 ảnh mặt trước, rõ nét của sản phẩm' }],
+    resolution: true,
+    grids: true,
   },
   {
     // Ours too (the pet pack, 2026-11-19): one design or photo with a dog, the same picture with another breed per job, so a seller lists one design for many breeds.
@@ -886,6 +902,32 @@ export const listingShotPrompt = (shot: string, keep = false): string =>
   'Reproduce the product exactly as it is in [Image1]: the same shape, proportions, colors, material, print, text and spelling, logo and every detail, not redrawn, restyled, recolored, mirrored or simplified. ' +
   'Show a single one of this product, in sharp focus, photorealistic, with natural light and shadows. Do not add any other text, logos, watermarks, price tags or badges.';
 
+/** The grids of the angle grid app, read left to right, top to bottom: the id a job keeps as `params.grid`, the page's label, the grid's columns and rows, the ratio of the whole picture
+ * (square cells, so the frame follows the grid) and the English view of each cell. */
+export const ANGLE_GRIDS: { id: string; label: string; cols: number; rows: number; ratio: string; views: string[] }[] = [
+  { id: '2x2', label: '4 góc (2×2)', cols: 2, rows: 2, ratio: '1:1', views: ['front view', 'right side view', 'back view', 'left side view'] },
+  { id: '3x2', label: '6 góc (3×2)', cols: 3, rows: 2, ratio: '3:2', views: ['front view', 'three-quarter view from the front right', 'right side view', 'back view', 'left side view', 'three-quarter view from the front left'] },
+  {
+    id: '3x3',
+    label: '9 góc (3×3)',
+    cols: 3,
+    rows: 3,
+    ratio: '1:1',
+    views: ['front view', 'three-quarter view from the front right', 'right side view', 'three-quarter view from the back right', 'back view', 'three-quarter view from the back left', 'left side view', 'three-quarter view from the front left', 'top-down view from about 60 degrees above'],
+  },
+];
+
+/** The prompt of one angle grid job: a grid of equal square cells, each one view of the product of [Image1], reproduced exactly. POST /api/jobs takes no other. */
+export function gridPrompt(id: string): string {
+  const g = ANGLE_GRIDS.find((x) => x.id === id)!;
+  return (
+    `Make one picture that is an exact grid of ${g.cols} columns by ${g.rows} rows: ${g.cols * g.rows} equal square cells separated by thin white gutters, with no other border. ` +
+    `Each cell shows the product in [Image1] from one view, in this order, read left to right and top to bottom: ${g.views.map((v, i) => `${i + 1}. ${v}`).join('; ')}. ` +
+    'Reproduce the product exactly as it is in [Image1] in every cell: the same shape, proportions, colors, material, print, text and logo, not redrawn, restyled or simplified, and keep the sides that [Image1] does not show consistent with what it does show. ' +
+    'Show the product at the same scale in every cell, centered and fully inside its cell, on the same plain light grey studio background with soft even light. One product per cell. Do not add any text, labels, numbers, captions, logos or watermarks.'
+  );
+}
+
 /** The two fal endpoints the hook effects run on, both probed at 480P: first frame = end frame = the photo (image-to-video), and the photo as the reference with the end frame (reference-to-video). */
 const HOOK_I2V = 'minimax/h3-max-turbo/image-to-video';
 const HOOK_REVEAL = 'minimax/h3-max/reference-to-video';
@@ -1028,6 +1070,8 @@ export interface BatchItem {
   background?: string | null;
   color?: string | null;
   shot?: string | null;
+  /** The angle grid (an id of ANGLE_GRIDS) a job made. */
+  grid?: string | null;
   /** The hook effect (an id of HOOK_EFFECTS) a job made. */
   effect?: string | null;
   /** A video edit's product swap ('product'). */
@@ -1057,13 +1101,14 @@ export const itemLabel = (p: BatchItem): string | null =>
   (p.poseRef && REF_POSE) ||
   (p.color && isHexColor(p.color) && colorLabel(p.color)) ||
   (p.shot && LISTING_SHOTS.find((s) => s.id === p.shot)?.label) ||
+  (p.grid && ANGLE_GRIDS.find((g) => g.id === p.grid)?.label) ||
   (p.effect && hookEffect(p.effect)?.label) || // a removed effect names nothing
   (p.background && EDIT_BACKGROUNDS.find((b) => b.value === p.background)?.label) || // a video edit's backdrop (a pose job names its pose first)
   (p.name && [p.name, p.breed].filter(Boolean).join(' · ')) ||
   p.breed ||
   null;
 
-/** The prompt of one job of an app that writes its own (breed swap, pet portrait, mockup pack, name swap, pose generator, product recolor, listing set, hook effect, a video edit's quick edit), which POST /api/jobs holds the job to; undefined for any other app.
+/** The prompt of one job of an app that writes its own (breed swap, pet portrait, mockup pack, name swap, pose generator, product recolor, listing set, angle grid, hook effect, a video edit's quick edit), which POST /api/jobs holds the job to; undefined for any other app.
  * `blank`: the mockup pack's job has the member's blank product photo; `modelId`: the job's model (the listing set's KEEP_MODEL takes the scene alone). */
 export function itemPrompt(feature: string, p: BatchItem, blank = false, modelId = ''): string | undefined {
   if (feature === 'breed_swap') return breedSwapPrompt(p.breed!);
@@ -1073,6 +1118,7 @@ export function itemPrompt(feature: string, p: BatchItem, blank = false, modelId
   if (feature === 'pose_generator') return p.poseRef ? poseRefPrompt(p.background) : posePrompt(poseOf(p.pose)?.words ?? p.poseText!, p.background);
   if (feature === 'product_recolor') return recolorPrompt(p.color!);
   if (feature === 'listing_set') return listingShotPrompt(p.shot!, modelId === KEEP_MODEL);
+  if (feature === 'angle_grid') return gridPrompt(p.grid!);
   if (feature === 'hook_effect') return hookEffectPrompt(p.effect ?? '');
   if (feature === 'video_edit') return videoEditPrompt(p);
   return undefined;

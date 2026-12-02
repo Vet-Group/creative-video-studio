@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { APP_ABOUT } from './about-apps';
 import { basePrompt } from './prompt-limit';
 import { GARMENT_PRESETS, POSE_PRESETS, POSES } from './try-on-stock';
-import { APPS, appBySlug, appInputs, appReason, type AppDraft, BATCH_FEATURES, breedSwapPrompt, cleanName, clearMaskAfter, colorLabel, csvNames, DEFAULT_VIEWS, DOG_BREEDS, filterApps, EDIT_BACKGROUNDS, HOOK_EFFECTS, hookEffect, hookEffectPrompt, hookReason, isBatchId, isHexColor, isNewApp, itemLabel, itemPrompt, JOB_APPS, jobImages, KEEP_MODEL, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, MAX_MODELS, MAX_PICTURES, MAX_POSES, MOCKUP_PRODUCTS, mockupPrompt, motionReason, nameColumn, nameOk, nameSwapPrompt, OWN_POSE, parseHexColor, parseNames, PET_STYLES, petPortraitPrompt, POSE_BACKGROUNDS, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt, REF_POSE, relatedApps, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, videoEditPrompt, videoEditReason, VIEW_LABELS, visibleApps } from './apps';
+import { ANGLE_GRIDS, APPS, appBySlug, appInputs, appReason, type AppDraft, BATCH_FEATURES, breedSwapPrompt, cleanName, clearMaskAfter, colorLabel, csvNames, DEFAULT_VIEWS, DOG_BREEDS, filterApps, EDIT_BACKGROUNDS, gridPrompt, HOOK_EFFECTS, hookEffect, hookEffectPrompt, hookReason, isBatchId, isHexColor, isNewApp, itemLabel, itemPrompt, JOB_APPS, jobImages, KEEP_MODEL, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, MAX_MODELS, MAX_PICTURES, MAX_POSES, MOCKUP_PRODUCTS, mockupPrompt, motionReason, nameColumn, nameOk, nameSwapPrompt, OWN_POSE, parseHexColor, parseNames, PET_STYLES, petPortraitPrompt, POSE_BACKGROUNDS, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt, REF_POSE, relatedApps, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, videoEditPrompt, videoEditReason, VIEW_LABELS, visibleApps } from './apps';
 import { byPacks, PACKS, packState } from './seasons';
 
 const img = (id: string) => ({ id });
@@ -12,12 +12,12 @@ const draft = (images: string[][], prompt = '', maxImages = 2): AppDraft => ({ i
 const reason = (slug: string, images: string[][], prompt?: string, maxImages?: number) => appReason(appBySlug(slug)!, draft(images, prompt, maxImages));
 
 describe('the app list', () => {
-  it('has twenty-seven apps with unique slugs, known features and (for the built image apps) a default prompt', () => {
-    expect(APPS).toHaveLength(27);
-    expect(new Set(APPS.map((a) => a.slug)).size).toBe(27);
+  it('has twenty-eight apps with unique slugs, known features and (for the built image apps) a default prompt', () => {
+    expect(APPS).toHaveLength(28);
+    expect(new Set(APPS.map((a) => a.slug)).size).toBe(28);
     for (const a of APPS) {
       expect(FEATURES as readonly string[]).toContain(a.feature);
-      if (!a.soon && a.feature !== 'motion_control' && a.feature !== 'media_optimizer' && a.feature !== 'fashion_model' && !['breed_swap', 'pet_portrait', 'mockup_pack', 'name_swap', 'pose_generator', 'product_recolor', 'listing_set', 'hook_effect', 'video_edit', 'area_fix'].includes(a.feature) && a.slug !== 'smart-remake' && a.slug !== 'storyboard-video') expect(FEATURE_PROMPTS).toHaveProperty(a.feature);
+      if (!a.soon && a.feature !== 'motion_control' && a.feature !== 'media_optimizer' && a.feature !== 'fashion_model' && !['breed_swap', 'pet_portrait', 'mockup_pack', 'name_swap', 'pose_generator', 'product_recolor', 'listing_set', 'hook_effect', 'video_edit', 'area_fix', 'angle_grid'].includes(a.feature) && a.slug !== 'smart-remake' && a.slug !== 'storyboard-video') expect(FEATURE_PROMPTS).toHaveProperty(a.feature);
     }
   });
 
@@ -25,13 +25,13 @@ describe('the app list', () => {
     expect(appBySlug('smart-remake')).toMatchObject({ slots: [], feature: 'video', category: 'video' });
   });
 
-  it('offers Smart Remake only when its flags are on: the first twenty-six apps keep their places and it comes last', () => {
-    expect(visibleApps(false)).toHaveLength(26);
+  it('offers Smart Remake only when its flags are on: the first twenty-seven apps keep their places and it comes last', () => {
+    expect(visibleApps(false)).toHaveLength(27);
     expect(visibleApps(false).map((a) => a.slug)).not.toContain('smart-remake');
     expect(visibleApps(true).at(-1)!.slug).toBe('smart-remake');
-    expect(filterApps('all', '')).toHaveLength(26); // off unless asked for
+    expect(filterApps('all', '')).toHaveLength(27); // off unless asked for
     expect(filterApps('video', '').map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit', 'storyboard-video']);
-    expect(filterApps('all', '', true)).toHaveLength(27);
+    expect(filterApps('all', '', true)).toHaveLength(28);
     expect(filterApps('video', '', true).map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit', 'storyboard-video', 'smart-remake']);
     expect(filterApps('all', 'remake', true).map((a) => a.slug)).toEqual(['smart-remake']);
     expect(filterApps('all', 'remake')).toEqual([]);
@@ -139,7 +139,7 @@ describe('relatedApps', () => {
 
 describe('filterApps', () => {
   it('filters by category and by name or description, ignoring accents and case', () => {
-    expect(filterApps('all', '')).toHaveLength(26);
+    expect(filterApps('all', '')).toHaveLength(27);
     expect(filterApps('all', '').at(-1)!.slug).toBe('area-fix'); // ours comes after the live apps, which keep their order
     expect(filterApps('fashion', '').map((a) => a.slug)).toEqual(['character-swap', 'model-swap', 'face-swap', 'jewelry-try-on', 'lingerie-try-on', 'ai-fashion-model', 'pose-generator']);
     expect(filterApps('video', '').map((a) => a.slug)).toEqual(['motion-control', 'hook-effects', 'video-edit', 'storyboard-video']);
@@ -920,6 +920,56 @@ describe('Ảnh lặp liền mạch', () => {
     expect(prompt).not.toMatch(/seamless|repeat|tiling/i); // those words drew one arrangement 2 x 2 in the first picture; the worker makes the tile repeat
     expect(prompt).toMatch(/^[ -~]+$/); // English only
     expect(prompt).not.toMatch(/\.$/); // the member's description follows after ". "
+  });
+});
+
+describe('Ảnh ghép nhiều góc', () => {
+  const app = appBySlug('angle-grid')!;
+  it('sits right after the multi-angle app, as a photo app on its own feature, new from 2026-12-02, with one product slot, a grid pick and a resolution field, and is one job per Run', () => {
+    const slugs = APPS.map((a) => a.slug);
+    expect(slugs.indexOf('angle-grid')).toBe(slugs.indexOf('multi-angle') + 1);
+    expect(app).toMatchObject({ feature: 'angle_grid', category: 'photo', name: 'Ảnh ghép nhiều góc', added: '2026-12-02', resolution: true, grids: true });
+    expect(app.prompt).toBeUndefined(); // no prompt box: the grid's prompt is fixed
+    expect(app.fixedRatio).toBeUndefined(); // the ratio follows the grid
+    expect(app.slots.map((s) => [s.label, s.inputLabel, !!s.optional, !!s.many])).toEqual([['Sản phẩm', 'Ảnh sản phẩm', false, false]]);
+    expect(JOB_APPS.map((a) => a.slug)).toContain('angle-grid');
+    expect(BATCH_FEATURES).not.toContain('angle_grid');
+    expect(FEATURE_PROMPTS).not.toHaveProperty('angle_grid');
+    expect(isNewApp(app, Date.parse('2026-12-02T22:00:00+07:00'))).toBe(true);
+    expect(filterApps('all', 'ghep nhieu goc').map((a) => a.slug)).toEqual(['angle-grid']);
+    expect(APP_ABOUT['angle-grid']!.sections.map((s) => s.title)).toContain('Giới hạn');
+  });
+
+  it('waits for the product photo only: the grid always has a default, and the price is one image', () => {
+    expect(reason('angle-grid', [[]])).toBe('Tải lên ảnh: Sản phẩm.');
+    expect(reason('angle-grid', [['p']])).toBeNull();
+    expect(appInputs(app, { images: [[img('p')]], prompt: '' })).toEqual({ assetIds: ['p'] });
+  });
+
+  it('offers the 2x2, 3x2 and 3x3 grids, whose cells are square so the frame follows the grid, each with one view per cell, the front first', () => {
+    expect(ANGLE_GRIDS.map((g) => [g.id, g.label, g.ratio])).toEqual([['2x2', '4 góc (2×2)', '1:1'], ['3x2', '6 góc (3×2)', '3:2'], ['3x3', '9 góc (3×3)', '1:1']]);
+    for (const g of ANGLE_GRIDS) {
+      expect(g.views).toHaveLength(g.cols * g.rows);
+      expect(g.views[0]).toBe('front view');
+      expect(g.ratio).toBe(g.cols === g.rows ? '1:1' : '3:2');
+    }
+    expect(ANGLE_GRIDS[2]!.views.at(-1)).toBe('top-down view from about 60 degrees above');
+  });
+
+  it('writes one English prompt per grid: the exact grid of equal square cells with thin white gutters, the views in order, the product of [Image1] kept in every cell, and no text', () => {
+    const prompt = gridPrompt('3x2');
+    for (const kept of ['3 columns by 2 rows: 6 equal square cells', 'thin white gutters', '1. front view; 2. three-quarter view from the front right; 3. right side view; 4. back view; 5. left side view; 6. three-quarter view from the front left', 'the product in [Image1]', 'in every cell', 'same scale', 'light grey studio background', 'One product per cell', 'Do not add any text, labels, numbers, captions, logos or watermarks']) expect(prompt).toContain(kept);
+    expect(gridPrompt('2x2')).toContain('2 columns by 2 rows: 4 equal square cells');
+    expect(gridPrompt('3x3')).toContain('9. top-down view from about 60 degrees above');
+    expect(new Set(ANGLE_GRIDS.map((g) => gridPrompt(g.id))).size).toBe(3);
+    for (const g of ANGLE_GRIDS) expect(gridPrompt(g.id)).toMatch(/^[ -~]+$/); // English only
+  });
+
+  it('gives each job the prompt and the History title of its grid, and no other feature the grid’s', () => {
+    expect(itemPrompt('angle_grid', { grid: '3x3' })).toBe(gridPrompt('3x3'));
+    expect(itemLabel({ grid: '3x2' })).toBe('6 góc (3×2)');
+    expect(itemLabel({ grid: 'unknown' })).toBeNull();
+    expect(itemPrompt('multi_angle', { grid: '3x3' })).toBeUndefined();
   });
 });
 

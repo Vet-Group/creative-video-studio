@@ -898,6 +898,49 @@ export const APP_ABOUT: Record<string, AboutPage> = {
       },
     ],
   },
+  'angle-grid': {
+    title: 'Một ảnh ghép 4, 6 hoặc 9 góc của sản phẩm',
+    sections: [
+      {
+        title: 'Ảnh ghép nhiều góc là gì?',
+        blocks: [
+          'Từ một ảnh mặt trước, ứng dụng tạo một ảnh duy nhất ghép nhiều góc chụp của sản phẩm thành lưới: mặt trước, hai bên, mặt sau và các góc 3/4. Hợp làm ảnh tổng quan ở đầu listing, để người mua thấy sản phẩm từ mọi phía chỉ trong một ảnh.',
+          `Một lượt tạo một ảnh nên tính tiền một ảnh, theo mô hình và độ phân giải bạn chọn; nút Chạy ghi giá trước khi bạn bấm. ${APP_COST}`,
+        ],
+      },
+      {
+        title: 'Tạo ảnh ghép trong 3 bước',
+        lead: 'Tải ảnh sản phẩm, chọn kiểu lưới, rồi bấm Chạy.',
+        blocks: [
+          {
+            steps: [
+              { title: 'Tải ảnh sản phẩm', text: 'Thêm một ảnh mặt trước rõ nét của sản phẩm, thấy trọn sản phẩm, tốt nhất trên nền trơn.' },
+              { title: 'Chọn kiểu lưới', text: 'Chọn 4 góc (2×2), 6 góc (3×2) hoặc 9 góc (3×3). Lưới 9 góc nên chọn 2K để từng ô rõ hơn.' },
+              { title: 'Chạy', text: 'Bấm Chạy. Ảnh ghép là một lượt trong tab Lịch sử, dùng lại hay tải về như ảnh thường.' },
+            ],
+          },
+        ],
+      },
+      {
+        title: 'Giới hạn',
+        blocks: [
+          'AI chỉ thấy mặt trước, nên mặt sau và hai bên là phần nó đoán từ kiểu dáng sản phẩm; hình in phủ toàn thân ở mặt sau không thể đoán đúng. Các ô cũng nhỏ hơn một ảnh riêng, nên chi tiết và chữ nhỏ kém rõ hơn.',
+          'Cần từng góc rõ nét, cỡ lớn, hay có ảnh thật của mặt sau? Dùng Ảnh nhiều góc: mỗi góc là một ảnh riêng.',
+        ],
+      },
+      {
+        title: 'Câu hỏi thường gặp',
+        blocks: [
+          {
+            faq: [
+              ['Một lần chạy tốn bao nhiêu?', `${APP_COST} Một lượt tạo một ảnh ghép và tính tiền một ảnh, dù lưới 4, 6 hay 9 góc.`],
+              ['Chọn lưới nào?', 'Lưới 4 góc cho ô to nhất, rõ nhất. Lưới 6 góc thêm hai góc 3/4. Lưới 9 góc đủ cả vòng quanh và một góc nhìn từ trên, nhưng mỗi ô nhỏ nên chọn 2K.'],
+            ],
+          },
+        ],
+      },
+    ],
+  },
   'breed-swap': {
     title: 'Đổi giống chó hàng loạt từ một ảnh',
     sections: [

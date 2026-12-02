@@ -11,6 +11,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   fashion_model: 'Tạo người mẫu AI',
   pose_generator: 'Tạo tư thế',
   multi_angle: 'Ảnh nhiều góc',
+  angle_grid: 'Ảnh ghép nhiều góc',
   breed_swap: 'Đổi giống chó',
   pet_portrait: 'Chân dung thú cưng',
   mockup_pack: 'Mockup sản phẩm',
