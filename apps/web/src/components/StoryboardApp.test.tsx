@@ -397,10 +397,10 @@ describe('the seamless video', () => {
 describe('the audit leftovers', () => {
   const css = readFileSync(new URL('./StoryboardApp.module.css', import.meta.url), 'utf8');
 
-  test('the result video keeps the board’s shape before its metadata arrives', () => {
-    expect(css).toMatch(/\.result video \{ aspect-ratio: 9 \/ 16; \}/);
-    expect(css).toMatch(/\.result video\[data-aspect='1:1'\] \{ aspect-ratio: 1; \}/);
-    expect(css).toMatch(/\.result video\[data-aspect='16:9'\] \{ aspect-ratio: 16 \/ 9; \}/);
+  test('the result video keeps the board’s shape before its metadata arrives, its width capped where the 70vh height cap ends', () => {
+    expect(css).toMatch(/\.result video \{ aspect-ratio: 9 \/ 16; max-width: calc\(70vh \* 9 \/ 16\); margin-inline: auto; \}/);
+    expect(css).toMatch(/\.result video\[data-aspect='1:1'\] \{ aspect-ratio: 1; max-width: 70vh; \}/);
+    expect(css).toMatch(/\.result video\[data-aspect='16:9'\] \{ aspect-ratio: 16 \/ 9; max-width: calc\(70vh \* 16 \/ 9\); \}/);
   });
 
   test('"Xem thêm" and "Viết lại" get a 44 px tap target on touch screens', () => {
