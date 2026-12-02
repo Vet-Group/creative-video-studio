@@ -16,6 +16,7 @@ const PAGES: [string, ReactNode, IconName][] = [
   ['usage', 'Mức độ sử dụng', 'gauge'],
   ['costs', 'Chi phí', 'coin'],
   ['apps', 'Ứng dụng', 'appmake'],
+  ['queues', 'Hàng đợi', 'clock'],
   ['audit', 'Nhật ký', 'log'],
 ];
 
