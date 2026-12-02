@@ -639,6 +639,7 @@ export function BoardView({
   const seamlessWhy = draft ? renderReason(b, true) : null;
   const texts = b.scenes.map((x) => ({ key: x.key, vi: x.vi, image: x.image, motion: x.motion }));
   const clip = b.models.find((m) => m.id === b.modelId);
+  const library = libraryLink(b);
 
   if (b.status === 'writing' && !b.writingScene) {
     return (
@@ -874,9 +875,11 @@ export function BoardView({
             <a className="link-button" href={`/api/assets/${b.outputAssetId}/download`}>
               Tải về
             </a>
-            <Link className="link-button" href="/history">
-              {b.seamlessJob ? 'Xem trong Lịch sử' : 'Xem từng clip trong Lịch sử'}
-            </Link>
+            {library && (
+              <Link className="link-button" href={library.href}>
+                {library.label}
+              </Link>
+            )}
           </div>
           <p className="help">Clip làm lại từ Lịch sử không thay vào video ghép.</p>
         </div>
@@ -890,6 +893,13 @@ type BoardPage = { boards: BoardItem[]; next: string | null };
 /** The tab on screen: the chosen one while it exists, Examples falling back once the loaded sample list holds no clip (the form on a phone, About otherwise). */
 export const shownTab = (narrow: boolean, tab: BoardTab | null | undefined, example: boolean): BoardTab =>
   narrow ? (tab === 'examples' && !example ? 'create' : (tab ?? 'create')) : tab === 'history' || (tab === 'examples' && example) ? tab : 'about';
+
+/** Where a finished board's video can be seen among the member's results: the seamless job, or scene 1's clip, opened in the Library (as a job's result toast does). */
+export function libraryLink(b: Pick<Board, 'seamlessJob' | 'scenes'>): { href: string; label: string } | null {
+  const id = b.seamlessJob?.id ?? b.scenes[0]?.clipJob?.id;
+  if (!id) return null;
+  return { href: `/library?item=${encodeURIComponent(id)}`, label: b.seamlessJob ? 'Xem trong Thư viện' : 'Xem các clip trong Thư viện' };
+}
 
 /** Whether the list read already shown needs no new read for the open board: it is loaded and holds that board, or none is open (a board just made is not in it yet). */
 export const listCovers = (items: BoardItem[] | null, openId: string | null): boolean => !!items && (!openId || items.some((x) => x.id === openId));

@@ -1273,6 +1273,9 @@ export function Library({ initialFilters = NO_FILTERS }: { initialFilters?: Libr
   const chips = activeFilterChips(filters, { board: boards.boards === null ? '' : boards.boards.find((b) => b.id === filters.board)?.name, creator: creators.find((c) => c.id === filters.creator)?.name, store: storeNames.find((s) => s.id === filters.store)?.name, kind: [...KINDS, ...APP_KINDS].find((k) => k.id === filters.kind)?.label });
   const inSheet = chips.filter((c) => c.key !== 'q' && c.key !== 'kind').length; // the search box and the type pills stay on the page
   // An item that no longer matches Favourites only or the verdict filter leaves the list, so the next page's offset stays right; the detail view then shows the next one.
+  const [linked, setLinked] = useState<Clip | null>(null); // a linked item beyond the loaded pages, open on its own
+  const opened = useRef(false);
+  opened.current = detail !== null;
   const listed = useRef(clips); // the list as last rendered, for a refresh to count what it adds
   listed.current = clips;
   const counted = useRef(new Set<string>()); // first marks already taken off the count: two quick marks on one item see the same unmarked render
@@ -1334,16 +1337,21 @@ export function Library({ initialFilters = NO_FILTERS }: { initialFilters?: Libr
     [filters],
   );
 
-  // Explore's Tiếp tục opens a finished item by `?item=<job id>`. shortcut: found only among the loaded items (newest first), else the list just shows; add an id filter to GET /api/library if members miss it.
+  // Explore's Tiếp tục, a result toast or a storyboard opens a finished item by `?item=<job id>`: from the loaded items, else read on its own and shown alone, the list left as it is.
   // Read once the first list is in: on a client navigation the address may not have changed yet when the page first renders.
   const looked = useRef(false);
   useEffect(() => {
     if (state !== 'ready' || looked.current) return;
     looked.current = true;
     const wanted = new URLSearchParams(window.location.search).get('item');
-    const i = wanted ? clips.findIndex((c) => c.id === wanted) : -1;
-    if (i >= 0) setDetail(i);
-  }, [state, clips]);
+    if (!wanted) return;
+    const i = clips.findIndex((c) => c.id === wanted);
+    if (i >= 0) return setDetail(i);
+    const query = libraryQuery(filters, 0); // a filter changed meanwhile drops the answer
+    void api<{ clips: Clip[] }>(`/api/library?${query}&id=${encodeURIComponent(wanted)}`)
+      .then(({ clips: [c] }) => c && shown.current.query === query && !opened.current && setLinked(c)) // nor opens over an item picked meanwhile
+      .catch(() => {}); // the list just shows
+  }, [state, clips, filters]);
 
   // Coming back to the Library with the same filters loads as many items as were shown and scrolls back to the same place.
   const restoring = useRef(true);
@@ -1812,6 +1820,7 @@ export function Library({ initialFilters = NO_FILTERS }: { initialFilters?: Libr
         })}
       </div>
       {detail !== null && clips[detail] && <ClipDetail clips={clips} index={detail} stores={isAdmin ? stores : undefined} admin={isAdmin} boards={boards} makeApp={isAdmin} onIndex={setDetail} onChange={update} />}
+      {linked && <ClipDetail clips={[linked]} index={0} stores={isAdmin ? stores : undefined} admin={isAdmin} boards={boards} makeApp={isAdmin} onIndex={(i) => i === null && setLinked(null)} onChange={(c) => (c.verdict && uncount(linked), setLinked(c), update(c))} />}
       {hasMore && (
         <button ref={moreButton} type="button" className="library-more" onClick={() => void loadMore()}>
           Tải thêm
