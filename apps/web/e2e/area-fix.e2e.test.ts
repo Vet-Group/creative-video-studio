@@ -9,7 +9,7 @@ const reason = (page: Page) => page.locator('.form-message').getByRole('status')
 const photoSlot = (page: Page) => page.getByRole('group', { name: 'Ảnh cần sửa', exact: true });
 const maskSlot = (page: Page) => page.getByRole('group', { name: 'Vùng cần sửa', exact: true });
 
-test('area fix: the mask slot waits for the photo, the painter paints a mask the photo’s size, and a Run sends the photo, the mask and the member’s words as they are', async ({ page }) => {
+test('area fix: the mask slot waits for the photo, the painter paints a mask the photo’s size, and a Run sends the photo, the mask, the optional right design and the member’s words as they are', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page, 'areaa');
   await page.goto('/apps');
@@ -66,10 +66,19 @@ test('area fix: the mask slot waits for the photo, the painter paints a mask the
   await expect(runButton(page)).toBeEnabled();
   await expect(runButton(page)).toContainText('$0.04');
 
+  // The right design is optional (Run was already on) and goes third; the price stays.
+  await expect(page.getByRole('group', { name: 'Ảnh mẫu đúng (tuỳ chọn)', exact: true })).toBeVisible();
+  const design = await sharp({ create: { width: 120, height: 60, channels: 3, background: '#1d4ed8' } }).png().toBuffer();
+  await page.getByLabel('Ảnh mẫu đúng', { exact: true }).setInputFiles({ name: 'design.png', mimeType: 'image/png', buffer: design });
+  await expect(page.getByRole('group', { name: 'Ảnh mẫu đúng (tuỳ chọn)', exact: true }).getByRole('img', { name: 'design.png' })).toBeVisible();
+  await expect(runButton(page)).toContainText('$0.04');
+
   const sent = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/jobs');
   await runButton(page).click();
   const body = (await sent).postDataJSON() as { feature: string; assetIds: string[]; prompt: string; ratio: string; params: Record<string, string> };
-  expect([body.feature, body.assetIds.length, body.prompt, body.ratio, body.params]).toEqual(['area_fix', 2, words, 'auto', { resolution: '1K', brief: words }]);
+  expect([body.feature, body.assetIds.length, body.prompt, body.ratio, body.params]).toEqual(['area_fix', 3, words, 'auto', { resolution: '1K', brief: words }]);
+  const reference = await (await page.request.get(`/api/assets/${body.assetIds[2]}/content`)).body();
+  expect((await sharp(reference).metadata()).width).toBe(120);
 
   // The stored mask is the photo's size and two-tone: white on the stroke, black away from it.
   const mask = await (await page.request.get(`/api/assets/${body.assetIds[1]}/content`)).body();

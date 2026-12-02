@@ -410,16 +410,18 @@ export const APPS: AppConfig[] = [
   {
     // Ours too (owner pick 2026-12-01): the member paints over the wrong area of a photo (the product check's flag on a result, a garbled word) and writes what belongs there; Bria GenFill
     // redraws only the painted area. History and the Library open it on an image result (ImageToolButtons). The mask is painted in the page (components/MaskPainter.tsx), not uploaded.
+    // An optional third image, the right design or product (owner pick 2026-12-02), sends the job to Seedream 4.5 on a crop around the painted area, pasted back (apps/worker/src/area-ref.ts).
     slug: 'area-fix',
     added: '2026-12-01',
     feature: 'area_fix',
     name: 'Sửa bằng cọ',
-    description: 'Tô lên chỗ bị sai trên ảnh và ghi cần vẽ gì ở đó. AI chỉ vẽ lại vùng đã tô, phần còn lại của ảnh giữ nguyên.',
-    keywords: 'area fix, paint to fix, inpaint, sửa vùng, tô, cọ, mask, sửa lỗi',
+    description: 'Tô lên chỗ bị sai trên ảnh và ghi cần vẽ gì ở đó. AI chỉ vẽ lại vùng đã tô, phần còn lại của ảnh giữ nguyên. Thêm ảnh mẫu đúng thì AI vẽ theo ảnh mẫu.',
+    keywords: 'area fix, paint to fix, inpaint, sửa vùng, tô, cọ, mask, sửa lỗi, ảnh mẫu, logo',
     category: 'photo',
     slots: [
       { label: 'Ảnh cần sửa', inputLabel: 'Ảnh cần sửa bằng cọ', empty: 'Thêm 1 ảnh có chỗ cần sửa' },
       { label: 'Vùng cần sửa', inputLabel: 'Vùng cần sửa', empty: 'Thêm ảnh trước, rồi tô lên chỗ cần sửa', mask: true },
+      { label: 'Ảnh mẫu đúng (tuỳ chọn)', inputLabel: 'Ảnh mẫu đúng', empty: 'Thêm design gốc, logo hoặc ảnh sản phẩm đúng nếu muốn AI vẽ theo y hệt', optional: true },
     ],
     prompt: 'required',
     notePlaceholder: 'Ví dụ: chữ VET GROUP in phẳng màu trắng, đúng như ảnh gốc',

@@ -776,10 +776,10 @@ describe('POST /api/jobs for an image feature', () => {
       expect((await app('print_fix', 2, { params: { resolution: '1K', color: '#111111' } })).error).toBe('params may hold only resolution, quality, thinking and brief, as text');
     });
 
-    test('the area fix takes exactly two images, the photo then its mask, even on a model that takes more, and a prompt that goes to the model as written', async () => {
-      const refused = 'the area fix takes exactly two images: the photo to fix, then its mask';
+    test('the area fix takes the photo and its mask, then optionally the right design, and a prompt that goes to the model as written', async () => {
+      const refused = 'the area fix takes two or three images: the photo to fix, its mask, then optionally the right design or product';
       expect(await app('area_fix', 1, { prompt: 'chữ VET GROUP' })).toMatchObject({ status: 400, error: refused });
-      expect(await app('area_fix', 3, { prompt: 'chữ VET GROUP' })).toMatchObject({ status: 400, error: refused });
+      expect(await app('area_fix', 3, { prompt: 'chữ VET GROUP' })).toMatchObject({ status: 201 });
       for (const prompt of [undefined, '', '   ']) expect(await app('area_fix', 2, { prompt })).toMatchObject({ status: 400, error: 'the area fix needs a prompt: what to draw in the painted area' });
       const ok = await app('area_fix', 2, { prompt: ' chữ VET GROUP in phẳng màu trắng ', params: { resolution: '1K', brief: 'chữ VET GROUP in phẳng màu trắng' } });
       expect([ok.status, ok.job]).toEqual([201, { feature: 'area_fix', model: 'app-area', prompt: 'chữ VET GROUP in phẳng màu trắng', aspect: 'auto', params: { resolution: '1K', brief: 'chữ VET GROUP in phẳng màu trắng' } }]);

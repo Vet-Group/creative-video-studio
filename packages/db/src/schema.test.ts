@@ -1421,8 +1421,8 @@ describe('migration 0137 area fix', () => {
   test('adds Bria GenFill as the one enabled row of the paint-to-fix app (photo, then mask, a flat 0.04 under 1K), a 50 USD soft cap, and accepts the feature on a job', async () => {
     const { rows } = await pool.query(`select id, provider, endpoint, features, ratios, max_images, image_prices, enabled, sources->'imagePrices' as price_source from model_configs where 'area_fix' = any(features) order by id`);
     expect(rows).toEqual([
-      { id: 'bria-genfill', provider: 'fal', endpoint: 'fal-ai/bria/genfill', features: ['area_fix'], ratios: ['auto'], max_images: 2, image_prices: { '1K': '0.04' }, enabled: true, price_source: { url: 'https://fal.ai/models/fal-ai/bria/genfill', readAt: '2026-12-01' } },
-    ]);
+      { id: 'bria-genfill', provider: 'fal', endpoint: 'fal-ai/bria/genfill', features: ['area_fix'], ratios: ['auto'], max_images: 3, image_prices: { '1K': '0.04' }, enabled: true, price_source: { url: 'https://fal.ai/models/fal-ai/bria/genfill', readAt: '2026-12-01' } },
+    ]); // max_images 3 since 0139 (the optional reference); the price stands
     expect((await pool.query(`select monthly_usd::int as usd from feature_caps where feature = 'area_fix'`)).rows[0].usd).toBe(50);
     expect(FEATURES).toContain('area_fix');
     const id = await insertJob(userId);

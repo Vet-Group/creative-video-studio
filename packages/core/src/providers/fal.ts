@@ -480,6 +480,17 @@ function megapixelSize(image: string | undefined): Size {
   return { width: edge(Math.sqrt(1_000_000 * shape)), height: edge(Math.sqrt(1_000_000 / shape)) };
 }
 
+/**
+ * Seedream 4.5 Edit's size: its schema takes 2560x1440 to 4096x4096 pixels in all (read 2026-12-02), billed a flat $0.04 a picture. The paint-to-fix's reference path sends it a crop
+ * (apps/worker/src/area-ref.ts), whose shape the output keeps, at about 2048x2048 pixels; the shape is held between 1:3 and 3:1 so neither side passes 4096.
+ */
+function seedream45Size(image: string | undefined): Size {
+  const size = image?.startsWith('data:') ? imageSize(Buffer.from(image.slice(image.indexOf(',') + 1), 'base64')) : undefined;
+  const shape = Math.min(3, Math.max(1 / 3, size ? size.width / size.height : 1));
+  const edge = (n: number) => Math.floor(n / 16) * 16;
+  return { width: edge(2048 * Math.sqrt(shape)), height: edge(2048 / Math.sqrt(shape)) };
+}
+
 /** The paint-to-fix app's endpoint (Bria GenFill), which takes the photo and a mask the photo's size. */
 const GENFILL = 'fal-ai/bria/genfill';
 
@@ -527,6 +538,11 @@ const IMAGE_BODIES: Record<string, ImageBody> = {
     if (!image_url || !mask_url) throw new ImageReadError('bria genfill needs the photo and its mask');
     if (!req.prompt.trim()) throw new ImageReadError('bria genfill needs a prompt');
     return { image_url, mask_url, prompt: req.prompt, num_images: 1 };
+  },
+  // The paint-to-fix's reference path: the crop around the painted area, then the reference; the prompt is the worker's instruction with the member's words (schema read 2026-12-02).
+  'fal-ai/bytedance/seedream/v4.5/edit': (req, image_urls) => {
+    if (image_urls.length !== 2) throw new ImageReadError('the reference fix needs the crop and the reference');
+    return { prompt: req.prompt, image_urls, image_size: seedream45Size(image_urls[0]), num_images: 1 };
   },
   // One view per job; the endpoint writes its own camera prompt from the angles and appends the fixed prompt to it (additional_prompt). Zoom stays at its medium-shot default.
   'fal-ai/qwen-image-edit-2511-multiple-angles': (req, [image]) => {
