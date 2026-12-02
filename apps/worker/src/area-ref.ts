@@ -45,20 +45,24 @@ export function cropBox(mask: Uint8Array, w: number, h: number): Box | null {
   return { left, top, width: Math.min(w, x1 + 1 + m) - left, height: Math.min(h, y1 + 1 + m) - top };
 }
 
-/** The photo upright (the member painted it as the browser shows it, turned by its rotation tag) as RGB, and the mask as one grey channel at the photo's size. */
+/**
+ * The photo upright (the member painted it as the browser shows it, turned by its rotation tag) as RGBA, its own alpha kept (a Background Remover cut-out stays transparent
+ * outside the fix), and the mask as one grey channel at the photo's size.
+ */
 async function readBoth(photo: Uint8Array, mask: Uint8Array) {
-  const { data: rgb, info } = await sharp(photo).rotate().flatten({ background: '#ffffff' }).toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
+  const { data: rgba, info } = await sharp(photo).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   // A transparent pixel is unpainted; flattening drops the alpha, so the grey is one channel.
   const grey = await sharp(mask).flatten({ background: '#000000' }).resize(info.width, info.height, { fit: 'fill', kernel: 'nearest' }).greyscale().raw().toBuffer();
-  return { rgb, grey, width: info.width, height: info.height };
+  return { rgba, grey, width: info.width, height: info.height };
 }
 
 /** The crop of the photo the model gets, as an inline image. Throws when nothing is painted (the page refuses such a mask, so only a hand-made request gets here). */
 export async function cropForModel(photo: Uint8Array, mask: Uint8Array): Promise<string> {
-  const { rgb, grey, width, height } = await readBoth(photo, mask);
+  const { rgba, grey, width, height } = await readBoth(photo, mask);
   const box = cropBox(grey, width, height);
   if (!box) throw new Error('the mask has no painted area');
-  const png = await sharp(rgb, { raw: { width, height, channels: 3 } }).extract(box).png().toBuffer();
+  // Only the model's crop is flattened, on white: the model takes no transparency.
+  const png = await sharp(rgba, { raw: { width, height, channels: 4 } }).extract(box).flatten({ background: '#ffffff' }).png().toBuffer();
   const { bytes, contentType } = await fitForInline(png, 'image/png');
   return `data:${contentType};base64,${Buffer.from(bytes).toString('base64')}`;
 }
@@ -68,23 +72,24 @@ export async function cropForModel(photo: Uint8Array, mask: Uint8Array): Promise
  * blurred by featherSigma, so the seam is soft. Outside the painted area and its soft edge (which the crop's margin covers) the photo's pixels are kept. A PNG.
  */
 export async function pasteBack(photo: Uint8Array, mask: Uint8Array, out: Uint8Array): Promise<Buffer> {
-  const { rgb, grey, width, height } = await readBoth(photo, mask);
+  const { rgba, grey, width, height } = await readBoth(photo, mask);
   const box = cropBox(grey, width, height);
   if (!box) throw new Error('the mask has no painted area');
   const crop = await sharp(out).resize(box.width, box.height, { fit: 'fill' }).flatten({ background: '#ffffff' }).toColourspace('srgb').raw().toBuffer();
   // sharp's blur answers a raw grey picture in three channels; one is enough.
   const alpha = await sharp(grey, { raw: { width, height, channels: 1 } }).blur(featherSigma(width, height)).extractChannel(0).raw().toBuffer();
-  const px = Buffer.from(rgb);
+  const px = Buffer.from(rgba);
   for (let y = 0; y < box.height; y++) {
     for (let x = 0; x < box.width; x++) {
       const a = alpha[(box.top + y) * width + box.left + x]! / 255;
       if (a === 0) continue;
-      const p = ((box.top + y) * width + box.left + x) * 3;
+      const p = ((box.top + y) * width + box.left + x) * 4;
       const c = (y * box.width + x) * 3;
       for (let k = 0; k < 3; k++) px[p + k] = Math.round(px[p + k]! * (1 - a) + crop[c + k]! * a);
+      px[p + 3] = Math.round(px[p + 3]! * (1 - a) + 255 * a); // the model's crop is opaque
     }
   }
-  return sharp(px, { raw: { width, height, channels: 3 } }).png().toBuffer();
+  return sharp(px, { raw: { width, height, channels: 4 } }).png().toBuffer();
 }
 
 /** The photo and mask asset ids and fal's id in an area fix's provider id; undefined for any other id. */

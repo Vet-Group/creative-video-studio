@@ -37,14 +37,22 @@ describe('pasteBack', () => {
     const mask = await png(maskRaw(150, 100, 250, 200), W, H, 1);
     const out = await solid(500, 500, [10, 220, 10]); // the model's own size, scaled back to the crop
     const { data, info } = await rawOf(await pasteBack(photo, mask, out));
-    expect([info.width, info.height, info.channels]).toEqual([W, H, 3]);
-    const at = (x: number, y: number) => [...data.subarray((y * W + x) * 3, (y * W + x) * 3 + 3)];
+    expect([info.width, info.height, info.channels]).toEqual([W, H, 4]);
+    const at = (x: number, y: number) => [...data.subarray((y * W + x) * 4, (y * W + x) * 4 + 3)];
     near(at(200, 150), [10, 220, 10]); // inside (the blurred mask peaks a few levels under 255)
     expect(at(10, 10)).toEqual([200, 30, 30]); // outside the crop
     expect(at(140, 150)).toEqual([200, 30, 30]); // in the crop's margin, past the soft edge
     const edge = at(150, 150); // on the painted edge: a blend
     expect(edge[0]).toBeGreaterThan(10);
     expect(edge[0]).toBeLessThan(200);
+  });
+
+  test('keeps a transparent photo transparent outside the fix, and the fix opaque', async () => {
+    const clear = await sharp({ create: { width: W, height: H, channels: 4, background: { r: 20, g: 30, b: 40, alpha: 0 } } }).png().toBuffer();
+    const { data } = await rawOf(await pasteBack(clear, await png(maskRaw(150, 100, 250, 200), W, H, 1), await solid(64, 64, [10, 220, 10])));
+    const at = (x: number, y: number) => [...data.subarray((y * W + x) * 4, (y * W + x) * 4 + 4)];
+    expect(at(5, 5)).toEqual([20, 30, 40, 0]); // untouched
+    expect(at(200, 150)[3]).toBeGreaterThanOrEqual(250); // painted: the model's crop, opaque
   });
 
   test('refuses a mask with nothing painted', async () => {
@@ -127,7 +135,7 @@ describe('createAreaRef', () => {
     expect(s).toMatchObject({ state: 'succeeded', costUsd: 0.04, costSource: 'estimate' });
     const out = s.state === 'succeeded' ? s.outputUrl : '';
     const { data } = await rawOf(Buffer.from(out.slice(out.indexOf(',') + 1), 'base64'));
-    near([...data.subarray((150 * W + 200) * 3, (150 * W + 200) * 3 + 3)], [10, 220, 10]);
+    near([...data.subarray((150 * W + 200) * 4, (150 * W + 200) * 4 + 3)], [10, 220, 10]);
     expect(await ref.status(job)).toBe(s); // kept: a second poll neither downloads nor pastes again
     expect(reads).toEqual(['p', 'm']);
     await ref.release(job);
