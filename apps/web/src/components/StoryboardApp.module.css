@@ -30,9 +30,10 @@
 .cost { margin: 0; color: var(--ink); font-size: 14px; line-height: 21px; font-variant-numeric: tabular-nums; }
 .result { display: grid; gap: 8px; }
 .result video, .item video { display: block; width: 100%; max-height: 70vh; border-radius: 10px; background: var(--fill); }
-.result video { aspect-ratio: 9 / 16; } /* the box keeps the board's shape before the metadata arrives */
-.result video[data-aspect='1:1'] { aspect-ratio: 1; }
-.result video[data-aspect='16:9'] { aspect-ratio: 16 / 9; }
+/* The box keeps the board's shape before the metadata arrives; its width stops where 70vh of height ends, so the cap never squeezes it into bars. */
+.result video { aspect-ratio: 9 / 16; max-width: calc(70vh * 9 / 16); margin-inline: auto; }
+.result video[data-aspect='1:1'] { aspect-ratio: 1; max-width: 70vh; }
+.result video[data-aspect='16:9'] { aspect-ratio: 16 / 9; max-width: calc(70vh * 16 / 9); }
 .listTitle { margin: 0 0 12px; color: var(--ink-strong); font-size: 16px; line-height: 24px; }
 .list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .item { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }

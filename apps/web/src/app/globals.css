@@ -2906,8 +2906,8 @@ dialog.modal.tool-guide { width: min(52rem, calc(100vw - 2rem)); }
   .zip-bar .lookbook-title { min-height: 44px; font-size: 16px; } /* 16 px: iOS Safari zooms into a smaller field */
   .fb-new, .fb-uploads > button, .fb-filters .fb-mine, .fb-comment-actions button, .fb-copy { min-height: 44px; }
   .reframe :is(.segmented button, .icon-button) { min-width: 44px; height: 44px; } /* in a detail that scrolls: the row grows rather than reach under its neighbours */
-  /* History's card: its actions stack in a column and its prompt clips its text, so they draw at 44 px rather than reach under each other. */
-  .job-card .job-reuse { height: 44px; }
+  /* History's cards, the drawer's compact one too: its actions stack in a column and its prompt clips its text, so they draw at 44 px rather than reach under each other. */
+  .job .job-reuse { height: 44px; }
   .job-actions .icon-button { width: 44px; height: 44px; }
   .job-prompt .job-text { min-height: 44px; }
   .job-prompt-tools button { min-height: 44px; }
