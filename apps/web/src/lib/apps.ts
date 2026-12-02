@@ -924,6 +924,8 @@ export function gridPrompt(id: string): string {
     `Make one picture that is an exact grid of ${g.cols} columns by ${g.rows} rows: ${g.cols * g.rows} equal square cells separated by thin white gutters, with no other border. ` +
     `Each cell shows the product in [Image1] from one view, in this order, read left to right and top to bottom: ${g.views.map((v, i) => `${i + 1}. ${v}`).join('; ')}. ` +
     'Reproduce the product exactly as it is in [Image1] in every cell: the same shape, proportions, colors, material, print, text and logo, not redrawn, restyled or simplified, and keep the sides that [Image1] does not show consistent with what it does show. ' +
+    // A Vertex probe (2026-12-02) painted the front print onto the straight side views of a sweatshirt.
+    'A print or graphic on one face of the product is seen only in the views that face it; a straight side view shows only the side seam and sleeve, never the front print turned toward the camera. ' +
     'Show the product at the same scale in every cell, centered and fully inside its cell, on the same plain light grey studio background with soft even light. One product per cell. Do not add any text, labels, numbers, captions, logos or watermarks.'
   );
 }
