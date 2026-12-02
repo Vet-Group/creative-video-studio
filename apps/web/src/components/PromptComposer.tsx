@@ -136,7 +136,7 @@ export function PromptComposer({ id, label, optional, feature, format, value, on
         )}
       </div>
       {!disabled && packs && (
-        <div className={s.packs}>
+        <div className={s.packs} data-text={value ? '' : undefined}>
           <PackChips chips={packs.chips} more={packs.more} value={pack} onChange={setPack} />
         </div>
       )}

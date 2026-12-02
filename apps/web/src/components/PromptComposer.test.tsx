@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 import { packState } from '@/lib/seasons';
@@ -26,6 +27,10 @@ test('the pack chips stay once the prompt has text, while the starters inside th
   expect(typed).toContain(CHIPS);
   expect(empty).toContain('aria-label="Gợi ý nhanh"');
   expect(typed).not.toContain('aria-label="Gợi ý nhanh"');
+  // At rest (focus elsewhere) with text, the row folds away like the prompt does; the CSS keys on data-text.
+  expect(typed).toMatch(/class="[^"]*packs[^"]*" data-text=""/);
+  expect(empty).not.toContain('data-text');
+  expect(readFileSync(new URL('./PromptComposer.module.css', import.meta.url), 'utf8')).toContain('.composer:not(:focus-within) .packs[data-text] { display: none; }');
 });
 
 test('a disabled composer shows no pack chips', () => {
