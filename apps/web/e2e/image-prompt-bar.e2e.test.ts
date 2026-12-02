@@ -203,7 +203,7 @@ test('the bar comes first for the keyboard: a few Tabs from the page tabs reach 
     await page.keyboard.press('Tab');
     tabs++;
   }
-  expect(tabs).toBeLessThanOrEqual(4); // the uploaded-photos link, the add tile, then the prompt
+  expect(tabs).toBeLessThanOrEqual(8); // the uploaded-photos link, the add tile, the season pack chips, then the prompt
   // Docked under the pane all the same.
   expect((await bar.boundingBox())!.y).toBeGreaterThan((await page.locator('.imagegen > .side').boundingBox())!.y);
 });
