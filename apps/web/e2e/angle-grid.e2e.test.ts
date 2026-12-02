@@ -27,7 +27,7 @@ test('angle grid: the grid is picked in the page, and each Run sends one job wit
   await expect(grids(page).getByRole('radio', { name: '4 góc (2×2)' })).toBeChecked();
   for (const name of ['6 góc (3×2)', '9 góc (3×3)']) await expect(grids(page).getByRole('radio', { name })).not.toBeChecked();
   await expect(page.getByText('Một lượt tạo một ảnh, tính tiền một ảnh. Mặt sau và hai bên là AI đoán từ ảnh mặt trước. Cần từng góc rõ nét, cỡ lớn? Dùng Ảnh nhiều góc.')).toBeVisible();
-  await expect(page.getByText('Lưới 9 góc nên chọn 2K để từng ô rõ hơn.')).toBeVisible();
+  await expect(page.getByText('Lưới 9 góc nên chọn 2K để từng ô rõ hơn.', { exact: true })).toBeVisible(); // exact: the step summary repeats it
   await expect(reason(page)).toHaveText('Tải lên ảnh: Sản phẩm.');
   await expect(runButton(page)).toBeDisabled();
   await page.getByLabel('Ảnh sản phẩm', { exact: true }).setInputFiles({ name: 'hoodie.png', mimeType: 'image/png', buffer: png() });
