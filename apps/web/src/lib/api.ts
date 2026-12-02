@@ -141,6 +141,8 @@ export interface TrayJob {
   /** A product recolor or video edit job's colour (#RRGGBB) and a listing set job's shot (an id of LISTING_SHOTS); null for any other job. */
   color: string | null;
   shot: string | null;
+  /** An angle grid job's grid (an id of ANGLE_GRIDS); null for any other job. */
+  grid: string | null;
   /** A video edit job's backdrop (a value of EDIT_BACKGROUNDS); null for any other job. */
   background: string | null;
   /** The id every job of one Run of a batch app shares (BATCH_FEATURES); null for any other job. */

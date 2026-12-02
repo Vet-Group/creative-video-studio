@@ -193,6 +193,8 @@ export const USERS = {
   printb: { email: 'printb@e2e.test', name: 'E2E Print B', role: 'member' },
   // seamless-pattern.e2e: the seamless pattern's Run from a description, and from a motif photo.
   seamlessa: { email: 'seamlessa@e2e.test', name: 'E2E Seamless A', role: 'member' },
+  // angle-grid.e2e: the angle grid's Run at each grid and resolution.
+  anglegrida: { email: 'anglegrida@e2e.test', name: 'E2E Angle Grid A', role: 'member' },
   // area-fix.e2e: the paint-to-fix app's brush, its mask slot and its Run.
   areaa: { email: 'areaa@e2e.test', name: 'E2E Area A', role: 'member' },
   // result-tools.e2e: a breed swap's ZIP named by breed, History's Background Remover button on an image result, and Media Optimizer's listing preset.

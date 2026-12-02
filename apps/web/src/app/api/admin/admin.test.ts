@@ -436,7 +436,8 @@ describe('settings', () => {
     expect(before.featureCaps.find((c) => c.feature === 'print_fix')).toEqual({ feature: 'print_fix', monthlyUsd: '50.0000' }); // 0126
     expect(before.featureCaps.find((c) => c.feature === 'seamless_pattern')).toEqual({ feature: 'seamless_pattern', monthlyUsd: '50.0000' }); // 0130
     expect(before.featureCaps.find((c) => c.feature === 'area_fix')).toEqual({ feature: 'area_fix', monthlyUsd: '50.0000' }); // 0137
-    expect(before.featureCaps).toHaveLength(26);
+    expect(before.featureCaps.find((c) => c.feature === 'angle_grid')).toEqual({ feature: 'angle_grid', monthlyUsd: '50.0000' }); // 0138
+    expect(before.featureCaps).toHaveLength(27);
 
     expect((await put({ featuresMonthlyCapUsd: '310', memberDailyUsdCap: '12.5', featureCaps: [{ feature: 'image', monthlyUsd: '150' }, { feature: 'reframe', monthlyUsd: '5' }] })).status).toBe(200);
     const after = (await (await settingsRoute.GET(call(admin.cookie, '/api/admin/settings'))).json()) as typeof before;

@@ -39,6 +39,7 @@ const READERS: Record<string, string[]> = {
   color: ['components/AppPage.tsx', 'components/VideoEditApp.tsx'], // the product recolor app's colour and the video edit's
   swap: ['components/VideoEditApp.tsx'], // the video edit's product swap
   shot: ['components/AppPage.tsx'], // the listing set's shot
+  grid: ['components/AppPage.tsx'], // the angle grid's layout
   effect: ['components/HookEffectsApp.tsx'], // the hook effects app's effect
   format: ['components/MarketingStudio.tsx'],
   hook: ['components/MarketingStudio.tsx'],

@@ -5,7 +5,7 @@ import { FEATURE_PROMPTS, PRODUCT_VIEWS } from '@cvs/core/models';
 import Link from 'next/link';
 import { createContext, type CSSProperties, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import { api, errorText, sendJson } from '@/lib/api';
-import { type AppConfig, appInputs, appMedia, appReason, clearMaskAfter, jobImages, type AppCategory, BATCH_FEATURES, type BatchItem, CATEGORIES, cleanName, colorLabel, DEFAULT_VIEWS, DOG_BREEDS, filterApps, itemLabel, itemPrompt, KEEP_MODEL, LISTING_SHOTS, MAX_BATCH, MAX_NAME, MAX_PICTURES, MAX_POSE_TEXT, MAX_POSES, MOCKUP_PRODUCTS, motionReason, OWN_POSE, parseHexColor, parseNames, PET_STYLES, POSE_BACKGROUNDS, POSE_PHOTOS, RECOLOR_COLORS, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, VIEW_LABELS } from '@/lib/apps';
+import { ANGLE_GRIDS, type AppConfig, appInputs, appMedia, appReason, clearMaskAfter, jobImages, type AppCategory, BATCH_FEATURES, type BatchItem, CATEGORIES, cleanName, colorLabel, DEFAULT_VIEWS, DOG_BREEDS, filterApps, itemLabel, itemPrompt, KEEP_MODEL, LISTING_SHOTS, MAX_BATCH, MAX_NAME, MAX_PICTURES, MAX_POSE_TEXT, MAX_POSES, MOCKUP_PRODUCTS, motionReason, OWN_POSE, parseHexColor, parseNames, PET_STYLES, POSE_BACKGROUNDS, POSE_PHOTOS, RECOLOR_COLORS, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, VIEW_LABELS } from '@/lib/apps';
 import type { CustomAppConfig } from '@/lib/custom-apps';
 import { waitLabel } from '@/lib/explore';
 import { parseFashionTraits } from '@/lib/fashion-model';
@@ -242,9 +242,12 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
   const [hexProblem, setHexProblem] = useState('');
   const [shots, setShots] = useState<string[]>([]); // the listing set: one job per shot, none until picked
   const [pack, setPack] = useState<PackId | null>(packs?.pick ?? null); // the listing set's pack: none lists every seasonal shot, those in season first
+  const [grid, setGrid] = useState('2x2'); // the angle grid: one of ANGLE_GRIDS, one picture of that many views
   const promptId = useId();
   const reasonId = useId();
   const viewsId = useId();
+  const gridId = useId();
+  const gridName = useId();
   const breedsId = useId();
   const namesId = useId();
   const namesHelpId = useId();
@@ -367,6 +370,7 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
       }
       if (j.color) setColors(all('color'));
       if (j.shot) setShots(all('shot'));
+      if (ANGLE_GRIDS.some((g) => g.id === j.grid)) setGrid(j.grid!);
       pick.refill({ ...j, lost: (j.lost ?? 0) + gone, ...(extra > 0 && { extra: { count: extra, max: slots!.flat().length } }) });
     },
     (e) => setError(copyError(e, 'Không tìm thấy ảnh để dùng lại.')),
@@ -407,7 +411,9 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
                 ? colors.map((color) => ({ color })) // in the order picked
                 : app.shots
                   ? LISTING_SHOTS.filter((s) => shots.includes(s.id) && !(keep && s.redraws)).map((s) => ({ shot: s.id }))
-                  : app.bulk
+                  : app.grids
+                    ? [{ grid }] // one job, one picture of the grid
+                    : app.bulk
                     ? images[0]!.map(() => ({})) // one job per photo of the first slot
                     : [{}];
   const perPhoto = app.poses ? poseItems.length : 1; // jobs per photo of the first slot
@@ -506,7 +512,7 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
           ...inputs,
           ...(one.poseRef && { assetIds: [...inputs.assetIds, one.poseRef] }), // the pose photo goes second
           ...(own && { prompt: own }),
-          ratio: app.fixedRatio ?? pick.ratio,
+          ratio: app.fixedRatio ?? (app.grids ? ANGLE_GRIDS.find((g) => g.id === grid)!.ratio : pick.ratio), // the angle grid's frame follows its grid
           params: { resolution: pick.resolution, ...(app.prompt && used.trim() && { brief: used.trim() }), ...one, ...(batch && { batch }) }, // the member's own text, kept for reuse
         };
         // As on Create's angles, the first job stands for the batch: a batch the same as the last one asks before anything is sent.
@@ -655,6 +661,24 @@ function AppForm({ app, reuse, image, packs }: { app: AppConfig; reuse?: string;
                 </p>
                 <p className="help">Mỗi góc tạo một ảnh riêng và tính tiền riêng. Mặt sau và hai bên là AI đoán từ ảnh mặt trước; nếu có ảnh thật thì dùng ảnh thật.</p>
                 {runCost}
+              </div>
+            )}
+
+            {app.grids && (
+              <div className="field">
+                <span id={gridId} className="field-label">
+                  Kiểu lưới
+                </span>
+                <div className="segmented theme-choice" role="radiogroup" aria-labelledby={gridId}>
+                  {ANGLE_GRIDS.map((g) => (
+                    <label key={g.id}>
+                      <input type="radio" name={gridName} checked={grid === g.id} disabled={busy} onChange={() => setGrid(g.id)} />
+                      {g.label}
+                    </label>
+                  ))}
+                </div>
+                <p className="help">Một lượt tạo một ảnh, tính tiền một ảnh. Mặt sau và hai bên là AI đoán từ ảnh mặt trước. Cần từng góc rõ nét, cỡ lớn? Dùng Ảnh nhiều góc.</p>
+                <p className="help">Lưới 9 góc nên chọn 2K để từng ô rõ hơn.</p>
               </div>
             )}
 

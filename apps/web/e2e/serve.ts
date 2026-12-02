@@ -77,16 +77,18 @@ await pool.query(
      ('mock-breeds-e2e', 'mock', 'mock', 'Mock breeds E2E', 'image', '{breed_swap}', '{auto}', '{}', 1, '{"1K": "0.0400"}', '{}', true),
      ('mock-pets-e2e', 'mock', 'mock', 'Mock pets E2E', 'image', '{pet_portrait,mockup_pack,name_swap,pose_generator,product_recolor,listing_set}', '{auto}', '{}', 2, '{"1K": "0.1500"}', '{}', true),
      ('mock-print-e2e', 'mock', 'mock', 'Mock print E2E', 'image', '{print_fix}', '{auto}', '{}', 2, '{"1K": "0.0400"}', '{}', true),
-     ('mock-seamless-e2e', 'mock', 'mock', 'Mock seamless E2E', 'image', '{seamless_pattern}', '{auto,1:1}', '{}', 1, '{"1K": "0.0340", "2K": "0.0500"}', '{}', true)`,
+     ('mock-seamless-e2e', 'mock', 'mock', 'Mock seamless E2E', 'image', '{seamless_pattern}', '{auto,1:1}', '{}', 1, '{"1K": "0.0340", "2K": "0.0500"}', '{}', true),
+     ('mock-grid-e2e', 'mock', 'mock', 'Mock grid E2E', 'image', '{angle_grid}', '{auto,1:1,3:2}', '{}', 1, '{"1K": "0.0340", "2K": "0.0500", "4K": "0.0800"}', '{}', true)`,
 );
-// A priced model for Upscale and Reframe (and one each for the multi-angle and breed swap apps, and one for the three pet apps, the pose generator, product recolor and the listing set), which an e2e page picks to see real prices, a model's own ratios (no `auto`) and resolutions. Its provider is `fal`
+// A priced model for Upscale and Reframe (and one each for the multi-angle, angle grid and breed swap apps, and one for the three pet apps, the pose generator, product recolor and the listing set), which an e2e page picks to see real prices, a model's own ratios (no `auto`) and resolutions. Its provider is `fal`
 // so the page shows its prices (a mock model shows 0), and the e2e worker has no fal adapter: its jobs are posted and stored, then released. Never used by another spec.
 await pool.query(
   `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, image_prices, sources, enabled) values
      ('mock-apps-priced', 'fal', 'fal-ai/e2e-priced', 'Mock apps priced', 'image', '{image_upscale,reframe}', '{1:1,16:9}', '{}', 1, '{"2K": "0.08", "4K": "0.08"}', '{}', true),
      ('mock-angles-priced', 'fal', 'fal-ai/e2e-angles-priced', 'Mock angles priced', 'image', '{multi_angle}', '{auto}', '{}', 1, '{"1K": "0.035"}', '{}', true),
      ('mock-breeds-priced', 'fal', 'fal-ai/e2e-breeds-priced', 'Mock breeds priced', 'image', '{breed_swap}', '{auto}', '{}', 1, '{"1K": "0.04"}', '{}', true),
-     ('mock-pets-priced', 'fal', 'fal-ai/e2e-pets-priced', 'Mock pets priced', 'image', '{pet_portrait,mockup_pack,name_swap,pose_generator,product_recolor,listing_set}', '{auto}', '{}', 2, '{"1K": "0.15"}', '{}', true)`,
+     ('mock-pets-priced', 'fal', 'fal-ai/e2e-pets-priced', 'Mock pets priced', 'image', '{pet_portrait,mockup_pack,name_swap,pose_generator,product_recolor,listing_set}', '{auto}', '{}', 2, '{"1K": "0.15"}', '{}', true),
+     ('mock-grid-priced', 'fal', 'fal-ai/e2e-grid-priced', 'Mock grid priced', 'image', '{angle_grid}', '{auto,1:1,3:2}', '{}', 1, '{"1K": "0.034", "2K": "0.05", "4K": "0.08"}', '{}', true)`,
 );
 // The two models of the hook effects app, on the mock provider (the worker picks the adapter by provider) with the real endpoints it holds each effect to (POST /api/jobs, GET /api/models).
 // A mock job books 0 USD, so the page shows $0; the real rows' prices are checked in api/jobs/hook-effect.test.ts.
