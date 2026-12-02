@@ -32,6 +32,7 @@ import { dropPreview, storePreview } from './preview';
 import { deleteObject, getObject, putObject } from './storage';
 import { closeStaleAnalyses, reaAnalyzeEnabled, runReaAnalyze } from './analyze';
 import { closeStaleRemakes, reaRemakeEnabled, runRemake, takeOverRemakes } from './remake';
+import { AREA_REF_JOB, createAreaRef } from './area-ref';
 import { createSeamless, SEAMLESS_JOB } from './seamless';
 import { closeStoryboards, joinDueAfter, runStoryboardJoin, runStoryboardWrite, type StoryboardWriter } from './storyboard';
 import { runSuggestion } from './suggest';
@@ -160,6 +161,8 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
   const submitting = new Set<string>();
   /** A seamless pattern's calls run at submit; its tile waits here (and in MinIO) for status, as a Vertex outcome does. */
   const seamless = createSeamless({ put: putObject, get: getObject, delete: deleteObject });
+  /** An area fix with a reference goes to fal on a crop and is pasted back at status (area-ref.ts); without a fal adapter there is none. */
+  const areaRef = imageProviders.fal ? createAreaRef(imageProviders.fal, (id) => readAsset(id)) : undefined;
 
   const boss = new PgBoss({ connectionString: deps.connectionString, max: 4 });
   boss.on('error', (e) => log('pg-boss', e));
@@ -220,7 +223,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
   async function adapterFor(row: { provider: string; provider_job_id: string; model: string; kind: string; duration_s: number; params: Record<string, string> }) {
     if (row.kind === 'image') {
       // A seamless pattern's outcome is the worker's own (seamless.ts): it is read back even when its provider is no longer configured.
-      const provider = row.provider_job_id.startsWith(SEAMLESS_JOB) ? seamless : imageProviders[row.provider];
+      const provider = row.provider_job_id.startsWith(SEAMLESS_JOB) ? seamless : row.provider_job_id.startsWith(AREA_REF_JOB) ? areaRef : imageProviders[row.provider];
       if (!provider) return undefined;
       const job: ImageProviderJob = { providerJobId: row.provider_job_id, model: await loadImageModel(row.model, row.params.thinking), resolution: row.params.resolution! };
       return { status: (): Promise<ProviderStatus> => provider.status(job), cancel: () => provider.cancel(job), release: async (): Promise<void> => provider.release?.(job) };
@@ -294,6 +297,11 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
           const ratio = kept !== undefined && job.aspect === 'auto' ? await closestRatio(await readAsset(job.input_asset_ids.at(kept)), model.ratios) : job.aspect;
           const request: ImageSubmitRequest = { model, prompt: job.prompt, imageUrls, ratio, resolution: job.params.resolution, quality: job.params.quality, thinking: job.params.thinking, view: job.params.view };
           // A mock job sends one call as any other, so the e2e specs never compose a tile from the mock's file output.
+          // An area fix with a third image (the reference) is redrawn on a crop by another fal model (area-ref.ts); fal is the area fix's only provider.
+          if (job.feature === 'area_fix' && imageUrls.length === 3 && !job.is_mock) {
+            if (!areaRef || job.provider !== 'fal') throw new Error('an area fix with a reference needs the fal adapter');
+            return { send: () => areaRef.submit(request, job.input_asset_ids) };
+          }
           return { send: () => (job.feature === 'seamless_pattern' && !job.is_mock ? seamless.submit(provider, request) : provider.submit(request)) };
         }
         const provider = providers[job.provider];

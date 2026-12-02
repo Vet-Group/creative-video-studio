@@ -1479,7 +1479,7 @@ export const APP_ABOUT: Record<string, AboutPage> = {
           {
             steps: [
               { title: 'Tô', text: 'Tải lên ảnh cần sửa, hoặc bấm "Sửa bằng cọ" trên một ảnh trong Lịch sử hay Thư viện. Rồi bấm "Tô vùng cần sửa" và tô lên đúng chỗ sai bằng chuột, ngón tay hoặc bút. Bấm "Xong" khi đã tô đủ.' },
-              { title: 'Ghi', text: 'Ở ô Mô tả, ghi thứ cần xuất hiện ở vùng đã tô, ví dụ "chữ VET GROUP in phẳng màu trắng, đúng như ảnh gốc".' },
+              { title: 'Ghi', text: 'Ở ô Mô tả, ghi thứ cần xuất hiện ở vùng đã tô, ví dụ "chữ VET GROUP in phẳng màu trắng, đúng như ảnh gốc". Sai logo hay hình in thì thêm design gốc vào ô "Ảnh mẫu đúng" để AI vẽ theo đúng ảnh đó.' },
               { title: 'Chạy', text: 'Bấm Chạy và xem ảnh trong tab Lịch sử. Còn chỗ sai khác thì mở ảnh mới, tô và sửa tiếp.' },
             ],
           },
@@ -1491,6 +1491,7 @@ export const APP_ABOUT: Record<string, AboutPage> = {
           {
             list: [
               'Tô rộng hơn chỗ sai một chút để AI có chỗ nối vào phần còn lại của ảnh; tô quá rộng thì AI vẽ lại cả những chi tiết đúng.',
+              'Có ảnh mẫu đúng thì tô phủ hết chỗ hình in sai và rộng hơn một chút: hình mới chỉ hiện trong vùng đã tô, phần thừa bị cắt.',
               'Mỗi lần sửa một chỗ. Nhiều chỗ sai thì sửa lần lượt, mỗi lần một vùng.',
               'Chữ trong vùng đã tô có thể vẫn sai chính tả: hãy đọc lại chữ trên ảnh trước khi đăng bán.',
             ],

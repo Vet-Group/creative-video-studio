@@ -344,6 +344,23 @@ describe('fal image submit', () => {
       });
     });
 
+    test('Seedream 4.5 Edit (the paint-to-fix reference path) gets the crop and the reference at about 4 MP in the crop’s shape, held between 1:3 and 3:1', async () => {
+      const s45 = app('fal-ai/bytedance/seedream/v4.5/edit', '0.04');
+      const size = async (w: number, h: number) =>
+        ((await bodyFor(req(s45, { imageUrls: ['asset://crop', 'https://img/ref.png'], prompt: 'p', ratio: 'auto' }), async () => ({ bytes: png(w, h), contentType: 'image/png' }))).body as { image_size: { width: number; height: number } }).image_size;
+      const { url, body } = await bodyFor(req(s45, { ...two, prompt: 'p', ratio: 'auto' }));
+      expect(url).toBe('https://queue.fal.run/fal-ai/bytedance/seedream/v4.5/edit');
+      expect(body).toEqual({ prompt: 'p', image_urls: ['https://img/1.jpg', 'https://img/2.jpg'], image_size: { width: 2048, height: 2048 }, num_images: 1 }); // no measurable crop: square
+      for (const [w, h] of [[671, 571], [300, 900], [1200, 200]] as const) {
+        const { width, height } = await size(w, h);
+        expect([width % 16, height % 16]).toEqual([0, 0]);
+        expect(width * height).toBeGreaterThanOrEqual(2560 * 1440); // the schema's floor
+        expect(Math.max(width, height)).toBeLessThanOrEqual(4096);
+      }
+      expect(await size(671, 571)).toEqual({ width: 2208, height: 1888 });
+      await refuses(req(s45, { ...one, prompt: 'p', ratio: 'auto' }), /the crop and the reference/);
+    });
+
     test('Bria GenFill sends the photo, then its mask read to follow the photo, and the prompt as written; it needs both and a prompt', async () => {
       const genfill = app('fal-ai/bria/genfill', '0.04');
       expect((await bodyFor(req(genfill, { ...two, prompt: 'chữ VET GROUP in phẳng', ratio: 'auto' }))).body).toEqual({ image_url: 'https://img/1.jpg', mask_url: 'https://img/2.jpg', prompt: 'chữ VET GROUP in phẳng', num_images: 1 });

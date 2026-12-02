@@ -935,11 +935,11 @@ describe('the storyboard video app', () => {
 
 describe('Sửa bằng cọ', () => {
   const app = appBySlug('area-fix')!;
-  it('sits after the seamless pattern and before Smart Remake, as a photo app on its own feature, new from 2026-12-01, with the photo first and a painted mask second', () => {
+  it('sits after the seamless pattern and before Smart Remake, as a photo app on its own feature, new from 2026-12-01, with the photo first, a painted mask second and an optional reference third', () => {
     const slugs = APPS.map((a) => a.slug);
     expect(slugs.indexOf('smart-remake')).toBe(slugs.indexOf('area-fix') + 1);
     expect(app).toMatchObject({ feature: 'area_fix', category: 'photo', name: 'Sửa bằng cọ', prompt: 'required', added: '2026-12-01', notePlaceholder: 'Ví dụ: chữ VET GROUP in phẳng màu trắng, đúng như ảnh gốc' });
-    expect(app.slots.map((s) => [s.label, s.inputLabel, !!s.optional, !!s.many, !!s.mask])).toEqual([['Ảnh cần sửa', 'Ảnh cần sửa bằng cọ', false, false, false], ['Vùng cần sửa', 'Vùng cần sửa', false, false, true]]);
+    expect(app.slots.map((s) => [s.label, s.inputLabel, !!s.optional, !!s.many, !!s.mask])).toEqual([['Ảnh cần sửa', 'Ảnh cần sửa bằng cọ', false, false, false], ['Vùng cần sửa', 'Vùng cần sửa', false, false, true], ['Ảnh mẫu đúng (tuỳ chọn)', 'Ảnh mẫu đúng', true, false, false]]);
     expect(APPS.filter((a) => a.slots.some((s) => s.mask)).map((a) => a.slug)).toEqual(['area-fix']);
     expect(JOB_APPS.map((a) => a.slug)).toContain('area-fix');
     expect(BATCH_FEATURES).not.toContain('area_fix'); // one job per Run
@@ -949,14 +949,17 @@ describe('Sửa bằng cọ', () => {
     expect(filterApps('all', 'sua vung').map((a) => a.slug)).toEqual(['area-fix']);
   });
 
-  it('asks for the photo, then the painted area, then what to draw there, and sends both images in that order with the words trimmed', () => {
-    expect(reason('area-fix', [[], []], 'chữ')).toBe('Tải lên ảnh: Ảnh cần sửa.');
-    expect(reason('area-fix', [['p'], []], 'chữ')).toBe('Tô vùng cần sửa trên ảnh.');
-    expect(reason('area-fix', [['p'], ['m']])).toBe('Nhập điều cần vẽ ở vùng đã tô.');
-    expect(reason('area-fix', [['p'], ['m']], '   ')).toBe('Nhập điều cần vẽ ở vùng đã tô.');
-    expect(reason('area-fix', [['p'], ['m']], 'chữ VET GROUP')).toBeNull();
-    expect(reason('area-fix', [['p'], ['m']], 'chữ VET GROUP', 1)).toBe('Mô hình này nhận tối đa 1 ảnh.');
-    expect(appInputs(app, { images: [[img('p')], [img('m')]], prompt: ' chữ VET GROUP ' })).toEqual({ assetIds: ['p', 'm'], prompt: 'chữ VET GROUP' });
+  it('asks for the photo, then the painted area, then what to draw there, and sends the images in that order with the words trimmed', () => {
+    expect(reason('area-fix', [[], [], []], 'chữ')).toBe('Tải lên ảnh: Ảnh cần sửa.');
+    expect(reason('area-fix', [['p'], [], []], 'chữ')).toBe('Tô vùng cần sửa trên ảnh.');
+    expect(reason('area-fix', [['p'], ['m'], []])).toBe('Nhập điều cần vẽ ở vùng đã tô.');
+    expect(reason('area-fix', [['p'], ['m'], []], '   ')).toBe('Nhập điều cần vẽ ở vùng đã tô.');
+    expect(reason('area-fix', [['p'], ['m'], []], 'chữ VET GROUP')).toBeNull();
+    expect(reason('area-fix', [['p'], ['m'], ['r']], 'chữ VET GROUP', 3)).toBeNull(); // the reference is optional; the row takes three (migration 0139)
+    expect(reason('area-fix', [['p'], ['m'], ['r']], 'chữ VET GROUP')).toBe('Mô hình này nhận tối đa 2 ảnh.'); // a row still at two
+    expect(reason('area-fix', [['p'], ['m'], []], 'chữ VET GROUP', 1)).toBe('Mô hình này nhận tối đa 1 ảnh.');
+    expect(appInputs(app, { images: [[img('p')], [img('m')], []], prompt: ' chữ VET GROUP ' })).toEqual({ assetIds: ['p', 'm'], prompt: 'chữ VET GROUP' });
+    expect(appInputs(app, { images: [[img('p')], [img('m')], [img('r')]], prompt: 'logo' })).toEqual({ assetIds: ['p', 'm', 'r'], prompt: 'logo' });
   });
 
   it('puts the member’s words to the model as they are, with no fixed instruction before them', () => {
@@ -979,6 +982,7 @@ describe('the area fix mask', () => {
 
   it('is kept by a refill, which sets both slots from the job and never goes through the member’s changes, even when the mask is the one the page already holds', () => {
     const job = ['photo-b', 'mask-a'].map((id) => ({ id }));
-    expect(splitImages(app, job)).toEqual([[{ id: 'photo-b' }], [{ id: 'mask-a' }]]);
+    expect(splitImages(app, job)).toEqual([[{ id: 'photo-b' }], [{ id: 'mask-a' }], []]);
+    expect(splitImages(app, [...job, { id: 'design' }])).toEqual([[{ id: 'photo-b' }], [{ id: 'mask-a' }], [{ id: 'design' }]]); // the reference too
   });
 });

@@ -1,0 +1,144 @@
+// Paint-to-fix with a reference (feature `area_fix` with a third image, owner pick 2026-12-02): the member paints the wrong area of a photo and adds the right design or product.
+// Bria GenFill takes no reference, and an edit model given the whole photo moves the framing or the shirt colour (a fal spike on 2026-12-02: Seedream 4.5 and Nano Banana Pro
+// shifted the picture, Qwen recoloured the fabric). So the worker sends Seedream 4.5 Edit a crop around the painted area with the reference, and pastes the crop it returns
+// back through the mask, feathered: outside the painted area the photo stays as it was, pixel for pixel. In the spike this put a text design and a logo badge in exactly (2/2).
+// The fal call is queued like any other (the job's provider id carries the photo and mask, from which status pastes the result once fal answers), so nothing waits at submit.
+import type { ImageProvider, ImageProviderJob, ImageSubmitRequest, ProviderStatus } from '@cvs/core/providers';
+import sharp from 'sharp';
+import { fitForInline } from './real-providers';
+
+/** An area fix with a reference: its provider id is this, the photo and mask asset ids, then fal's own id (which may hold colons, so it comes last). */
+export const AREA_REF_JOB = 'arearef:';
+/** fal's Seedream 4.5 Edit, a flat $0.04 a picture like GenFill (the row's price): the spike's only model to keep both the design and the crop's framing. */
+export const AREA_REF_ENDPOINT = 'fal-ai/bytedance/seedream/v4.5/edit';
+
+/** The fixed instruction; the member's words (what belongs in the painted area) follow it. */
+export const AREA_REF_PROMPT =
+  'Image 1 is a close crop of a product photo; part of it is wrong. Redraw that part with the design or product in Image 2, reproduced exactly (the same words, letters, ' +
+  'colours, shapes and layout), at the same place and about the same size as the wrong part, following the surface, its folds and its lighting. Keep everything else in ' +
+  'Image 1 exactly as it is: the framing, the colours of the product and the background';
+
+export type Box = { left: number; top: number; width: number; height: number };
+
+/** How much the mask's edge is blurred for the paste, about a third of a percent of the photo's longer side. */
+const featherSigma = (w: number, h: number) => Math.max(1, Math.max(w, h) / 300);
+
+/**
+ * The part of a w x h photo sent to the model: the mask's painted pixels (from 128 up, the threshold GenFill's mask is read at) with a margin of a quarter of their longer side for
+ * context, at least 32 px and past the blurred edge of the paste, within the photo. Null when nothing is painted. `mask` is one grey channel, w x h.
+ */
+export function cropBox(mask: Uint8Array, w: number, h: number): Box | null {
+  let [x0, y0, x1, y1] = [w, h, -1, -1];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (mask[y * w + x]! < 128) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < 0) return null;
+  const m = Math.max(32, Math.ceil(3 * featherSigma(w, h)) + 1, Math.round(0.25 * Math.max(x1 - x0 + 1, y1 - y0 + 1)));
+  const left = Math.max(0, x0 - m);
+  const top = Math.max(0, y0 - m);
+  return { left, top, width: Math.min(w, x1 + 1 + m) - left, height: Math.min(h, y1 + 1 + m) - top };
+}
+
+/** The photo upright (the member painted it as the browser shows it, turned by its rotation tag) as RGB, and the mask as one grey channel at the photo's size. */
+async function readBoth(photo: Uint8Array, mask: Uint8Array) {
+  const { data: rgb, info } = await sharp(photo).rotate().flatten({ background: '#ffffff' }).toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
+  // A transparent pixel is unpainted; flattening drops the alpha, so the grey is one channel.
+  const grey = await sharp(mask).flatten({ background: '#000000' }).resize(info.width, info.height, { fit: 'fill', kernel: 'nearest' }).greyscale().raw().toBuffer();
+  return { rgb, grey, width: info.width, height: info.height };
+}
+
+/** The crop of the photo the model gets, as an inline image. Throws when nothing is painted (the page refuses such a mask, so only a hand-made request gets here). */
+export async function cropForModel(photo: Uint8Array, mask: Uint8Array): Promise<string> {
+  const { rgb, grey, width, height } = await readBoth(photo, mask);
+  const box = cropBox(grey, width, height);
+  if (!box) throw new Error('the mask has no painted area');
+  const png = await sharp(rgb, { raw: { width, height, channels: 3 } }).extract(box).png().toBuffer();
+  const { bytes, contentType } = await fitForInline(png, 'image/png');
+  return `data:${contentType};base64,${Buffer.from(bytes).toString('base64')}`;
+}
+
+/**
+ * The photo with the model's crop `out` pasted back where it was cut: scaled to the crop (the model answers at its own size, in the crop's shape), then blended through the mask
+ * blurred by featherSigma, so the seam is soft. Outside the painted area and its soft edge (which the crop's margin covers) the photo's pixels are kept. A PNG.
+ */
+export async function pasteBack(photo: Uint8Array, mask: Uint8Array, out: Uint8Array): Promise<Buffer> {
+  const { rgb, grey, width, height } = await readBoth(photo, mask);
+  const box = cropBox(grey, width, height);
+  if (!box) throw new Error('the mask has no painted area');
+  const crop = await sharp(out).resize(box.width, box.height, { fit: 'fill' }).flatten({ background: '#ffffff' }).toColourspace('srgb').raw().toBuffer();
+  // sharp's blur answers a raw grey picture in three channels; one is enough.
+  const alpha = await sharp(grey, { raw: { width, height, channels: 1 } }).blur(featherSigma(width, height)).extractChannel(0).raw().toBuffer();
+  const px = Buffer.from(rgb);
+  for (let y = 0; y < box.height; y++) {
+    for (let x = 0; x < box.width; x++) {
+      const a = alpha[(box.top + y) * width + box.left + x]! / 255;
+      if (a === 0) continue;
+      const p = ((box.top + y) * width + box.left + x) * 3;
+      const c = (y * box.width + x) * 3;
+      for (let k = 0; k < 3; k++) px[p + k] = Math.round(px[p + k]! * (1 - a) + crop[c + k]! * a);
+    }
+  }
+  return sharp(px, { raw: { width, height, channels: 3 } }).png().toBuffer();
+}
+
+/** The photo and mask asset ids and fal's id in an area fix's provider id; undefined for any other id. */
+export function parseAreaRefId(id: string): { photo: string; mask: string; fal: string } | undefined {
+  if (!id.startsWith(AREA_REF_JOB)) return undefined;
+  const [photo, mask, ...fal] = id.slice(AREA_REF_JOB.length).split(':');
+  return photo && mask && fal.length > 0 ? { photo, mask, fal: fal.join(':') } : undefined;
+}
+
+/** The area fix with a reference on `fal` (the fal image adapter), reading the job's photo and mask with `readAsset`. */
+export function createAreaRef(fal: ImageProvider, readAsset: (id: string) => Promise<Uint8Array>) {
+  const pasted = new Map<string, ProviderStatus>(); // a finished paste, until the job is released: status may be asked again before delivery ends
+  const falJob = (job: ImageProviderJob, id: string): ImageProviderJob => ({ ...job, providerJobId: id, model: { ...job.model, endpoint: AREA_REF_ENDPOINT } });
+  return {
+    /**
+     * `assetIds` are the job's inputs: the photo, its mask, the reference. Reading them and cropping happen before the call, so a failure there submits nothing.
+     * The model's resolution stays the job's (its price key); Seedream answers about 1 MP in the crop's shape (`auto` ratio).
+     */
+    async submit(req: ImageSubmitRequest, assetIds: string[]): Promise<{ providerJobId: string }> {
+      const [photo, mask, reference] = assetIds;
+      if (!photo || !mask || !reference) throw new Error('an area fix with a reference takes the photo, its mask and the reference');
+      const crop = await cropForModel(await readAsset(photo), await readAsset(mask));
+      const prompt = `${AREA_REF_PROMPT}. ${req.prompt}`;
+      const { providerJobId } = await fal.submit({ ...req, model: { ...req.model, endpoint: AREA_REF_ENDPOINT }, prompt, imageUrls: [crop, `asset://${reference}`], ratio: 'auto' });
+      return { providerJobId: `${AREA_REF_JOB}${photo}:${mask}:${providerJobId}` };
+    },
+    /** fal's status of the call; once it succeeded, the photo with the crop pasted back, inline. A paste that fails is a failed job billed at the call's cost. */
+    async status(job: ImageProviderJob): Promise<ProviderStatus> {
+      const kept = pasted.get(job.providerJobId);
+      if (kept) return kept;
+      const ids = parseAreaRefId(job.providerJobId);
+      if (!ids) throw new Error(`not an area fix with a reference: ${job.providerJobId}`);
+      const s = await fal.status(falJob(job, ids.fal));
+      if (s.state !== 'succeeded') return s;
+      let done: ProviderStatus;
+      try {
+        const res = await fetch(s.outputUrl);
+        if (!res.ok) throw new Error(`the model's crop could not be downloaded: HTTP ${res.status}`);
+        const png = await pasteBack(await readAsset(ids.photo), await readAsset(ids.mask), new Uint8Array(await res.arrayBuffer()));
+        done = { ...s, outputUrl: `data:image/png;base64,${png.toString('base64')}` };
+      } catch (e) {
+        done = { state: 'failed', error: `the redrawn area could not be pasted back: ${e instanceof Error ? e.message : e}`.slice(0, 1000), costUsd: s.costUsd, costSource: s.costSource };
+      }
+      pasted.set(job.providerJobId, done);
+      return done;
+    },
+    async cancel(job: ImageProviderJob): Promise<{ supported: boolean }> {
+      const ids = parseAreaRefId(job.providerJobId);
+      return ids ? fal.cancel(falJob(job, ids.fal)) : { supported: false };
+    },
+    async release(job: ImageProviderJob): Promise<void> {
+      pasted.delete(job.providerJobId);
+      const ids = parseAreaRefId(job.providerJobId);
+      if (ids) await fal.release?.(falJob(job, ids.fal));
+    },
+  };
+}

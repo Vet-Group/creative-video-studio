@@ -178,7 +178,7 @@ export async function GET(request: Request) {
  * `product_recolor` and `listing_set` take exactly one image (the product) and `params.color` (#RRGGBB in capitals, a swatch's or the member's own) or `params.shot` (an id of
  * LISTING_SHOTS; on KEEP_MODEL not a shot that redraws the product), with exactly the prompt its item makes: one job per colour or shot. `print_fix` takes exactly two images (the photo to fix, then the design) and its fixed instruction with the member's optional note after it.
  * `seamless_pattern` takes ratio 1:1, 1K or 2K (SEAMLESS_RESOLUTIONS), at most one image (the motif) and its fixed instruction with the member's optional description after it, at least one of the two;
- * its estimate is the price of two images (callsPerJob). `area_fix` takes exactly two images (the photo, then its mask: white where it is redrawn) and a prompt, which goes to the model as written.
+ * its estimate is the price of two images (callsPerJob). `area_fix` takes two images (the photo, then its mask: white where it is redrawn) or three (then the right design or product, apps/worker/src/area-ref.ts) and a prompt, which goes to the model as written.
  * The batch apps (BATCH_FEATURES), Create image (a Run of 2 or 4 pictures), Create video (a Run of 2 to 4 camera angles) and Marketing Studio (a Run of several clips) also take `params.batch`, a UUID the page gives every job of one Run, by which History finds the whole Run again. As on the pages, a Run
  * (the caller's jobs of this workspace with that id) has at most MAX_BATCH jobs (a pose generator Run MAX_POSES per model photo, the job's first input, and MAX_MODELS photos; a product recolor or listing set Run MAX_PICTURES), and a mockup pack Run with a blank product photo one job (400 for one more).
  * Create video and Create image also take `params.app`, the id of the custom app of this workspace whose Run it is (api/custom-apps/[id]/run sets it, and the prompt must be the app's own).
@@ -269,7 +269,7 @@ export async function POST(request: Request) {
     if (feature === 'listing_set' && !LISTING_SHOTS.some((s) => s.id === given.shot)) return bad(`params.shot must be one of ${LISTING_SHOTS.map((s) => s.id).join(', ')}`);
     if (feature === 'listing_set' && modelId === KEEP_MODEL && LISTING_SHOTS.find((s) => s.id === given.shot)!.redraws) return bad('this shot redraws the product: the keep-exactly model cannot make it');
     if (feature === 'print_fix' && assetIds.length !== 2) return bad('the print fix takes exactly two images: the photo to fix, then the design');
-    if (feature === 'area_fix' && assetIds.length !== 2) return bad('the area fix takes exactly two images: the photo to fix, then its mask');
+    if (feature === 'area_fix' && assetIds.length !== 2 && assetIds.length !== 3) return bad('the area fix takes two or three images: the photo to fix, its mask, then optionally the right design or product');
     if (feature === 'area_fix' && freePrompt === null) return bad('the area fix needs a prompt: what to draw in the painted area');
     // One square tile from a motif photo, a description or both: the worker's seam repairs roll the tile by a half and a quarter of its side (apps/worker/src/seamless.ts).
     if (feature === 'seamless_pattern') {
