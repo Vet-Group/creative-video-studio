@@ -53,6 +53,11 @@ describe('pasteBack', () => {
     const at = (x: number, y: number) => [...data.subarray((y * W + x) * 4, (y * W + x) * 4 + 4)];
     expect(at(5, 5)).toEqual([20, 30, 40, 0]); // untouched
     expect(at(200, 150)[3]).toBeGreaterThanOrEqual(250); // painted: the model's crop, opaque
+    // On the soft edge the colour is the crop's, only less opaque: the transparent pixels' hidden RGB adds no dark fringe.
+    const edge = at(149, 150);
+    expect(edge[3]).toBeGreaterThan(0);
+    expect(edge[3]).toBeLessThan(250);
+    near(edge.slice(0, 3), [10, 220, 10]);
   });
 
   test('refuses a mask with nothing painted', async () => {

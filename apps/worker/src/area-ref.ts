@@ -85,8 +85,11 @@ export async function pasteBack(photo: Uint8Array, mask: Uint8Array, out: Uint8A
       if (a === 0) continue;
       const p = ((box.top + y) * width + box.left + x) * 4;
       const c = (y * box.width + x) * 3;
-      for (let k = 0; k < 3; k++) px[p + k] = Math.round(px[p + k]! * (1 - a) + crop[c + k]! * a);
-      px[p + 3] = Math.round(px[p + 3]! * (1 - a) + 255 * a); // the model's crop is opaque
+      // The opaque crop over the photo at weight a (straight alpha): the photo's colour counts by its own alpha too, so a transparent pixel adds no dark fringe.
+      const below = (px[p + 3]! / 255) * (1 - a);
+      const out = a + below;
+      for (let k = 0; k < 3; k++) px[p + k] = Math.round((crop[c + k]! * a + px[p + k]! * below) / out);
+      px[p + 3] = Math.round(out * 255);
     }
   }
   return sharp(px, { raw: { width, height, channels: 4 } }).png().toBuffer();
