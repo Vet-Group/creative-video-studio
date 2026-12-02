@@ -186,8 +186,17 @@ test('area fix: the photo zooms with the buttons, keys and two fingers (which dr
   const dialog = page.getByRole('dialog', { name: 'Tô vùng cần sửa' });
   const canvas = dialog.getByRole('img', { name: 'Ảnh cần sửa, tô lên vùng cần sửa' });
   await expect(canvas).toBeVisible();
-  const box = (await canvas.boundingBox())!; // the stage, at zoom 1
-  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  // The centred dialog can still move as it settles (CI once read the box 22 px above where it came to rest): read it until two reads agree.
+  const settledBox = async () => {
+    for (let last = await canvas.boundingBox(); ; ) {
+      await page.waitForTimeout(150);
+      const now = await canvas.boundingBox();
+      if (JSON.stringify(now) === JSON.stringify(last)) return now!;
+      last = now;
+    }
+  };
+  let box = await settledBox(); // the stage, at zoom 1
+  let [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
   const zoomIn = dialog.getByRole('button', { name: 'Phóng to ảnh' });
   const zoomOut = dialog.getByRole('button', { name: 'Thu nhỏ ảnh' });
   await expect(zoomOut).toBeDisabled();
@@ -210,6 +219,8 @@ test('area fix: the photo zooms with the buttons, keys and two fingers (which dr
   await page.mouse.move(cx, cy);
   await page.keyboard.press('0');
   await expect(zoomOut).toBeDisabled();
+  box = await settledBox(); // again, at zoom 1, right before the clicks that are checked in the mask
+  [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
   await page.keyboard.press('+');
   await zoomIn.click();
   // Space and a drag a quarter of the stage to the left moves the photo by it, even with the + button still focused (Space does not press it again), and paints nothing;
