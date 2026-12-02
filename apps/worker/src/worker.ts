@@ -300,7 +300,8 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
           // An area fix with a third image (the reference) is redrawn on a crop by another fal model (area-ref.ts); fal is the area fix's only provider.
           if (job.feature === 'area_fix' && imageUrls.length === 3 && !job.is_mock) {
             if (!areaRef || job.provider !== 'fal') throw new Error('an area fix with a reference needs the fal adapter');
-            return { send: () => areaRef.submit(request, job.input_asset_ids) };
+            // The photo and mask are read and cropped here: a failure is a clean release, as nothing was sent.
+            return { send: await areaRef.prepare(request, job.input_asset_ids) };
           }
           return { send: () => (job.feature === 'seamless_pattern' && !job.is_mock ? seamless.submit(provider, request) : provider.submit(request)) };
         }

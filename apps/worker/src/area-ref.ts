@@ -100,18 +100,23 @@ export function createAreaRef(fal: ImageProvider, readAsset: (id: string) => Pro
   const falJob = (job: ImageProviderJob, id: string): ImageProviderJob => ({ ...job, providerJobId: id, model: { ...job.model, endpoint: AREA_REF_ENDPOINT } });
   return {
     /**
-     * `assetIds` are the job's inputs: the photo, its mask, the reference. Reading them and cropping happen before the call, so a failure there submits nothing.
-     * The model's resolution stays the job's (its price key); Seedream answers about 1 MP in the crop's shape (`auto` ratio).
+     * `assetIds` are the job's inputs: the photo, its mask, the reference. Reading them and cropping happen here, before the call, so the worker releases the estimate when they
+     * fail (nothing was sent); the returned function makes the one billed call. The model's resolution stays the job's (its price key).
      */
-    async submit(req: ImageSubmitRequest, assetIds: string[]): Promise<{ providerJobId: string }> {
+    async prepare(req: ImageSubmitRequest, assetIds: string[]): Promise<() => Promise<{ providerJobId: string }>> {
       const [photo, mask, reference] = assetIds;
       if (!photo || !mask || !reference) throw new Error('an area fix with a reference takes the photo, its mask and the reference');
       const crop = await cropForModel(await readAsset(photo), await readAsset(mask));
       const prompt = `${AREA_REF_PROMPT}. ${req.prompt}`;
-      const { providerJobId } = await fal.submit({ ...req, model: { ...req.model, endpoint: AREA_REF_ENDPOINT }, prompt, imageUrls: [crop, `asset://${reference}`], ratio: 'auto' });
-      return { providerJobId: `${AREA_REF_JOB}${photo}:${mask}:${providerJobId}` };
+      return async () => {
+        const { providerJobId } = await fal.submit({ ...req, model: { ...req.model, endpoint: AREA_REF_ENDPOINT }, prompt, imageUrls: [crop, `asset://${reference}`], ratio: 'auto' });
+        return { providerJobId: `${AREA_REF_JOB}${photo}:${mask}:${providerJobId}` };
+      };
     },
-    /** fal's status of the call; once it succeeded, the photo with the crop pasted back, inline. A paste that fails is a failed job billed at the call's cost. */
+    /**
+     * fal's status of the call; once it succeeded, the photo with the crop pasted back, inline. A download or a read that fails throws, so the next poll tries again (until the
+     * run times out); a crop that cannot be pasted (not an image) is a failed job billed at the call's cost.
+     */
     async status(job: ImageProviderJob): Promise<ProviderStatus> {
       const kept = pasted.get(job.providerJobId);
       if (kept) return kept;
@@ -119,11 +124,13 @@ export function createAreaRef(fal: ImageProvider, readAsset: (id: string) => Pro
       if (!ids) throw new Error(`not an area fix with a reference: ${job.providerJobId}`);
       const s = await fal.status(falJob(job, ids.fal));
       if (s.state !== 'succeeded') return s;
+      const res = await fetch(s.outputUrl);
+      if (!res.ok) throw new Error(`the model's crop could not be downloaded: HTTP ${res.status}`);
+      const out = new Uint8Array(await res.arrayBuffer());
+      const [photo, mask] = await Promise.all([readAsset(ids.photo), readAsset(ids.mask)]);
       let done: ProviderStatus;
       try {
-        const res = await fetch(s.outputUrl);
-        if (!res.ok) throw new Error(`the model's crop could not be downloaded: HTTP ${res.status}`);
-        const png = await pasteBack(await readAsset(ids.photo), await readAsset(ids.mask), new Uint8Array(await res.arrayBuffer()));
+        const png = await pasteBack(photo, mask, out);
         done = { ...s, outputUrl: `data:image/png;base64,${png.toString('base64')}` };
       } catch (e) {
         done = { state: 'failed', error: `the redrawn area could not be pasted back: ${e instanceof Error ? e.message : e}`.slice(0, 1000), costUsd: s.costUsd, costSource: s.costSource };

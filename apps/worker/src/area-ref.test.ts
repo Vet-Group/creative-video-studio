@@ -91,7 +91,9 @@ describe('createAreaRef', () => {
 
   test('sends Seedream the crop and the reference with the fixed instruction, and keeps the photo and mask in its id', async () => {
     const { ref, sent } = await setup({ state: 'queued' });
-    const { providerJobId } = await ref.submit(req, ['p', 'm', 'r']);
+    const send = await ref.prepare(req, ['p', 'm', 'r']);
+    expect(sent).toHaveLength(0); // preparing reads and crops; only send() calls fal
+    const { providerJobId } = await send();
     expect(providerJobId).toBe(`${AREA_REF_JOB}p:m:acct:team|req-1`);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.model.endpoint).toBe(AREA_REF_ENDPOINT);
@@ -101,9 +103,10 @@ describe('createAreaRef', () => {
     expect(sent[0]!.model.imagePrices).toEqual({ '1K': 0.04 }); // the row's price stays
   });
 
-  test('refuses without a reference before any call', async () => {
+  test('refuses without a reference, or with an unreadable photo, while preparing, before any call', async () => {
     const { ref, sent } = await setup({ state: 'queued' });
-    await expect(ref.submit(req, ['p', 'm'])).rejects.toThrow('takes the photo, its mask and the reference');
+    await expect(ref.prepare(req, ['p', 'm'])).rejects.toThrow('takes the photo, its mask and the reference');
+    await expect(ref.prepare(req, ['missing', 'm', 'r'])).rejects.toThrow();
     expect(sent).toHaveLength(0);
   });
 
@@ -130,10 +133,23 @@ describe('createAreaRef', () => {
     await ref.release(job);
   });
 
-  test('a crop that cannot be downloaded fails the job at fal’s cost', async () => {
-    vi.stubGlobal('fetch', async () => new Response('gone', { status: 404 }));
+  test('a download that fails throws, so the next poll tries again and pastes', async () => {
+    const crop = await solid(300, 300, [10, 220, 10]);
+    let calls = 0;
+    vi.stubGlobal('fetch', async () => (++calls === 1 ? new Response('busy', { status: 503 }) : new Response(new Uint8Array(crop))));
     const { ref } = await setup({ state: 'succeeded', outputUrl: 'https://fal.media/x.png', costUsd: 0.04, costSource: 'estimate' });
-    const s = await ref.status({ providerJobId: `${AREA_REF_JOB}p:m:r1`, model, resolution: '1K' });
-    expect(s).toMatchObject({ state: 'failed', costUsd: 0.04, error: expect.stringContaining('HTTP 404') });
+    const job = { providerJobId: `${AREA_REF_JOB}p:m:r1`, model, resolution: '1K' };
+    await expect(ref.status(job)).rejects.toThrow('HTTP 503');
+    expect(await ref.status(job)).toMatchObject({ state: 'succeeded', costUsd: 0.04 });
+    expect(calls).toBe(2);
+  });
+
+  test('a crop that is not an image fails the job at fal’s cost, once', async () => {
+    vi.stubGlobal('fetch', async () => new Response('not an image'));
+    const { ref } = await setup({ state: 'succeeded', outputUrl: 'https://fal.media/x.png', costUsd: 0.04, costSource: 'estimate' });
+    const job = { providerJobId: `${AREA_REF_JOB}p:m:r1`, model, resolution: '1K' };
+    const s = await ref.status(job);
+    expect(s).toMatchObject({ state: 'failed', costUsd: 0.04, error: expect.stringContaining('could not be pasted back') });
+    expect(await ref.status(job)).toBe(s);
   });
 });
