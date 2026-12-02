@@ -59,6 +59,9 @@ export function hasWhite(ctx: Pick<CanvasRenderingContext2D, 'getImageData'>, wi
 
 export type PainterKey = 'undo' | 'redo' | 'smaller' | 'larger' | 'paint' | 'erase';
 /** The painter's keys, as in drawing apps: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo, [ and ] the brush size, B paint, E erase. Not while typing in a text box. */
+/** A wheel event's vertical move in pixels: Firefox reports lines (deltaMode 1) and some mice pages (2), Chromium pixels. */
+export const wheelPixels = (e: Pick<WheelEvent, 'deltaY' | 'deltaMode'>) => e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1);
+
 export function painterKey(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>, typing: boolean): PainterKey | null {
   if (typing || e.altKey) return null;
   const key = e.key.toLowerCase();
@@ -173,6 +176,25 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+  // Ctrl/Cmd + wheel over the photo changes the brush size, as in drawing apps, instead of zooming the page (React's onWheel is passive, so a native listener).
+  // A trackpad sends many small deltas: they add up to one step per 50 px, a mouse notch (about 100 px) being one step.
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el || !size) return;
+    let sum = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      if (drawing.current) return; // as with the keys: a stroke keeps the width it started with, so the outline stays true to it
+      sum += wheelPixels(e);
+      if (Math.abs(sum) < 50) return;
+      const larger = sum < 0;
+      sum = 0;
+      setBrush((b) => Math.min(BRUSHES.length - 1, Math.max(0, b + (larger ? 1 : -1))));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [size]);
   const painted = count > 0 && strokes.current.some((s) => !s.erase);
 
   async function done() {
@@ -266,7 +288,7 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
           Chưa tô gì: tô lên ảnh trước khi bấm Xong.
         </p>
       )}
-      <p className={`help ${styles.keys}`}>Phím tắt: B tô, E tẩy, [ và ] đổi cỡ cọ, Ctrl+Z xoá nét cuối, Ctrl+Shift+Z làm lại.</p>
+      <p className={`help ${styles.keys}`}>Phím tắt: B tô, E tẩy, [ và ] (hoặc Ctrl + lăn chuột) đổi cỡ cọ, Ctrl+Z xoá nét cuối, Ctrl+Shift+Z làm lại.</p>
       {error && (
         <p className="error" role="alert">
           {error}

@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { hasWhite, maskLands, paint, painterKey } from './MaskPainter';
+import { hasWhite, maskLands, paint, painterKey, wheelPixels } from './MaskPainter';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) })); // the page's imports reach the app router
 
@@ -38,4 +38,10 @@ test('a mask counts as painted only with a pixel at the worker threshold (128) o
   expect(hasWhite(mask(600, 590, 255), 2, 600)).toBe(true); // in the third strip
   expect(hasWhite(mask(600, 10, 128), 2, 600)).toBe(true);
   expect(hasWhite(mask(600, 10, 127), 2, 600)).toBe(false); // an eraser's faint edge
+});
+
+test('a wheel notch counts as pixels in every unit a browser reports, so one notch is at least one brush step (50 px)', () => {
+  expect(wheelPixels({ deltaY: 100, deltaMode: 0 })).toBe(100); // Chromium, a mouse notch
+  expect(wheelPixels({ deltaY: 3, deltaMode: 1 })).toBe(120); // Firefox, three lines
+  expect(wheelPixels({ deltaY: -1, deltaMode: 2 })).toBe(-800); // a page
 });
