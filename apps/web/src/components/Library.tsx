@@ -1274,6 +1274,8 @@ export function Library({ initialFilters = NO_FILTERS }: { initialFilters?: Libr
   const inSheet = chips.filter((c) => c.key !== 'q' && c.key !== 'kind').length; // the search box and the type pills stay on the page
   // An item that no longer matches Favourites only or the verdict filter leaves the list, so the next page's offset stays right; the detail view then shows the next one.
   const [linked, setLinked] = useState<Clip | null>(null); // a linked item beyond the loaded pages, open on its own
+  const opened = useRef(false);
+  opened.current = detail !== null;
   const listed = useRef(clips); // the list as last rendered, for a refresh to count what it adds
   listed.current = clips;
   const counted = useRef(new Set<string>()); // first marks already taken off the count: two quick marks on one item see the same unmarked render
@@ -1347,7 +1349,7 @@ export function Library({ initialFilters = NO_FILTERS }: { initialFilters?: Libr
     if (i >= 0) return setDetail(i);
     const query = libraryQuery(filters, 0); // a filter changed meanwhile drops the answer
     void api<{ clips: Clip[] }>(`/api/library?${query}&id=${encodeURIComponent(wanted)}`)
-      .then(({ clips: [c] }) => c && shown.current.query === query && setLinked(c))
+      .then(({ clips: [c] }) => c && shown.current.query === query && !opened.current && setLinked(c)) // nor opens over an item picked meanwhile
       .catch(() => {}); // the list just shows
   }, [state, clips, filters]);
 
@@ -1818,7 +1820,7 @@ export function Library({ initialFilters = NO_FILTERS }: { initialFilters?: Libr
         })}
       </div>
       {detail !== null && clips[detail] && <ClipDetail clips={clips} index={detail} stores={isAdmin ? stores : undefined} admin={isAdmin} boards={boards} makeApp={isAdmin} onIndex={setDetail} onChange={update} />}
-      {linked && <ClipDetail clips={[linked]} index={0} stores={isAdmin ? stores : undefined} admin={isAdmin} boards={boards} makeApp={isAdmin} onIndex={(i) => i === null && setLinked(null)} onChange={(c) => (setLinked(c), update(c))} />}
+      {linked && <ClipDetail clips={[linked]} index={0} stores={isAdmin ? stores : undefined} admin={isAdmin} boards={boards} makeApp={isAdmin} onIndex={(i) => i === null && setLinked(null)} onChange={(c) => (c.verdict && uncount(linked), setLinked(c), update(c))} />}
       {hasMore && (
         <button ref={moreButton} type="button" className="library-more" onClick={() => void loadMore()}>
           Tải thêm
