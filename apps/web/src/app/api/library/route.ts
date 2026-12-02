@@ -42,7 +42,7 @@ const VERDICTS: Record<string, string> = {
 /**
  * The Library: every user's live clips and images, newest first. Filters: `creator` (a user id), `date` (YYYY-MM-DD, Asia/Ho_Chi_Minh), `ratio` (the real shape of the output, one of the `ratios` listed; an unknown value is ignored), `store` (a store id from the `stores` listed, or `none` for items with no store; the id of a closed store matches nothing unless the caller is an Admin) and
  * `kind` (`all` by default, `images`, `videos`, one feature of `try_on`, `image`, `video`, `marketing` (or one of its formats, `marketing_ugc`, `marketing_advanced`, `marketing_unboxing` and `marketing_review`), or `apps` for every app feature, or the feature of one app such as `background_changer`),
- * `verdict` (`none` for unmarked items, `pass`, `featured` or `fail`), `favorites=1` (only the caller's favourites), `board` (the id of one of the caller's own boards, app/api/library/boards: only its items; another member's board lists nothing), `example=1` (only the results an Admin put on an Examples tab; with the `kind` of one such tab, in its order unless `sort=oldest`), `suggested=1` (only the featured results of a page with an Examples tab that are not on it yet), `system=1` (an Admin's only: also the results of system accounts, which the list, its counts and filters otherwise leave out unless on an Examples tab, LIBRARY_LISTED), `q` (words in the model name, the creator's own prompt or the brief, or the store name, ignoring case and diacritics, up to 200 characters) and `sort` (`newest`, the default, or `oldest`); `offset` pages by 24. `favorite` says whether the caller marked an item, `boardIds` which of the caller's own boards hold it, `example` whether it is on its page's Examples tab, `creator.system` whether a system account made it (false unless `system=1` is honoured) and `productType` the product an Admin tagged it with there (lib/product-types.ts; else null). Each item has its `feature` and `mediaType` (`video` or `image`, from the output asset); `videoAssetId` is the output asset
+ * `verdict` (`none` for unmarked items, `pass`, `featured` or `fail`), `favorites=1` (only the caller's favourites), `board` (the id of one of the caller's own boards, app/api/library/boards: only its items; another member's board lists nothing), `example=1` (only the results an Admin put on an Examples tab; with the `kind` of one such tab, in its order unless `sort=oldest`), `suggested=1` (only the featured results of a page with an Examples tab that are not on it yet), `system=1` (an Admin's only: also the results of system accounts, which the list, its counts and filters otherwise leave out unless on an Examples tab, LIBRARY_LISTED), `q` (words in the model name, the creator's own prompt or the brief, or the store name, ignoring case and diacritics, up to 200 characters) and `sort` (`newest`, the default, or `oldest`); `offset` pages by 24; `id` (one job id) keeps only that item, for a link that opens it beyond the first page. `favorite` says whether the caller marked an item, `boardIds` which of the caller's own boards hold it, `example` whether it is on its page's Examples tab, `creator.system` whether a system account made it (false unless `system=1` is honoured) and `productType` the product an Admin tagged it with there (lib/product-types.ts; else null). Each item has its `feature` and `mediaType` (`video` or `image`, from the output asset); `videoAssetId` is the output asset
  * either way, and an image item has `durationSec` 0 and its `resolution`; `lengthSec` is a video's own length once recorded (else null), `durationSec` the length asked. `creators`, `stores` (the stores that have a live item) and `ratios` fill the creator, store and ratio filters; `storeName` is the item's store (null for none, or a closed store the caller may not see). `ratio` is the output's real shape. `unmarked` counts the live items the caller may mark (their own, or all for an Admin) that have no mark yet. `costUsd` is the job's ledger total, provisional while `costFinal` is false.
  */
 export async function GET(request: Request) {
@@ -64,6 +64,7 @@ export async function GET(request: Request) {
   const verdict = q.get('verdict');
   const sort = q.get('sort') ?? 'newest';
   const text = q.get('q')?.trim() || null;
+  const id = q.get('id');
   const offset = Number(q.get('offset') ?? 0);
   const day = date === null ? null : new Date(`${date}T00:00:00Z`);
   if (date !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(day!.getTime()) || day!.toISOString().slice(0, 10) !== date)) return bad('date must be a valid YYYY-MM-DD');
@@ -78,6 +79,7 @@ export async function GET(request: Request) {
   if (system !== null && system !== '1') return bad('system must be 1 when given');
   if (sort !== 'newest' && sort !== 'oldest') return bad('sort must be newest or oldest');
   if (text !== null && text.length > 200) return bad('q must be at most 200 characters');
+  if (id !== null && (id === '' || id.length > 100)) return bad('id must be a job id');
   const me = g.session.user;
   const company = g.workspaceId === COMPANY_WORKSPACE_ID;
   // A member who sends system=1 still gets the list everyone gets.
@@ -112,10 +114,11 @@ export async function GET(request: Request) {
           and ($17::text is null or exists (select 1 from library_board_items bi join library_boards b on b.id = bi.board_id where bi.job_id = j.id and b.id = $17 and b.user_id = $6 and b.workspace_id = $15))
           and ($10::boolean is not true or e.job_id is not null)
           and ($13::boolean is not true or (e.job_id is null and v.featured is true and j.feature = any($14::text[])))
+          and ($18::text is null or j.id = $18)
           and ($8::text is null or ${SEARCHED.map((c) => `unaccent(${c}) ilike unaccent($8)`).join(' or ')})
         order by ${example === '1' && sort === 'newest' && Object.hasOwn(GALLERY_SAMPLES, kind) ? EXAMPLE_ORDER : `j.created_at ${sort === 'oldest' ? 'asc' : 'desc'}, j.id ${sort === 'oldest' ? 'asc' : 'desc'}`} limit $4 offset $5`,
       // The words match literally: LIKE's own wildcards and escape are escaped.
-      [creator, date, ratio, PAGE + 1, offset, me.id, favorites === '1', text === null ? null : `%${text.replace(/[\\%_]/g, '\\$&')}%`, days === null ? null : Number(days), example === '1', store, me.role === 'admin', suggested === '1', Object.keys(GALLERY_SAMPLES), g.workspaceId, showSystem, board],
+      [creator, date, ratio, PAGE + 1, offset, me.id, favorites === '1', text === null ? null : `%${text.replace(/[\\%_]/g, '\\$&')}%`, days === null ? null : Number(days), example === '1', store, me.role === 'admin', suggested === '1', Object.keys(GALLERY_SAMPLES), g.workspaceId, showSystem, board, id],
     ),
     pool.query(`select distinct u.id, u.name from jobs j join users u on u.id = j.user_id where j.workspace_id = $1 and ${LIVE_CLIP} and ${listed('$2')} order by u.name, u.id`, [g.workspaceId, showSystem]),
     // A closed store is the Admin's to see, as in the store picker.

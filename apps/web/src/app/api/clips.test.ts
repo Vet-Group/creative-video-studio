@@ -418,6 +418,19 @@ describe('GET /api/library', () => {
     expect((await page(0)).clips).toHaveLength(24);
     expect(await page(24)).toMatchObject({ hasMore: false, clips: [expect.anything()] });
   });
+
+  test('id keeps only that item, found beyond the first page; a failed or unknown job finds nothing and a bad id is refused', async () => {
+    const dan = await newUser('dan@example.test', 'Dan');
+    const oldest = await clip(dan.id);
+    for (let i = 0; i < 25; i++) await clip(dan.id);
+    const failed = await clip(dan.id, { status: 'failed' });
+    const ids = async (id: string) => ((await (await GET_LIBRARY(req(`/api/library?id=${encodeURIComponent(id)}`, dan.cookie))).json()) as { clips: { id: string }[] }).clips.map((c) => c.id);
+    expect(await ids(oldest)).toEqual([oldest]);
+    expect(await ids(failed)).toEqual([]);
+    expect(await ids('no-such-job')).toEqual([]);
+    expect((await GET_LIBRARY(req('/api/library?id=', dan.cookie))).status).toBe(400);
+    expect((await GET_LIBRARY(req(`/api/library?id=${'x'.repeat(101)}`, dan.cookie))).status).toBe(400);
+  });
 });
 
 describe('images in the Library', () => {
