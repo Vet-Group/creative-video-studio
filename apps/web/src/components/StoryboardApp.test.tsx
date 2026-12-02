@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { appBySlug } from '@/lib/apps';
 import { ApiError } from '@/lib/api';
-import { type Board, BoardList, BoardView, boardError, clipLabel, clipsTodayText, confirmVideo, fresher, listCovers, pollPlan, RunStep, renderReason, restDue, sheetLayout, STORYBOARD_EXAMPLE, shownTab, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
+import { type Board, BoardList, BoardView, boardError, clipLabel, clipsTodayText, confirmVideo, fresher, libraryLink, listCovers, pollPlan, RunStep, renderReason, restDue, sheetLayout, STORYBOARD_EXAMPLE, shownTab, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
 
 const samples = vi.hoisted(() => ({ have: new Set<string>(), pending: false }));
 const fetched = vi.hoisted(() => ({ answer: null as unknown }));
@@ -381,7 +381,16 @@ describe('the seamless video', () => {
     expect(view(seamless({ seamlessJob: job('failed', { error: 'fal: boom' }) }))).toContain('Lần làm video liền mạch trước bị lỗi.');
     const done = view(seamless({ status: 'succeeded', display: 'succeeded', rendered: true, seamlessJob: job('succeeded'), outputAssetId: 'v1' }));
     expect(done).toContain('href="/api/assets/v1/download"');
-    expect(done).toContain('Xem trong Lịch sử');
+    expect(done).toContain('href="/library?item=');
+    expect(done).toContain('Xem trong Thư viện');
+    expect(done).not.toContain('href="/history"');
+  });
+
+  test('a done board links its video to the Library item: the seamless job, or scene 1’s clip; nothing without either', () => {
+    const clip = { id: 'c1', status: 'succeeded' as const, error: null, failureReason: null };
+    expect(libraryLink({ seamlessJob: { ...clip, id: 'sj' } as Board['seamlessJob'], scenes: [] })).toEqual({ href: '/library?item=sj', label: 'Xem trong Thư viện' });
+    expect(libraryLink({ seamlessJob: null, scenes: [{ clipJob: clip }, { clipJob: { ...clip, id: 'c2' } }] as Board['scenes'] })).toEqual({ href: '/library?item=c1', label: 'Xem các clip trong Thư viện' });
+    expect(libraryLink({ seamlessJob: null, scenes: [{ clipJob: null }] as Board['scenes'] })).toBeNull();
   });
 });
 
