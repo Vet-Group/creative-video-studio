@@ -419,11 +419,12 @@ describe('GET /api/library', () => {
     expect(await page(24)).toMatchObject({ hasMore: false, clips: [expect.anything()] });
   });
 
-  test('id keeps only that item, found beyond the first page; a failed or unknown job finds nothing and a bad id is refused', async () => {
+  test('id keeps only that item, whatever its place in the list; a failed or unknown job finds nothing and a bad id is refused', async () => {
     const dan = await newUser('dan@example.test', 'Dan');
-    const oldest = await clip(dan.id);
-    for (let i = 0; i < 25; i++) await clip(dan.id);
-    const failed = await clip(dan.id, { status: 'failed' });
+    // A disabled model: its jobs stay out of the model scores GET /api/models checks below.
+    const oldest = await clip(dan.id, { model: 'kling-o3-pro', createdAt: '2026-01-01T00:00:00Z' });
+    await clip(dan.id, { model: 'kling-o3-pro' });
+    const failed = await clip(dan.id, { model: 'kling-o3-pro', status: 'failed' });
     const ids = async (id: string) => ((await (await GET_LIBRARY(req(`/api/library?id=${encodeURIComponent(id)}`, dan.cookie))).json()) as { clips: { id: string }[] }).clips.map((c) => c.id);
     expect(await ids(oldest)).toEqual([oldest]);
     expect(await ids(failed)).toEqual([]);
