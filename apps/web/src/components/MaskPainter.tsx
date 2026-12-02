@@ -173,6 +173,24 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+  // Ctrl/Cmd + wheel over the photo changes the brush size, as in drawing apps, instead of zooming the page (React's onWheel is passive, so a native listener).
+  // A trackpad sends many small deltas: they add up to one step per 50 px, a mouse notch (about 100 px) being one step.
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el || !size) return;
+    let sum = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      sum += e.deltaY;
+      if (Math.abs(sum) < 50) return;
+      const larger = sum < 0;
+      sum = 0;
+      setBrush((b) => Math.min(BRUSHES.length - 1, Math.max(0, b + (larger ? 1 : -1))));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [size]);
   const painted = count > 0 && strokes.current.some((s) => !s.erase);
 
   async function done() {
@@ -266,7 +284,7 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
           Chưa tô gì: tô lên ảnh trước khi bấm Xong.
         </p>
       )}
-      <p className={`help ${styles.keys}`}>Phím tắt: B tô, E tẩy, [ và ] đổi cỡ cọ, Ctrl+Z xoá nét cuối, Ctrl+Shift+Z làm lại.</p>
+      <p className={`help ${styles.keys}`}>Phím tắt: B tô, E tẩy, [ và ] (hoặc Ctrl + lăn chuột) đổi cỡ cọ, Ctrl+Z xoá nét cuối, Ctrl+Shift+Z làm lại.</p>
       {error && (
         <p className="error" role="alert">
           {error}

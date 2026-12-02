@@ -131,6 +131,14 @@ test('area fix: the eraser takes paint back out of the mask, keys undo and redo,
   await expect(dialog.getByRole('radio', { name: 'Lớn' })).toBeChecked();
   expect((await outline.boundingBox())!.width).toBeGreaterThan(before * 2);
   await page.keyboard.press('[');
+  // Ctrl + wheel over the photo does the same: down a notch makes the brush smaller, up a notch larger, and the page is not zoomed.
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, 100);
+  await expect(dialog.getByRole('radio', { name: 'Nhỏ' })).toBeChecked();
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Control');
+  await expect(dialog.getByRole('radio', { name: 'Vừa' })).toBeChecked();
+  expect(await page.evaluate(() => visualViewport?.scale ?? 1)).toBe(1);
   await page.keyboard.press('Control+z');
   await expect(done).toBeDisabled();
   await page.keyboard.press('Control+Shift+z');
