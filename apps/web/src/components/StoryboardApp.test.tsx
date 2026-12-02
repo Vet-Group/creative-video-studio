@@ -391,6 +391,8 @@ describe('the seamless video', () => {
     expect(libraryLink({ seamlessJob: { ...clip, id: 'sj' } as Board['seamlessJob'], scenes: [] })).toEqual({ href: '/library?item=sj', label: 'Xem trong Thư viện' });
     expect(libraryLink({ seamlessJob: null, scenes: [{ clipJob: clip }, { clipJob: { ...clip, id: 'c2' } }] as Board['scenes'] })).toEqual({ href: '/library?item=c1', label: 'Xem các clip trong Thư viện' });
     expect(libraryLink({ seamlessJob: null, scenes: [{ clipJob: null }] as Board['scenes'] })).toBeNull();
+    // A system account's results show in the Library only with system=1.
+    expect(libraryLink({ seamlessJob: { ...clip, id: 'sj' } as Board['seamlessJob'], scenes: [], ownerSystem: true })?.href).toBe('/library?system=1&item=sj');
   });
 });
 

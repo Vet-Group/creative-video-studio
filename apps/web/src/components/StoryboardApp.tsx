@@ -108,6 +108,8 @@ export interface Board {
   clipsToday: { used: number; cap: number };
   joinBlocker: string | null;
   outputAssetId: string | null;
+  /** The board's maker is a system account: the Library lists its results only with `system=1`. */
+  ownerSystem?: boolean;
 }
 interface BoardItem {
   id: string;
@@ -895,10 +897,10 @@ export const shownTab = (narrow: boolean, tab: BoardTab | null | undefined, exam
   narrow ? (tab === 'examples' && !example ? 'create' : (tab ?? 'create')) : tab === 'history' || (tab === 'examples' && example) ? tab : 'about';
 
 /** Where a finished board's video can be seen among the member's results: the seamless job, or scene 1's clip, opened in the Library (as a job's result toast does). */
-export function libraryLink(b: Pick<Board, 'seamlessJob' | 'scenes'>): { href: string; label: string } | null {
+export function libraryLink(b: Pick<Board, 'seamlessJob' | 'scenes' | 'ownerSystem'>): { href: string; label: string } | null {
   const id = b.seamlessJob?.id ?? b.scenes[0]?.clipJob?.id;
   if (!id) return null;
-  return { href: `/library?item=${encodeURIComponent(id)}`, label: b.seamlessJob ? 'Xem trong Thư viện' : 'Xem các clip trong Thư viện' };
+  return { href: `/library?${b.ownerSystem ? 'system=1&' : ''}item=${encodeURIComponent(id)}`, label: b.seamlessJob ? 'Xem trong Thư viện' : 'Xem các clip trong Thư viện' };
 }
 
 /** Whether the list read already shown needs no new read for the open board: it is loaded and holds that board, or none is open (a board just made is not in it yet). */

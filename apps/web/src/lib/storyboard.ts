@@ -226,6 +226,7 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
   const image = await sceneImageModel(q, b.aspect, fal);
   const sent = await imagesSent(q, b);
   const today = await dailyClips(q, b.user_id);
+  const owner = await q.query(`select system from users where id = $1`, [b.user_id]);
   const costs = await boardCosts(q, b);
   const seamless = await seamlessModel(q, b.aspect, b.scenes.length, fal);
   const model = models.find((m) => m.id === b.model_id) ?? null;
@@ -272,6 +273,8 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
     clipsToday: { used: today.today, cap: today.cap },
     joinBlocker: b.status === 'failed' && b.rendered_at ? joinBlocker(clips) : null,
     outputAssetId: b.output_asset_id,
+    /** The board's maker is a system account, whose results the Library lists only with `system=1`. */
+    ownerSystem: owner.rows[0]?.system === true,
     createdAt: b.created_at,
   };
 }
