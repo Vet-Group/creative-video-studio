@@ -76,7 +76,7 @@ export async function blankPainted(rgb: Buffer, grey: Uint8Array, box: Box, widt
   const mean = sum.map((s) => Math.round(s / n));
   const filled = Buffer.from(rgb);
   for (let y = 0; y < box.height; y++) for (let x = 0; x < box.width; x++) if (painted(x, y)) filled.set(mean, (y * box.width + x) * 3);
-  const sigma = Math.max(2, Math.max(box.width, box.height) / 8);
+  const sigma = Math.min(1000, Math.max(2, Math.max(box.width, box.height) / 8)); // sharp refuses a sigma over 1000
   const smooth = await sharp(filled, { raw: { width: box.width, height: box.height, channels: 3 } }).blur(sigma).raw().toBuffer();
   for (let y = 0; y < box.height; y++) {
     for (let x = 0; x < box.width; x++) {

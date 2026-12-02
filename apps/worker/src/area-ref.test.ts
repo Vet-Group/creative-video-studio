@@ -2,7 +2,7 @@ import type { ImageModelConfig } from '@cvs/core/models';
 import type { ImageProvider, ImageSubmitRequest, ProviderStatus } from '@cvs/core/providers';
 import sharp from 'sharp';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { AREA_REF_ENDPOINT, AREA_REF_JOB, createAreaRef, cropBox, cropForModel, parseAreaRefId, pasteBack } from './area-ref';
+import { AREA_REF_ENDPOINT, AREA_REF_JOB, blankPainted, createAreaRef, cropBox, cropForModel, parseAreaRefId, pasteBack } from './area-ref';
 
 const W = 400;
 const H = 300;
@@ -106,6 +106,15 @@ test('cropForModel blanks the painted area with the fabric around it, so the mod
   near(at(200, 150), [200, 200, 200]); // where the print was: the fabric
   near(at(175, 125), [200, 200, 200]);
   expect(at(125, 75)).toEqual([200, 200, 200]); // the margin is the photo's own
+});
+
+test('blankPainted handles a crop longer than 8000 px (blur sigma within the sharp limit)', async () => {
+  const box = { left: 0, top: 0, width: 9000, height: 2 };
+  const grey = new Uint8Array(9000 * 2);
+  grey.fill(255, 1500, 7500);
+  const rgb = Buffer.alloc(9000 * 2 * 3, 120);
+  await blankPainted(rgb, grey, box, 9000);
+  near([...rgb.subarray(3000 * 3, 3000 * 3 + 3)], [120, 120, 120]);
 });
 
 test('parseAreaRefId reads the photo, mask and fal ids back, fal’s own colons included', () => {
