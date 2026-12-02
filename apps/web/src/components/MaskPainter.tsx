@@ -59,6 +59,9 @@ export function hasWhite(ctx: Pick<CanvasRenderingContext2D, 'getImageData'>, wi
 
 export type PainterKey = 'undo' | 'redo' | 'smaller' | 'larger' | 'paint' | 'erase';
 /** The painter's keys, as in drawing apps: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo, [ and ] the brush size, B paint, E erase. Not while typing in a text box. */
+/** A wheel event's vertical move in pixels: Firefox reports lines (deltaMode 1) and some mice pages (2), Chromium pixels. */
+export const wheelPixels = (e: Pick<WheelEvent, 'deltaY' | 'deltaMode'>) => e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1);
+
 export function painterKey(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>, typing: boolean): PainterKey | null {
   if (typing || e.altKey) return null;
   const key = e.key.toLowerCase();
@@ -182,7 +185,7 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
     const onWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
-      sum += e.deltaY;
+      sum += wheelPixels(e);
       if (Math.abs(sum) < 50) return;
       const larger = sum < 0;
       sum = 0;
