@@ -14,9 +14,9 @@ export const AREA_REF_ENDPOINT = 'fal-ai/bytedance/seedream/v4.5/edit';
 
 /** The fixed instruction; the member's words (what belongs in the painted area) follow it. */
 export const AREA_REF_PROMPT =
-  'Image 1 is a close crop of a product photo; part of it is wrong. Redraw that part with the design or product in Image 2, reproduced exactly (the same words, letters, ' +
-  'colours, shapes and layout), at the same place and about the same size as the wrong part, following the surface, its folds and its lighting. Keep everything else in ' +
-  'Image 1 exactly as it is: the framing, the colours of the product and the background';
+  'Image 1 is a close crop of a product photo with a plain blank patch where a wrong part was removed. Draw the design or product in Image 2 on that patch, reproduced exactly ' +
+  '(the same words, letters, colours, shapes and layout), centred on the patch and about as large as it, following the surface, its folds and its lighting. Keep everything ' +
+  'else in Image 1 exactly as it is: the framing, the colours of the product and the background';
 
 export type Box = { left: number; top: number; width: number; height: number };
 
@@ -56,13 +56,45 @@ async function readBoth(photo: Uint8Array, mask: Uint8Array) {
   return { rgba, grey, width: info.width, height: info.height };
 }
 
-/** The crop of the photo the model gets, as an inline image. Throws when nothing is painted (the page refuses such a mask, so only a hand-made request gets here). */
+/**
+ * Blanks the painted pixels of `rgb` (the crop, box-sized, three channels) in place: they take the mean colour of the unpainted ones, then a wide blur of that, so the patch
+ * follows the light around it. Seedream given the wrong print kept part of it in one prod run of three (2026-12-02: the old print's last line under the new logo); a model
+ * that cannot see the wrong part cannot keep it. `grey` is the photo's mask, `width` its width.
+ */
+export async function blankPainted(rgb: Buffer, grey: Uint8Array, box: Box, width: number): Promise<void> {
+  const painted = (x: number, y: number) => grey[(box.top + y) * width + box.left + x]! >= 128;
+  const sum = [0, 0, 0];
+  let n = 0;
+  for (let y = 0; y < box.height; y++) {
+    for (let x = 0; x < box.width; x++) {
+      if (painted(x, y)) continue;
+      for (let k = 0; k < 3; k++) sum[k]! += rgb[(y * box.width + x) * 3 + k]!;
+      n++;
+    }
+  }
+  if (n === 0) return; // painted edge to edge: nothing around to borrow
+  const mean = sum.map((s) => Math.round(s / n));
+  const filled = Buffer.from(rgb);
+  for (let y = 0; y < box.height; y++) for (let x = 0; x < box.width; x++) if (painted(x, y)) filled.set(mean, (y * box.width + x) * 3);
+  const sigma = Math.max(2, Math.max(box.width, box.height) / 8);
+  const smooth = await sharp(filled, { raw: { width: box.width, height: box.height, channels: 3 } }).blur(sigma).raw().toBuffer();
+  for (let y = 0; y < box.height; y++) {
+    for (let x = 0; x < box.width; x++) {
+      const c = (y * box.width + x) * 3;
+      if (painted(x, y)) rgb.set(smooth.subarray(c, c + 3), c);
+    }
+  }
+}
+
+/** The crop of the photo the model gets, its painted area blanked (blankPainted), as an inline image. Throws when nothing is painted (the page refuses such a mask). */
 export async function cropForModel(photo: Uint8Array, mask: Uint8Array): Promise<string> {
   const { rgba, grey, width, height } = await readBoth(photo, mask);
   const box = cropBox(grey, width, height);
   if (!box) throw new Error('the mask has no painted area');
   // Only the model's crop is flattened, on white: the model takes no transparency.
-  const png = await sharp(rgba, { raw: { width, height, channels: 4 } }).extract(box).flatten({ background: '#ffffff' }).png().toBuffer();
+  const rgb = await sharp(rgba, { raw: { width, height, channels: 4 } }).extract(box).flatten({ background: '#ffffff' }).raw().toBuffer();
+  await blankPainted(rgb, grey, box, width);
+  const png = await sharp(rgb, { raw: { width: box.width, height: box.height, channels: 3 } }).png().toBuffer();
   const { bytes, contentType } = await fitForInline(png, 'image/png');
   return `data:${contentType};base64,${Buffer.from(bytes).toString('base64')}`;
 }
