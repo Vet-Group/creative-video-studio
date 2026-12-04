@@ -9,6 +9,7 @@ export default {
     'Chọn 👎 thì có thể viết vài chữ điều gì chưa ổn, góp ý đó hiện trên bảng Góp ý kèm đường dẫn về đúng thay đổi.',
   ],
   href: '/changelog',
+  media: 'changelog-pr-814.jpg',
   prs: [814],
   audience: 'all',
 } satisfies ChangeEntry;

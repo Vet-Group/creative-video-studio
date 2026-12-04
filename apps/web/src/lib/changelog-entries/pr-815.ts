@@ -8,6 +8,7 @@ export default {
     'Trong hai tuần đầu, trang của một tính năng mới hiện một thẻ nhỏ nói nó làm gì, kèm nút Xem chi tiết tới đúng bản cập nhật.',
     'Bấm Đóng là thẻ không hiện lại nữa.',
   ],
+  media: 'changelog-pr-815.jpg',
   prs: [815],
   audience: 'all',
 } satisfies ChangeEntry;
