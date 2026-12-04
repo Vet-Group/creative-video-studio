@@ -414,7 +414,7 @@ main:focus { outline: none; } /* focus lands here from the skip link; it is not 
 .account-button .avatar { width: 30px; height: 30px; }
 .account-menu { position: absolute; z-index: 60; left: 0; right: 0; bottom: calc(100% + 6px); display: grid; grid-template-columns: minmax(0, 1fr); padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 24px rgb(var(--shade) / .12); max-height: calc(100dvh - 80px); overflow-y: auto; }
 .account[data-variant='avatar'] .account-menu { left: auto; top: calc(100% + 6px); bottom: auto; width: min(320px, calc(100vw - 32px)); }
-.account[data-variant='chip'] .account-menu { right: auto; width: max(100%, min(300px, calc(85vw - 32px))); } /* room for the news titles of "Có gì mới?" */
+.account[data-variant='chip'] .account-menu { right: auto; width: max(100%, min(300px, calc(85vw - 32px))); } /* room for the news titles of "What's new" */
 .account-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font-size: 14px; line-height: 20px; text-align: left; }
 .account-menu button:hover, .account-menu button:focus { background: var(--fill); color: var(--ink); }
 .account-menu button:focus-visible { outline-offset: -2px; }
@@ -428,7 +428,7 @@ main:focus { outline: none; } /* focus lands here from the skip link; it is not 
 .account-meter[data-level='warn'] .today-bar span { background: var(--warn-border); }
 .account-meter[data-level='full'] .today-bar span { background: var(--brand); }
 .account-menu hr { width: calc(100% - 12px); margin: 4px 6px; border: 0; border-top: 1px solid var(--divider); }
-/* "Có gì mới?": the newest changelog entries on a thin timeline, as Notion's help menu shows its releases. */
+/* "What's new": the newest changelog entries on a thin timeline, as Notion's help menu shows its releases. */
 .account-news { display: grid; grid-template-columns: minmax(0, 1fr); }
 .account-news-head { margin: 4px 10px 2px; color: var(--text-subtle); font-size: 12px; line-height: 16px; font-weight: 600; }
 .account-news-item { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px 6px 28px; border-radius: 8px; color: var(--ink-2); font-size: 14px; line-height: 20px; text-decoration: none; }

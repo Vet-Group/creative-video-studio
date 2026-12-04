@@ -1,4 +1,4 @@
-// What a member has not seen yet in the changelog: the sidebar dot and the New badges of the account menu's "Có gì mới?" (components/AccountMenu.tsx).
+// What a member has not seen yet in the changelog: the sidebar dot and the New badges of the account menu's "What's new" (components/AccountMenu.tsx).
 import type { ChangeEntry } from './changelog';
 import { vnDay } from './lark-prompt';
 

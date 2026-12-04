@@ -10,7 +10,7 @@ const longAgo = '2026-11-11T12:00:00+07:00'; // older than the newest three entr
 const NEWEST_DAY = CHANGELOG.find((e) => e.audience === 'all')!.at.slice(0, 10);
 
 const dot = (page: Page) => page.locator('.sidebar nav a[href="/changelog"] .nav-dot');
-/** Opens the account menu in the sidebar, where "Có gì mới?" lists the newest entries. */
+/** Opens the account menu in the sidebar, where "What's new" lists the newest entries. */
 const news = (page: Page) => page.locator('.sidebar .account-chip').click();
 
 /** Opens every earlier day: the page shows ten days at a time. */

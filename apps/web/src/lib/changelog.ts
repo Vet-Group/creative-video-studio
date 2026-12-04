@@ -29,7 +29,7 @@ export interface ChangeEntry {
   audience: 'all' | 'admin';
 }
 
-/** The id of an entry's card on /changelog, which links such as the account menu's "Có gì mới?" jump to: its `at` in digits. */
+/** The id of an entry's card on /changelog, which links such as the account menu's "What's new" jump to: its `at` in digits. */
 export const entryAnchor = (at: string): string => `c${at.replace(/\D/g, '')}`;
 
 export const KIND_LABEL: Record<ChangeKind, string> = { new: 'Mới', improved: 'Cải tiến', fixed: 'Sửa lỗi', ops: 'Vận hành' };

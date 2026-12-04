@@ -21,7 +21,7 @@ const ITEMS: readonly (readonly [Section, string, IconName])[] = [
 ];
 
 /**
- * `news`: the newest changelog entries the member may read, shown under "Có gì mới?" as a short timeline (as Notion's help menu has it), an unseen one
+ * `news`: the newest changelog entries the member may read, shown under "What's new" as a short timeline (as Notion's help menu has it), an unseen one
  * with the New badge. It replaced the popup that opened by itself on Explore: the news waits here and behind the sidebar dot until the member looks.
  */
 export function AccountMenu({ name, email, color, variant, onSettings, news = [] }: { name: string; email: string; color: string; variant: 'chip' | 'avatar'; onSettings: (start: Section) => void; news?: ChangeEntry[] }) {
