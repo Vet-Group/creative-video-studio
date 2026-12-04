@@ -1,4 +1,4 @@
-// What a member has not seen yet in the changelog, and when the once-a-day popup is due (components/ChangelogPopup.tsx, the sidebar dot).
+// What a member has not seen yet in the changelog: the sidebar dot and the New badges of the account menu's "What's new" (components/AccountMenu.tsx).
 import type { ChangeEntry } from './changelog';
 import { vnDay } from './lark-prompt';
 
@@ -8,8 +8,6 @@ export const CHANGELOG_SEEN_IDS_KEY = 'cvs.changelog.seenIds';
 export const CHANGELOG_SEEN_FLOOR_KEY = 'cvs.changelog.seenFloor';
 /** The older key, the `at` of the newest entry seen: read once to set the floor, and still written so a rollback behaves. */
 export const CHANGELOG_SEEN_KEY = 'cvs.changelog.seen';
-/** The localStorage key that holds the Vietnam day the popup was last shown. */
-export const CHANGELOG_POPUP_KEY = 'cvs.changelog.popup';
 /** Fired on window when the seen set changes, so the sidebar dot clears at once. */
 export const CHANGELOG_SEEN_EVENT = 'cvs:changelog-seen';
 
@@ -32,9 +30,6 @@ export interface Seen {
 export const unseenEntries = (entries: readonly ChangeEntry[], seen: Seen | null): ChangeEntry[] =>
   seen === null ? [] : entries.filter((e) => Date.parse(e.at) > seen.floor && !seen.ids.has(e.at)).sort(byNewest);
 
-/** Whether the popup shows: something is unseen, it was not shown yet on `today` (a Vietnam day), and the Lark reminder is not taking this visit. */
-export const changelogPopupDue = (o: { unseen: number; lastShown: string | null; today: string; larkDue: boolean }) => o.unseen > 0 && o.lastShown !== o.today && !o.larkDue;
-
 /** The mark a first visit starts from: the start of the newest entry's Vietnam day, so that day's entries count as unseen (the dot announces them) and older history does not. */
 export const firstVisitMark = (entries: readonly ChangeEntry[]): string => `${vnDay(new Date([...entries].sort(byNewest)[0]!.at))}T00:00:00+07:00`;
 
@@ -54,8 +49,8 @@ const writeSeen = (s: Seen) => {
 
 /**
  * The seen state. With none yet the floor is the older mark or, on a first visit, firstVisitMark, and it is saved: all history up to it counts as
- * seen without listing it, as the Shell is given only the newest entries. A first visit also counts as today's popup, so it shows the dot but
- * never opens a dialog. A corrupt state is rebuilt from the older mark. A blocked storage reads as null each time, so nothing is ever unseen there.
+ * seen without listing it, as the Shell is given only the newest entries. A corrupt state is rebuilt from the older mark. A blocked storage reads
+ * as null each time, so nothing is ever unseen there.
  */
 export function loadSeen(entries: readonly ChangeEntry[]): Seen | null {
   try {
@@ -66,10 +61,7 @@ export function loadSeen(entries: readonly ChangeEntry[]): Seen | null {
     const cut = mark ?? firstVisitMark(entries);
     const seen = { ids: new Set<string>(), floor: Date.parse(cut) };
     writeSeen(seen);
-    if (mark === null) {
-      localStorage.setItem(CHANGELOG_SEEN_KEY, cut);
-      if (localStorage.getItem(CHANGELOG_POPUP_KEY) === null) localStorage.setItem(CHANGELOG_POPUP_KEY, vnDay(new Date()));
-    }
+    if (mark === null) localStorage.setItem(CHANGELOG_SEEN_KEY, cut);
     return seen;
   } catch {
     return null;

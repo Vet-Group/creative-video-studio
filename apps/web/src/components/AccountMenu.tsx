@@ -1,8 +1,11 @@
 'use client';
 // The account button (the sidebar's bottom chip, or the avatar in the phone top bar) and its menu: Settings, today's clip cap, security, help, the switch that
-// pauses the sample loops, sign out.
+// pauses the sample loops, sign out, and the newest changelog entries.
+import Link from 'next/link';
 import { type CSSProperties, type KeyboardEvent, useId, useRef, useState } from 'react';
 import { api, signOut } from '@/lib/api';
+import { type ChangeEntry, entryAnchor } from '@/lib/changelog';
+import { loadSeen, unseenEntries } from '@/lib/changelog-seen';
 import { isMac } from '@/lib/sidebar';
 import { NO_CAP } from '@/lib/caps';
 import { savePreviewChoice, usePreviewsPaused } from '@/lib/preview-pause';
@@ -17,8 +20,13 @@ const ITEMS: readonly (readonly [Section, string, IconName])[] = [
   ['support', 'Hỗ trợ', 'help'],
 ];
 
-export function AccountMenu({ name, email, color, variant, onSettings }: { name: string; email: string; color: string; variant: 'chip' | 'avatar'; onSettings: (start: Section) => void }) {
+/**
+ * `news`: the newest changelog entries the member may read, shown under "What's new" as a short timeline (as Notion's help menu has it), an unseen one
+ * with the New badge. It replaced the popup that opened by itself on Explore: the news waits here and behind the sidebar dot until the member looks.
+ */
+export function AccountMenu({ name, email, color, variant, onSettings, news = [] }: { name: string; email: string; color: string; variant: 'chip' | 'avatar'; onSettings: (start: Section) => void; news?: ChangeEntry[] }) {
   const [open, setOpen] = useState(false);
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const [clips, setClips] = useState<Usage['clips'] | null | 'failed'>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -29,6 +37,7 @@ export function AccountMenu({ name, email, color, variant, onSettings }: { name:
   function show(at: 'first' | 'last') {
     setOpen(true);
     setClips(null);
+    setFresh(new Set(unseenEntries(news, loadSeen(news)).map((e) => e.at)));
     void import('./Settings'); // so a slow network does not leave the click on a Settings item looking dead
     api<Usage>('/api/me/limits')
       .then((u) => setClips(u.clips))
@@ -68,6 +77,10 @@ export function AccountMenu({ name, email, color, variant, onSettings }: { name:
       e.stopPropagation(); // only the menu closes, not the drawer behind it
       close(true);
     } else if (e.key === 'Tab') close(false);
+    else if (e.key === ' ' && document.activeElement instanceof HTMLAnchorElement) {
+      e.preventDefault(); // Space opens a link item as it presses a button item, rather than scrolling the page behind
+      document.activeElement.click();
+    }
   }
 
   const label = `Tài khoản: ${name}`;
@@ -134,6 +147,35 @@ export function AccountMenu({ name, email, color, variant, onSettings }: { name:
               {start === 'profile' && <kbd className="account-hint">{isMac() ? '⌘,' : 'Ctrl+,'}</kbd>}
             </button>
           ))}
+          {news.length > 0 && (
+            <>
+              <hr />
+              <div className="account-news" role="group" aria-labelledby={`${id}-news`}>
+                <p className="account-news-head" id={`${id}-news`}>
+                  Có gì mới?
+                </p>
+                {news.map((e) => (
+                  <Link key={e.at} href={`/changelog#${entryAnchor(e.at)}`} role="menuitem" tabIndex={-1} className="account-news-item" onClick={(ev) => {
+                    close(false);
+                    // Already on the page: a plain hash change, which the page listens for, rather than a client navigation it cannot see.
+                    if (location.pathname === '/changelog') {
+                      ev.preventDefault();
+                      if (location.hash === `#${entryAnchor(e.at)}`) window.dispatchEvent(new HashChangeEvent('hashchange'));
+                      else location.hash = entryAnchor(e.at);
+                    }
+                  }}>
+                    <span className="account-news-dot" aria-hidden="true" />
+                    {fresh.has(e.at) && <span className="account-news-badge">Mới</span>}
+                    <span className="account-news-title">{e.title}</span>
+                  </Link>
+                ))}
+                <Link href="/changelog" role="menuitem" tabIndex={-1} className="account-news-item account-news-all" onClick={() => close(false)}>
+                  <Icon name="preset" size={16} />
+                  <span className="account-news-title">Xem tất cả bản cập nhật</span>
+                </Link>
+              </div>
+            </>
+          )}
           <hr />
           <button type="button" role="menuitem" tabIndex={-1} onClick={toggleLoops}>
             <Icon name={stilled ? 'play' : 'pause'} size={16} />

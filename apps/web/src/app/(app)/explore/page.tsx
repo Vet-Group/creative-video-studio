@@ -5,20 +5,20 @@ import { CardMedia } from '@/components/CardMedia';
 import { ExploreJobNote } from '@/components/ExploreJobNote';
 import { ExploreSort } from '@/components/ExploreSort';
 import { ExploreStrip } from '@/components/ExploreStrip';
-import { Icon, type IconName } from '@/components/Icon';
+import { Icon } from '@/components/Icon';
 import { KindChip } from '@/components/KindChip';
 import { ToolGuideButton } from '@/components/ToolGuide';
 import { Welcome } from '@/components/Welcome';
 import { MODEL_CARD_TEXT } from '@/lib/about-model-cards';
-import { JOB_APPS } from '@/lib/apps';
 import { thumbUrl } from '@/lib/api';
 import { pool } from '@/lib/auth';
 import { CHANGELOG } from '@/lib/changelog';
 import { visibleEntries } from '@/lib/changelog-seen';
 import { bestClips, EXAMPLE_ORDER, LIVE_CLIP } from '@/lib/clips';
 import { currentUser } from '@/lib/current-user';
-import { cardSample, EXAMPLES, exampleForPreset, sampleSrc } from '@/lib/examples';
+import { cardSample, exampleForPreset, sampleSrc } from '@/lib/examples';
 import { continueJobs, greeting, isRunning, jobNote, todayStat } from '@/lib/explore';
+import { FEATURES } from '@/lib/explore-features';
 import { featureLabel } from '@/lib/features';
 import { LANDINGS } from '@/lib/landing';
 import { MIN_MARKS } from '@/lib/model-marks';
@@ -32,17 +32,6 @@ import { upcomingSeason } from '@/lib/seasons';
 import { startJobs, toolGuide } from '@/lib/tool-guide';
 
 export const metadata = { title: LANDINGS['/explore'] };
-
-// The tools the app has, in the live sidebar order; uploaded samples override these fallback posters.
-// `features` are the job features whose Runs the "most used" sort counts for a tool (the Library makes none).
-const FEATURES: { href: string; sample: string; title: string; icon: IconName; poster: string; features: string[] }[] = [
-  { href: '/try-on', sample: 'feature-try-on', title: 'Thử đồ', icon: 'tryon', poster: EXAMPLES[2]!.poster, features: ['try_on'] },
-  { href: '/image-generation', sample: 'feature-image-generation', title: 'Tạo ảnh', icon: 'image', poster: EXAMPLES[3]!.poster, features: ['image'] },
-  { href: '/create', sample: 'feature-create-videos', title: 'Tạo video', icon: 'create', poster: EXAMPLES[0]!.poster, features: ['video'] },
-  { href: '/marketing-studio', sample: 'feature-marketing-studio', title: 'Marketing Studio', icon: 'megaphone', poster: EXAMPLES[1]!.poster, features: ['marketing'] },
-  { href: '/apps', sample: 'feature-apps', title: 'Ứng dụng', icon: 'apps', poster: '/artwork/explore-apps.svg', features: JOB_APPS.map((a) => a.feature) },
-  { href: '/library', sample: 'feature-library', title: 'Thư viện', icon: 'library', poster: '/artwork/explore-library.svg', features: [] },
-];
 
 const TZ = 'Asia/Ho_Chi_Minh';
 const fmtDay = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: TZ });

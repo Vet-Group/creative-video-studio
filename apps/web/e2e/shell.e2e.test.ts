@@ -198,7 +198,7 @@ test('on a short desktop window the nav scrolls, the account button stays in vie
     expect(Math.abs(h.y + h.height / 2 - (a.y + a.height / 2))).toBeLessThanOrEqual(2);
     await page.mouse.move(vw - 100, vh / 2);
     await expect(hint).toBeHidden();
-    // The account menu opens whole: every item in view, in the rail too, where it is wider than the sidebar.
+    // The account menu opens in view, in the rail too, where it is wider than the sidebar; past the window's height it scrolls, so every item can be reached.
     const menu = page.getByRole('menu', { name: /^Tài khoản: / });
     await expect(async () => {
       if (!(await menu.isVisible())) await chip.click();
@@ -206,9 +206,10 @@ test('on a short desktop window the nav scrolls, the account button stays in vie
     }).toPass();
     inside((await menu.boundingBox())!);
     const items = menu.getByRole('menuitem');
-    await expect(items).toHaveText([/^Cài đặt/, /^Hạn mức hôm nay/, /^Bảo mật/, /^Hỗ trợ/, /^Tạm dừng video xem trước/, /^Đăng xuất/]);
+    await expect(items).toHaveText([/^Cài đặt/, /^Hạn mức hôm nay/, /^Bảo mật/, /^Hỗ trợ/, /./, /./, /./, 'Xem tất cả bản cập nhật', /^Tạm dừng video xem trước/, /^Đăng xuất/]);
     for (const item of await items.all()) {
-      await expect(item).toBeVisible();
+      await item.scrollIntoViewIfNeeded();
+      await expect(item).toBeInViewport();
       inside((await item.boundingBox())!);
     }
     await page.keyboard.press('Escape');
@@ -263,7 +264,8 @@ test('the account menu works by keyboard: Enter opens it on Cài đặt, the arr
   await expect(chip).toHaveAttribute('aria-expanded', 'true');
   const menu = page.getByRole('menu', { name: 'Tài khoản: E2E Member 1' });
   const items = menu.getByRole('menuitem');
-  await expect(items).toHaveText([/^Cài đặt/, /^Hạn mức hôm nay/, 'Bảo mật', 'Hỗ trợ', 'Tạm dừng video xem trước', 'Đăng xuất']);
+  // The three newest changelog entries and the link to all of them sit between Support and the preview switch.
+  await expect(items).toHaveText([/^Cài đặt/, /^Hạn mức hôm nay/, 'Bảo mật', 'Hỗ trợ', /./, /./, /./, 'Xem tất cả bản cập nhật', 'Tạm dừng video xem trước', 'Đăng xuất']);
   await expect(items.first()).toBeFocused();
   await expect(items.first()).toHaveAttribute('aria-keyshortcuts', 'Control+Comma');
   await expect(items.nth(1)).toContainText('/ 1000 clip'); // today's clips against the cap serve.ts sets, fetched on open

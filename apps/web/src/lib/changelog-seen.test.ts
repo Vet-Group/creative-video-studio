@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { CHANGELOG } from './changelog';
-import { CHANGELOG_POPUP_KEY, CHANGELOG_SEEN_EVENT, CHANGELOG_SEEN_FLOOR_KEY, CHANGELOG_SEEN_IDS_KEY, CHANGELOG_SEEN_KEY, changelogPopupDue, firstVisitMark, loadSeen, markSeen, unseenEntries, visibleEntries } from './changelog-seen';
+import { CHANGELOG_SEEN_EVENT, CHANGELOG_SEEN_FLOOR_KEY, CHANGELOG_SEEN_IDS_KEY, CHANGELOG_SEEN_KEY, firstVisitMark, loadSeen, markSeen, unseenEntries, visibleEntries } from './changelog-seen';
 import { type ChangeEntry } from './changelog';
 
 const e = (at: string, audience: ChangeEntry['audience'] = 'all', prs: number[] = [1]): ChangeEntry => ({ at, kind: 'new', title: at, details: ['x'], prs, audience });
@@ -56,15 +56,13 @@ test('with only the older mark, the floor is the mark: older entries are seen, l
   expect(unseenEntries(all, loadSeen(all)).map((x) => x.at)).toEqual(['2026-11-12T09:00:00+07:00']);
   expect(Date.parse(floor()!)).toBe(Date.parse('2026-11-11T09:00:00+07:00'));
   expect(ids()).toEqual([]);
-  expect(store.has(CHANGELOG_POPUP_KEY)).toBe(false); // a migration is not a first visit
 });
 
-test('a first visit leaves the newest Vietnam day unseen, counts as the popup of today and writes the older mark too', () => {
+test('a first visit leaves the newest Vietnam day unseen and writes the older mark too', () => {
   const day = [e('2026-11-10T09:00:00+07:00'), e('2026-11-12T10:00:00+07:00'), e('2026-11-12T08:00:00+07:00')];
   expect(unseenEntries(day, loadSeen(day)).map((x) => x.at)).toEqual(['2026-11-12T10:00:00+07:00', '2026-11-12T08:00:00+07:00']);
   expect(Date.parse(floor()!)).toBe(Date.parse('2026-11-12T00:00:00+07:00'));
   expect(store.get(CHANGELOG_SEEN_KEY)).toBe('2026-11-12T00:00:00+07:00');
-  expect(store.has(CHANGELOG_POPUP_KEY)).toBe(true);
 });
 
 test('the saved state wins over the older mark once it exists', () => {
@@ -109,15 +107,6 @@ test('a corrupt state is rebuilt from the older mark, and a set of the wrong sha
   store.set(CHANGELOG_SEEN_IDS_KEY, '{not json');
   markSeen(sample); // a corrupt set does not stop marking
   expect(unseenEntries(sample, loadSeen(sample))).toEqual([]);
-});
-
-test('the popup is due once a Vietnam day when something is unseen, and never on the visit the Lark reminder takes', () => {
-  const base = { unseen: 2, lastShown: null, today: '2026-11-12', larkDue: false };
-  expect(changelogPopupDue(base)).toBe(true);
-  expect(changelogPopupDue({ ...base, lastShown: '2026-11-11' })).toBe(true);
-  expect(changelogPopupDue({ ...base, lastShown: '2026-11-12' })).toBe(false);
-  expect(changelogPopupDue({ ...base, unseen: 0 })).toBe(false);
-  expect(changelogPopupDue({ ...base, larkDue: true })).toBe(false);
 });
 
 test('the changelog data is well formed: unique moments, written for readers, newest first', () => {

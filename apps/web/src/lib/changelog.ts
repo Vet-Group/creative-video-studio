@@ -20,12 +20,17 @@ export interface ChangeEntry {
   details: string[];
   /** The page it is about, such as /apps/ai-fashion-model. */
   href?: string;
+  /** The sample (Admin > samples upload) holding a screenshot of the change, such as changelog-pr-811.webp; shown once uploaded, else the card art of the app or tool `href` opens (lib/changelog-media.ts). */
+  media?: string;
   /** The pull requests behind it. */
   prs: number[];
   /** Board items (/feedback/<id>) it answers: each item's page lists it as an update that shipped what was asked. */
   feedback?: string[];
   audience: 'all' | 'admin';
 }
+
+/** The id of an entry's card on /changelog, which links such as the account menu's "What's new" jump to: its `at` in digits. */
+export const entryAnchor = (at: string): string => `c${at.replace(/\D/g, '')}`;
 
 export const KIND_LABEL: Record<ChangeKind, string> = { new: 'Mới', improved: 'Cải tiến', fixed: 'Sửa lỗi', ops: 'Vận hành' };
 

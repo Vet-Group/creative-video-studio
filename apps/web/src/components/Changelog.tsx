@@ -1,10 +1,15 @@
 'use client';
 // The changelog page: entries by Vietnam day, newest first, ten days at a time, with filter chips by kind. Opening it marks every entry seen.
+// Laid out as release notes are (notion.com/releases, linear.app/changelog): the day stays in view beside its entries on a wide screen, a new feature
+// shows its picture large, an improvement a small one, and a fix none; each entry's time links to it (#c<digits of its time>) to share.
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { type ChangeEntry, type ChangeKind, KIND_LABEL } from '@/lib/changelog';
+import { type ChangeEntry, type ChangeKind, entryAnchor, KIND_LABEL } from '@/lib/changelog';
+import { entryArt, opensTool } from '@/lib/changelog-media';
 import { loadSeen, markSeen, unseenEntries } from '@/lib/changelog-seen';
 import { vnDay } from '@/lib/lark-prompt';
+import { useSamples } from '@/lib/use-samples';
+import { CardMedia } from './CardMedia';
 import { Icon } from './Icon';
 import { KindChip } from './KindChip';
 
@@ -17,12 +22,16 @@ const DAYS_STEP = 10;
 
 export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmin: boolean }) {
   const [kind, setKind] = useState<ChangeKind | 'all'>('all');
+  const have = useSamples();
   /** The entries that were unseen when the page opened, kept marked for this visit although opening it marks them seen. */
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  const opened = useRef(false);
   useEffect(() => {
+    if (opened.current) return; // once, on opening: a second run (React's dev double effect) would find nothing unseen
+    opened.current = true;
     setFresh(new Set(unseenEntries(entries, loadSeen(entries)).map((e) => e.at)));
     markSeen(entries);
-  }, []); // once, on opening: a second run would find nothing unseen
+  }, []);
   const kinds: (ChangeKind | 'all')[] = ['all', 'new', 'improved', 'fixed', ...(isAdmin ? (['ops'] as const) : [])];
   const [shown, setShown] = useState(DAYS_STEP);
   /** The first day the more button reveals: focus moves to its heading, as the button itself goes once the last days show. */
@@ -37,8 +46,25 @@ export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmi
     if (kind === 'all' || e.kind === kind) days.set(day, [...(days.get(day) ?? []), e]);
   }
   const all = [...days];
-  // Every day holding an entry still unseen stays in view, however far back it is.
-  const limit = Math.max(shown, all.findLastIndex(([, items]) => items.some((e) => fresh.has(e.at))) + 1);
+  // Every day holding an entry still unseen stays in view, however far back it is, and so does one a link (#c...) points at.
+  const [target, setTarget] = useState<string | null>(null);
+  const [jumps, setJumps] = useState(0);
+  useEffect(() => {
+    // On opening and on a jump within the page (the account menu sets the hash here), showing every kind so a filter never hides the entry.
+    const read = () => {
+      const hash = window.location.hash.slice(1) || null;
+      setTarget(hash);
+      setJumps((n) => n + 1); // scrolls again when the menu picks the entry already open
+      if (hash) setKind('all');
+    };
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
+  const limit = Math.max(shown, all.findLastIndex(([, items]) => items.some((e) => fresh.has(e.at) || entryAnchor(e.at) === target)) + 1);
+  useEffect(() => {
+    if (target) document.getElementById(target)?.scrollIntoView({ block: 'start' });
+  }, [jumps, have]); // again once the samples load, as the pictures they add push the entry down
   const left = all.length - limit;
   return (
     <section aria-labelledby="changelog-title" className="changelog">
@@ -57,40 +83,53 @@ export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmi
         </p>
       ) : (
         all.slice(0, limit).map(([day, items]) => (
-          <section key={day} aria-labelledby={`changelog-day-${day}`}>
+          <section key={day} className="changelog-day-block" aria-labelledby={`changelog-day-${day}`}>
             <h2 id={`changelog-day-${day}`} className="changelog-day" tabIndex={-1}>
               {fmtDay.format(new Date(items[0]!.at))}
             </h2>
             <ol className="changelog-list" aria-labelledby={`changelog-day-${day}`}>
-              {items.map((e) => (
-                <li key={e.at} className="changelog-entry" data-fresh={fresh.has(e.at) || undefined}>
-                  <p className="changelog-meta">
-                    <KindChip kind={e.kind} />
-                    {e.audience === 'admin' && <span className="changelog-admin">Chỉ quản trị viên</span>}
-                    <time dateTime={e.at}>{fmtTime.format(new Date(e.at))}</time>
-                    {fresh.has(e.at) && <span className="changelog-fresh">Chưa xem</span>}
-                  </p>
-                  <h3>{e.title}</h3>
-                  {e.details.map((d) => (
-                    <p key={d}>{d}</p>
-                  ))}
-                  {(e.href || (isAdmin && e.prs.length > 0)) && (
-                    <p className="changelog-links">
-                      {e.href && (
-                        <Link href={e.href}>
-                          Mở trang <Icon name="right" size={14} />
-                        </Link>
+              {items.map((e) => {
+                const id = entryAnchor(e.at);
+                const art = e.kind === 'fixed' ? null : entryArt(e, have);
+                return (
+                  <li key={e.at} id={id} className="changelog-entry" data-fresh={fresh.has(e.at) || undefined} data-target={id === target || undefined} data-art={art ? (e.kind === 'new' || (e.media && have.has(e.media)) ? 'large' : 'small') : undefined}>
+                    <div className="changelog-text">
+                      <p className="changelog-meta">
+                        <KindChip kind={e.kind} />
+                        {e.audience === 'admin' && <span className="changelog-admin">Chỉ quản trị viên</span>}
+                        <a className="changelog-time" href={`#${id}`} title="Liên kết tới thay đổi này">
+                          <time dateTime={e.at}>{fmtTime.format(new Date(e.at))}</time>
+                        </a>
+                        {fresh.has(e.at) && <span className="changelog-fresh">Chưa xem</span>}
+                      </p>
+                      <h3>{e.title}</h3>
+                      {e.details.map((d) => (
+                        <p key={d}>{d}</p>
+                      ))}
+                      {(e.href || (isAdmin && e.prs.length > 0)) && (
+                        <p className="changelog-links">
+                          {e.href && (
+                            <Link href={e.href}>
+                              {opensTool(e.href) ? 'Thử ngay' : 'Mở trang'} <Icon name="right" size={14} />
+                            </Link>
+                          )}
+                          {isAdmin &&
+                            e.prs.map((n) => (
+                              <a key={n} href={`${PR_URL}${n}`} target="_blank" rel="noreferrer" aria-label={`Pull request ${n}`}>
+                                #{n}
+                              </a>
+                            ))}
+                        </p>
                       )}
-                      {isAdmin &&
-                        e.prs.map((n) => (
-                          <a key={n} href={`${PR_URL}${n}`} target="_blank" rel="noreferrer" aria-label={`Pull request ${n}`}>
-                            #{n}
-                          </a>
-                        ))}
-                    </p>
-                  )}
-                </li>
-              ))}
+                    </div>
+                    {art && (
+                      <div className="changelog-media">
+                        <CardMedia {...art} lazy />
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ol>
           </section>
         ))
