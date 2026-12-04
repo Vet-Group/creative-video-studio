@@ -265,6 +265,8 @@ export function videoInputs(endpoint: string, withVideo = false) {
  */
 export const FAST_CLIP_FPS = 60;
 export const SLOWED_FPS = 30;
+/** Whether a clip at `fps` is re-encoded at SLOWED_FPS; half a frame of slack keeps a 60.0x export (a rounding of 60) as it is. */
+export const isFastClip = (fps: number): boolean => fps > FAST_CLIP_FPS + 0.5;
 
 /**
  * Why the endpoint's reference video limits refuse a clip of this picture size and frame rate, or null: from the schemas' own words (read 2026-11-06), Seedance 2.0
@@ -276,7 +278,7 @@ export function videoRefProblem(endpoint: string, info: { width: number; height:
   const plain: VideoBody | undefined = Object.hasOwn(VIDEO_BODIES, endpoint) ? VIDEO_BODIES[endpoint] : undefined;
   const video = (plain?.videoTwin ? VIDEO_BODIES[plain.videoTwin] : plain)?.video;
   const { width, height } = info;
-  const fps = info.fps !== null && info.fps > FAST_CLIP_FPS + 0.5 ? SLOWED_FPS : info.fps;
+  const fps = info.fps !== null && isFastClip(info.fps) ? SLOWED_FPS : info.fps;
   const d = video?.dims;
   const short = Math.min(width, height);
   const long = Math.max(width, height);
