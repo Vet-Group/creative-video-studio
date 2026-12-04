@@ -1,10 +1,12 @@
 import { expect, test } from 'vitest';
 import { entryArt, opensTool } from './changelog-media';
 
-const have = new Set(['app-video-edit.jpg', 'app-video-edit.mp4', 'feature-library.jpg']);
+const have = new Set(['app-video-edit.jpg', 'app-video-edit.mp4', 'feature-library.jpg', 'changelog-pr-811.webp']);
 
 test("an entry shows its own screenshot first, else its app's card art, else its Explore tool's, else nothing", () => {
-  expect(entryArt({ href: '/apps/video-edit', media: '/changelog/pr-811.webp' }, have)).toEqual({ video: null, poster: '/changelog/pr-811.webp' });
+  expect(entryArt({ href: '/apps/video-edit', media: 'changelog-pr-811.webp' }, have)).toEqual({ video: null, poster: '/api/samples/changelog-pr-811.webp' });
+  // A screenshot not uploaded yet falls through to the app's art.
+  expect(entryArt({ href: '/apps/video-edit', media: 'changelog-pr-812.webp' }, have)?.poster).toBe('/api/samples/app-video-edit.jpg');
   expect(entryArt({ href: '/apps/video-edit?tab=history' }, have)).toEqual({ video: '/api/samples/app-video-edit.mp4', poster: '/api/samples/app-video-edit.jpg' });
   expect(entryArt({ href: '/library?kind=products' }, have)).toEqual({ video: null, poster: '/api/samples/feature-library.jpg' });
   // Before the samples load, a tool falls back to its built-in poster; an app without art and a page with none show nothing.
