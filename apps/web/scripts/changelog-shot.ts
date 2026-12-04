@@ -56,9 +56,13 @@ async function main() {
   try {
     const signIn = await api.post(`${base}/api/auth/sign-in/email`, { data: { email, password }, headers: { origin: base } });
     if (!signIn.ok()) throw new Error(`sign-in failed: HTTP ${signIn.status()}`);
+    if (((await signIn.json().catch(() => ({}))) as { twoFactorRedirect?: boolean }).twoFactorRedirect) throw new Error('the Admin account asks for a second factor, which this command cannot give: use an Admin without two-factor sign-in');
     const page = await context.newPage();
     const opened = Date.now(); // the recording starts here, blank until the page is up
-    await page.goto(`${base}${args.path}`, { waitUntil: 'networkidle' });
+    const res = await page.goto(`${base}${args.path}`, { waitUntil: 'networkidle' });
+    // Never publish an error or sign-in page as the release picture.
+    if (!res?.ok()) throw new Error(`${args.path} answered HTTP ${res?.status() ?? 'nothing'}: nothing saved or uploaded`);
+    if (new URL(page.url()).pathname === '/login') throw new Error(`${args.path} sent the Admin to the sign-in page: nothing saved or uploaded`);
     await page.addStyleTag({ content: HIDE_EMAIL });
     await page.waitForTimeout(1500); // pictures and the first frame of a card's clip settle
     const picture = await page.screenshot({ type: 'jpeg', quality: 82 });
@@ -95,8 +99,8 @@ async function main() {
     }
   } finally {
     // Never leave an Admin session behind: say so when the sign-out fails, so it can be revoked under Settings > Security.
-    const out = await api.post(`${base}/api/auth/sign-out`, { headers: { origin: base } }).catch((e: unknown) => e);
-    if (!(out && typeof out === 'object' && 'ok' in out && out.ok())) console.error('WARN: sign-out failed; revoke the session under Settings > Security');
+    const out = await api.post(`${base}/api/auth/sign-out`, { headers: { origin: base } }).catch(() => null);
+    if (!out?.ok()) console.error('WARN: sign-out failed; revoke the session under Settings > Security');
     await context.close();
     await browser.close();
   }
