@@ -389,6 +389,15 @@ main:focus { outline: none; } /* focus lands here from the skip link; it is not 
 .sidebar nav a[aria-current='page'] .nav-icon { color: var(--ink); }
 .topbar { position: sticky; top: 0; z-index: 99; display: flex; align-items: center; gap: 12px; height: 57px; padding: 8px 0; background: var(--surface); border-bottom: 1px solid rgb(var(--tint) / .1); }
 .fal-low { margin: 12px 16px 0; }
+/* The one-time card for a feature that just went live on this page (ChangelogTip). */
+.changelog-tip { display: flex; align-items: flex-start; gap: 10px; margin: 12px 16px 0; padding: 10px 6px 10px 12px; border: 1px solid var(--divider); border-radius: 10px; background: var(--surface); }
+.changelog-tip > svg { flex: none; margin-top: 2px; color: var(--link); }
+.changelog-tip-text { flex: 1; min-width: 0; font-size: 14px; line-height: 20px; }
+.changelog-tip-text strong { display: block; overflow-wrap: anywhere; }
+.changelog-tip-text p { margin: 2px 0 4px; color: var(--text-2); }
+.changelog-tip-close { display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin: -4px 0 0; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); }
+.changelog-tip-close:hover { background: var(--fill); color: var(--ink); }
+@media (pointer: coarse) { .changelog-tip-close { width: 44px; height: 44px; margin-top: -10px; } }
 .impersonation-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 12px 16px 0; border-width: 2px; font-weight: 500; }
 /* A phone keeps the banner to one line, the name and the exit button; the sign-in-as dialog has already said whose account pays. */
 @media (max-width: 640px) {

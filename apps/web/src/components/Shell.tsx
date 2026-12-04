@@ -24,6 +24,7 @@ import { type TurntableRun, turntableRuns } from '@/lib/turntable-runs';
 import { useHydrated } from '@/lib/use-hydrated';
 import { NARROW, useMediaQuery } from '@/lib/use-media-query';
 import { AccountMenu } from './AccountMenu';
+import { ChangelogTip } from './ChangelogTip';
 import { CommandPalette } from './CommandPalette';
 import { CompareSlider } from './CompareSlider';
 import { ConfirmHost, confirmDialog } from './Confirm';
@@ -1084,6 +1085,7 @@ export function Shell({ userId, userName, isAdmin, workspace, workspaces = [], f
               {isAdmin && workspace.company && <FalLowNotice />}
               {larkPrompt && <LarkLinkPrompt />}
               {!impersonating && <RatingPrompt />}
+              <ChangelogTip entries={changelog} pathname={pathname} />
               <div className="frame">
                 {trayPage && <JobsButton open={jobsOpen} onOpen={() => setJobsOpen(true)} />}
                 <main id="main" tabIndex={-1}>{children}</main>

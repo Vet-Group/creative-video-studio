@@ -2,6 +2,7 @@
 // Playwright runs only *.e2e.test.ts (see playwright.config.ts) and Vitest skips this folder.
 import { crc32, deflateSync } from 'node:zlib';
 import { type Browser, expect, type Locator, type Page } from '@playwright/test';
+import { CHANGELOG } from '../src/lib/changelog';
 import { PASSWORD, USERS, type UserKey } from './users';
 
 /** Numbers each fixture file, so no two are the same bytes: an upload of a file the member already has returns that photo instead of a new one. */
@@ -55,10 +56,14 @@ export async function newAddress(page: Page): Promise<void> {
   await page.context().setExtraHTTPHeaders({ 'cf-connecting-ip': `10.${address >> 16}.${(address >> 8) & 255}.${address & 255}` });
 }
 
-/** Signs in through the form; the first-visit card on Explore counts as already closed unless `welcome` asks for it. */
-export async function signIn(page: Page, who: UserKey, { welcome = false } = {}): Promise<void> {
+/**
+ * Signs in through the form; the first-visit card on Explore counts as already closed unless `welcome` asks for it, and so does every
+ * changelog tip card (it depends on the day the spec runs) unless `tips` asks for them.
+ */
+export async function signIn(page: Page, who: UserKey, { welcome = false, tips = false } = {}): Promise<void> {
   await newAddress(page);
   if (!welcome) await page.addInitScript(() => localStorage.setItem('cvs.welcome.done', '1'));
+  if (!tips) await page.addInitScript((ats) => localStorage.setItem('cvs.changelog.tipsClosed', JSON.stringify(ats)), CHANGELOG.map((e) => e.at));
   await gotoPastSignOut(page, '/login');
   await loginReady(page);
   await page.getByLabel('Email').fill(USERS[who].email);
