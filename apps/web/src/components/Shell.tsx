@@ -1085,7 +1085,7 @@ export function Shell({ userId, userName, isAdmin, workspace, workspaces = [], f
               {isAdmin && workspace.company && <FalLowNotice />}
               {larkPrompt && <LarkLinkPrompt />}
               {!impersonating && <RatingPrompt />}
-              <ChangelogTip entries={tips} pathname={pathname} />
+              {!impersonating && <ChangelogTip entries={tips} pathname={pathname} />}
               <div className="frame">
                 {trayPage && <JobsButton open={jobsOpen} onOpen={() => setJobsOpen(true)} />}
                 <main id="main" tabIndex={-1}>{children}</main>

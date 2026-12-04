@@ -21,11 +21,11 @@ export const visibleEntries = (entries: readonly ChangeEntry[], isAdmin: boolean
     .map((e) => (isAdmin ? e : { ...e, prs: [] }))
     .sort(byNewest);
 
-/** What a member has seen: every entry at or before `floor` (a time in ms), and the listed `at`s after it. */
 /** What the layout passes the Shell for its tips: every 'new' entry with a page that is under NEW_DAYS days old (the account menu's ten newest can miss one). */
 export const featureTips = (entries: readonly ChangeEntry[], now = Date.now()): ChangeEntry[] =>
   entries.filter((e) => e.kind === 'new' && e.href && now - Date.parse(e.at) < NEW_DAYS * 86_400_000);
 
+/** What a member has seen: every entry at or before `floor` (a time in ms), and the listed `at`s after it. */
 export interface Seen {
   ids: ReadonlySet<string>;
   floor: number;

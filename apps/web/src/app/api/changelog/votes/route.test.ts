@@ -60,3 +60,17 @@ test('a vote names an entry the member can see, with 1, -1 or 0', async () => {
   if (adminOnly) expect((await put(a, { at: adminOnly.at, vote: 1 })).status).toBe(400);
   expect((await route.GET(new Request('http://localhost/api/changelog/votes'))).status).toBe(401);
 });
+
+test('an Admin signed in as a member cannot vote in their name', async () => {
+  const a = await user();
+  const admin = await user('admin');
+  const adminId = (await pool.query('select id from users where role = $1 order by created_at desc limit 1', ['admin'])).rows[0].id;
+  const token = decodeURIComponent(a.match(/better-auth\.session_token=([^;]+)/)![1]!).split('.')[0];
+  await pool.query('update users set can_impersonate = true where id = $1', [adminId]);
+  await pool.query('update sessions set impersonated_by = $1 where token = $2', [adminId, token]);
+  const before = (await get(admin)).counts[member.at];
+  const res = await put(a, { at: member.at, vote: 1 });
+  expect(res.status).toBe(403);
+  expect(await res.json()).toEqual({ error: 'not_allowed_while_impersonating' });
+  expect((await get(admin)).counts[member.at]).toEqual(before);
+});

@@ -2,7 +2,7 @@ import { readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { CHANGELOG } from '@/lib/changelog';
 import { visibleEntries } from '@/lib/changelog-seen';
-import { guard } from '@/lib/session';
+import { guard, impersonationRefusal, isImpersonated } from '@/lib/session';
 
 const bad = (error: string, status = 400) => Response.json({ error }, { status });
 
@@ -25,6 +25,7 @@ export async function GET(request: Request) {
 export async function PUT(request: Request) {
   const g = await guard(request, 'member');
   if (g.error) return g.error;
+  if (isImpersonated(g.session)) return impersonationRefusal(); // an Admin checking a member's view must not vote in their name
   const b = (await readJson(request)) as { at?: unknown; vote?: unknown } | null;
   const at = typeof b?.at === 'string' ? b.at : '';
   if (!visibleEntries(CHANGELOG, g.session.user.role === 'admin').some((e) => e.at === at)) return bad('at must name a changelog entry');

@@ -4,7 +4,7 @@
 // changelog-entries/pr-<PR>.ts when it lacks one, and signs out. --dry-run saves the files under the OS temp folder and uploads nothing.
 // The Admin's email in the sidebar is blurred, as members see these pictures. The recording needs ffmpeg on PATH (WebM to MP4).
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +39,12 @@ export function withMedia(source: string, name: string): string | null {
 }
 
 const VIEW = { width: 1280, height: 800 };
-const HIDE_EMAIL = '.account-email { filter: blur(5px); }';
+// Members see these pictures, but they are taken as an Admin: blur the email and hide what only an Admin sees (admin entries, PR links,
+// vote counts, the Admin nav item, the fal balance notice). shortcut: the Admin-only "operations" kind chip on /changelog still shows.
+const ADMIN_ONLY = [
+  '.account-email { filter: blur(5px); }',
+  '.changelog-entry:has(.changelog-admin), .changelog-entry a[href*="/pull/"], .changelog-vote-counts, .sidebar nav a[href="/admin"], .fal-low { display: none !important; }',
+].join('\n');
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
@@ -53,6 +58,8 @@ async function main() {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 1, ...(args.video ? { recordVideo: { dir, size: VIEW } } : {}) });
   const api = context.request;
+  // Ctrl-C skips `finally`: sign out first so no Admin session is left behind.
+  process.once('SIGINT', () => void api.post(`${base}/api/auth/sign-out`, { headers: { origin: base } }).finally(() => process.exit(130)));
   try {
     const signIn = await api.post(`${base}/api/auth/sign-in/email`, { data: { email, password }, headers: { origin: base } });
     if (!signIn.ok()) throw new Error(`sign-in failed: HTTP ${signIn.status()}`);
@@ -63,7 +70,7 @@ async function main() {
     // Never publish an error or sign-in page as the release picture.
     if (!res?.ok()) throw new Error(`${args.path} answered HTTP ${res?.status() ?? 'nothing'}: nothing saved or uploaded`);
     if (new URL(page.url()).pathname === '/login') throw new Error(`${args.path} sent the Admin to the sign-in page: nothing saved or uploaded`);
-    await page.addStyleTag({ content: HIDE_EMAIL });
+    await page.addStyleTag({ content: ADMIN_ONLY });
     await page.waitForTimeout(1500); // pictures and the first frame of a card's clip settle
     const picture = await page.screenshot({ type: 'jpeg', quality: 82 });
     const ready = (Date.now() - opened) / 1000;
@@ -81,6 +88,7 @@ async function main() {
       const ff = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-ss', ready.toFixed(2), '-i', webm, '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '28', '-movflags', '+faststart', mp4]);
       if (ff.error || ff.status !== 0) throw new Error(`ffmpeg could not make the MP4 (is it on PATH?): ${ff.error?.message ?? ff.stderr.toString().trim()}`);
       clip = readFileSync(mp4);
+      rmSync(webm); // its first seconds were recorded before the blur went on
     }
     console.log(`saved ${dir}`);
     if (args.dryRun) return;
