@@ -260,14 +260,23 @@ export function videoInputs(endpoint: string, withVideo = false) {
 }
 
 /**
+ * An input clip faster than this many frames a second (a phone's slow motion, a 97 fps export) is re-encoded at SLOWED_FPS by the worker before any
+ * provider gets it (assetReader): every endpoint that states a frame rate takes at most 60, and none takes more.
+ */
+export const FAST_CLIP_FPS = 60;
+export const SLOWED_FPS = 30;
+
+/**
  * Why the endpoint's reference video limits refuse a clip of this picture size and frame rate, or null: from the schemas' own words (read 2026-11-06), Seedance 2.0
  * "between ~480p (640x640) and ~720p (834x1112)", Seedance 2.5 "300 to 6,000 pixels per side, aspect ratio 0.4 to 2.5, frame rate 24 to 60 FPS", Kling O3 "720-3840px
- * resolution". An endpoint states no limit it does not name, and a `fps` of null (not readable from the file) passes: the provider decides.
+ * resolution". An endpoint states no limit it does not name, and a `fps` of null (not readable from the file) passes: the provider decides. A clip faster than
+ * FAST_CLIP_FPS is judged at SLOWED_FPS, the rate the worker re-encodes it at before it is sent.
  */
 export function videoRefProblem(endpoint: string, info: { width: number; height: number; fps: number | null }): string | null {
   const plain: VideoBody | undefined = Object.hasOwn(VIDEO_BODIES, endpoint) ? VIDEO_BODIES[endpoint] : undefined;
   const video = (plain?.videoTwin ? VIDEO_BODIES[plain.videoTwin] : plain)?.video;
-  const { width, height, fps } = info;
+  const { width, height } = info;
+  const fps = info.fps !== null && info.fps > FAST_CLIP_FPS + 0.5 ? SLOWED_FPS : info.fps;
   const d = video?.dims;
   const short = Math.min(width, height);
   const long = Math.max(width, height);

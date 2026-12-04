@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { FAST_CLIP_FPS, SLOWED_FPS } from '@cvs/core/providers/fal';
 import type { ReframeFill, ReframeRatio } from '@cvs/core/queue';
 import { frameTimes } from '@cvs/core/suggest';
 import ffmpegPath from 'ffmpeg-static';
@@ -59,11 +60,12 @@ const H264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt'
 /**
  * A Smart Remake shot as the edit is sent it: `keep` seconds of the video from `start`, silent, fitted inside 1280x1280 (the edit makes 720p), then
  * held on its last frame up to `seconds` (the edit takes at least 2 s). The hold is as long as `seconds` and the output is cut to `seconds`, so a
- * shot the source ends early in still comes out whole; one with no frame at all comes out empty, which the caller checks before paying.
+ * shot the source ends early in still comes out whole; one with no frame at all comes out empty, which the caller checks before paying. A source faster than
+ * FAST_CLIP_FPS is cut at that rate, which the edit takes.
  */
 export async function cutShot(video: string, start: number, keep: number, seconds: number, out: string): Promise<void> {
   const vf = `scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,tpad=stop_mode=clone:stop_duration=${seconds}`;
-  await run(requireFfmpeg(), ['-y', '-v', 'error', '-ss', start.toFixed(3), '-t', keep.toFixed(3), '-i', video, '-an', '-vf', vf, '-t', String(seconds), ...H264, out]);
+  await run(requireFfmpeg(), ['-y', '-v', 'error', '-ss', start.toFixed(3), '-t', keep.toFixed(3), '-i', video, '-an', '-vf', vf, '-t', String(seconds), '-fpsmax', String(FAST_CLIP_FPS), ...H264, out]);
 }
 
 /** The encode's own limit, under the queue's 600 s expiry (which also covers the download and the upload): a hung ffmpeg must not hold a slot for good. */
@@ -159,6 +161,32 @@ export async function ensureH264(video: string, out: string, { signal, timeoutMs
     if (signal?.aborted) throw e;
     onFail?.(e);
     return video;
+  }
+}
+
+/**
+ * An input clip as a provider gets it: one faster than FAST_CLIP_FPS (a phone's slow motion, a 97 fps export, which every model refuses) re-encoded as an MP4
+ * at SLOWED_FPS with the H264 settings, the same size and length, the sound copied when it is AAC and encoded as AAC otherwise; any other clip comes back
+ * untouched, and so does one ffprobe cannot read (the provider decides, as before). Shares the worker's ffmpeg slots; a fast clip that cannot be converted
+ * throws, so the job fails before it is paid for.
+ */
+export async function slowFastClip(bytes: Uint8Array, contentType: string, timeoutMs = H264_TIMEOUT_MS): Promise<{ bytes: Uint8Array; contentType: string }> {
+  const dir = await mkdtemp(join(tmpdir(), 'cvs-fps-'));
+  try {
+    const src = join(dir, 'in');
+    await writeFile(src, bytes);
+    const probed = await run(ffprobe.path, ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,avg_frame_rate', '-of', 'json', src], { timeout: timeoutMs }).catch(() => null);
+    if (!probed) return { bytes, contentType };
+    const { stdout } = probed;
+    const streams = (JSON.parse(stdout) as { streams?: { codec_type: string; codec_name: string; avg_frame_rate?: string }[] }).streams ?? [];
+    const [num = 0, den = 0] = (streams.find((s) => s.codec_type === 'video')?.avg_frame_rate ?? '').split('/').map(Number);
+    if (!(den > 0 && num / den > FAST_CLIP_FPS + 0.5)) return { bytes, contentType };
+    const out = join(dir, 'out.mp4');
+    const audio = streams.find((s) => s.codec_type === 'audio')?.codec_name === 'aac' ? 'copy' : 'aac';
+    await stillSlot(() => run(requireFfmpeg(), ['-y', '-v', 'error', '-i', src, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `fps=${SLOWED_FPS}`, ...H264, '-c:a', audio, out], { timeout: timeoutMs }));
+    return { bytes: new Uint8Array(await readFile(out)), contentType: 'video/mp4' };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 }
 

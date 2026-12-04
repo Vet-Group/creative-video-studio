@@ -499,7 +499,7 @@ describe('fal reference video', () => {
     expect([at(s25, 1080, 1920), at(s25, 300, 300, 24), at(s25, 1280, 720, 60)]).toEqual([null, null, null]);
     expect([at(s25, 200, 400), at(s25, 6001, 3000), at(s25, 1000, 300)].map((r) => r !== null)).toEqual([true, true, true]); // a side under 300 or over 6,000; aspect 3.3
     expect(at(s25, 1280, 720, 12)).toMatch(/12 fps/);
-    expect(at(s25, 1280, 720, 120)).toMatch(/120 fps/);
+    expect([at(s25, 1280, 720, 120), at(s25, 1280, 720, 97)]).toEqual([null, null]); // the worker sends a clip over 60 fps at 30 (FAST_CLIP_FPS)
     expect(at(s25, 1280, 720, null)).toBeNull();
     expect([at(o3, 1280, 720), at(o3, 720, 1280), at(o3, 3840, 2160)]).toEqual([null, null, null]);
     expect([at(o3, 640, 360), at(o3, 3841, 1080)].map((r) => r !== null)).toEqual([true, true]);
@@ -648,7 +648,8 @@ describe('fal video edit', () => {
   test('its picture size and frame rate limits come from the schema, and a Run without a clip, with more than 4 photos or with a failed upload submits nothing', async () => {
     const at = (width: number, height: number, fps: number | null = 30) => videoRefProblem(endpoint, { width, height, fps });
     expect([at(720, 1280), at(1080, 1920), at(3840, 2160), at(1280, 720, 23), at(1280, 720, 60)]).toEqual([null, null, null, null, null]);
-    expect([at(540, 960), at(3841, 2160), at(1280, 720, 15), at(1280, 720, 120)].map((r) => r !== null)).toEqual([true, true, true, true]);
+    expect([at(540, 960), at(3841, 2160), at(1280, 720, 15)].map((r) => r !== null)).toEqual([true, true, true]);
+    expect([at(1280, 720, 97), at(1280, 720, 120)]).toEqual([null, null]); // sent at 30 fps by the worker (FAST_CLIP_FPS)
     for (const imageUrls of [[], ['asset://clip', 'asset://1', 'asset://2', 'asset://3', 'asset://4', 'asset://5']]) {
       const none = falFake();
       await expect(createFalProvider({ apiKey: 'k', fetch: none.fn, readImage: read }).submit({ ...base, model: editModel, imageUrls, ratio: 'auto' })).rejects.toThrow(ImageReadError);

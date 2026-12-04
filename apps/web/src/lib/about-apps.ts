@@ -1400,7 +1400,7 @@ export const APP_ABOUT: Record<string, AboutPage> = {
               ['Hình in và chữ trên áo có giữ được không?', 'Câu lệnh đổi màu dặn giữ nguyên hình in và chữ, nhưng chữ nhỏ có thể bị nhoè ở vài khung hình. Hãy xem lại video trước khi đăng.'],
               ['Đổi sản phẩm khác gì Smart Remake?', 'Đổi sản phẩm sửa một video ngắn trong một lần chạy và giữ âm thanh gốc. Smart Remake dành cho video mẫu dài nhiều cảnh: nó tự tìm các cảnh có sản phẩm và làm lại từng cảnh.'],
               ['Âm thanh của video gốc có còn không?', 'Còn: video sửa xong giữ âm thanh của video gốc.'],
-              ['Vì sao video của tôi bị từ chối?', 'Mô hình chỉ nhận video dài 3 đến 15 giây, mỗi cạnh 720 đến 3840 px, 23 đến 60 khung hình mỗi giây. Video ngắn hơn, dài hơn hoặc nhỏ hơn cần được cắt hoặc xuất lại trước.'],
+              ['Vì sao video của tôi bị từ chối?', 'Mô hình chỉ nhận video dài 3 đến 15 giây, mỗi cạnh 720 đến 3840 px, ít nhất 23 khung hình mỗi giây. Video ngắn hơn, dài hơn hoặc nhỏ hơn cần được cắt hoặc xuất lại trước. Video trên 60 khung hình mỗi giây (ví dụ quay chậm) được tự chuyển về 30 khung hình mỗi giây trước khi gửi.'],
             ],
           },
         ],

@@ -13,6 +13,7 @@ import { readFalBalance } from '@cvs/core/providers/balances';
 import sharp from 'sharp';
 import type { SendLark } from '@cvs/core/lark';
 import { falNext } from './fal-next';
+import { slowFastClip } from './media';
 import { failoverOnBilling } from './vertex-accounts';
 import type { WorkerDeps } from './worker';
 import { deleteObject, getObject, putObject } from './storage';
@@ -73,13 +74,17 @@ export async function padToRatio(bytes: Uint8Array, ratio: string): Promise<{ by
   return { bytes: new Uint8Array(await sharp(img).jpeg({ quality: 92, mozjpeg: true }).toBuffer()), contentType: 'image/jpeg' };
 }
 
-/** `asset://<id>` is an input asset in MinIO: the adapters inline an image as a data URL before any call to the provider, cropped or padded when asked, shrunk by fitForInline. A video or an audio clip passes as it is (fal uploads it). */
+/**
+ * `asset://<id>` is an input asset in MinIO: the adapters inline an image as a data URL before any call to the provider, cropped or padded when asked, shrunk by fitForInline.
+ * An audio clip passes as it is and so does a video (fal uploads it), unless it runs faster than the models take: slowFastClip re-encodes that one.
+ */
 export const assetReader = (pool: WorkerDeps['pool'], read: (key: string) => Promise<Uint8Array> = getObject): ReadImage => {
   const reader: ReadImage = async (url, opts) => {
     const { rows } = await pool.query('select s3_key, mime from assets where id = $1 and deleted_at is null', [url.replace(/^asset:\/\//, '')]);
     if (!rows[0]) throw new Error('asset not found');
     const bytes = await read(rows[0].s3_key);
-    if (rows[0].mime.startsWith('video/') || rows[0].mime.startsWith('audio/')) return { bytes, contentType: rows[0].mime };
+    if (rows[0].mime.startsWith('video/')) return slowFastClip(bytes, rows[0].mime);
+    if (rows[0].mime.startsWith('audio/')) return { bytes, contentType: rows[0].mime };
     // A mask is sent at the size its photo is sent at (the paint-to-fix app): fitForInline may have shrunk the photo, and the model refuses a mask of another size. Nearest-neighbour and a
     // threshold keep it two-tone, and it stays an opaque PNG however large, as fitForInline would turn it into a JPEG.
     if (opts?.like) {

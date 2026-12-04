@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import ffprobe from 'ffprobe-static';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { burnEndText, concatClips, cutShot, endTextLayout, ensureH264, probeSeconds, probeSize, probeVideoSeconds, reframeArgs, reframeClip, requireFfmpeg, sideBySide, spliceClips, stillSlot, trimClip, wrapText } from './media';
+import { burnEndText, concatClips, cutShot, endTextLayout, ensureH264, probeSeconds, probeSize, probeVideoSeconds, reframeArgs, reframeClip, requireFfmpeg, sideBySide, slowFastClip, spliceClips, stillSlot, trimClip, wrapText } from './media';
 
 const run = promisify(execFile);
 let dir = '';
@@ -386,4 +386,30 @@ describe('Đổi khung (reframe)', () => {
     expect(await probeSize(tall)).toEqual({ width: 180, height: 320 });
     expect((await probe(tall)).streams.map((s) => s.codec_type)).toEqual(['video']);
   }, 60_000);
+});
+
+describe('an input clip faster than the models take', () => {
+  test('is re-encoded at 30 fps with its size, length and sound kept; a 24 fps clip or an unreadable file passes untouched', async () => {
+    const fast = join(dir, 'fast.mov');
+    await run(requireFfmpeg(), [
+      '-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=360x640:rate=97', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100',
+      '-t', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le', '-shortest', fast,
+    ]);
+    const sent = await slowFastClip(new Uint8Array(await readFile(fast)), 'video/quicktime');
+    expect(sent.contentType).toBe('video/mp4');
+    const out = join(dir, 'slowed.mp4');
+    await writeFile(out, sent.bytes);
+    const { streams } = JSON.parse((await run(ffprobe.path, ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,avg_frame_rate,width,height', '-of', 'json', out])).stdout) as { streams: { codec_type: string; codec_name: string; avg_frame_rate: string; width?: number; height?: number }[] };
+    expect(streams.find((s) => s.codec_type === 'video')).toMatchObject({ codec_name: 'h264', avg_frame_rate: '30/1', width: 360, height: 640 });
+    expect(streams.find((s) => s.codec_type === 'audio')?.codec_name).toBe('aac');
+    expect(await probeVideoSeconds(out)).toBeCloseTo(2, 1);
+    const shot = join(dir, 'fast-shot.mp4');
+    await cutShot(fast, 0, 1, 2, shot); // a Smart Remake shot of it is cut at 60 fps at most
+    expect((await run(ffprobe.path, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate', '-of', 'csv=p=0', shot])).stdout.trim()).toBe('60/1');
+
+    const normal = new Uint8Array(await readFile(source));
+    expect((await slowFastClip(normal, 'video/mp4')).bytes).toBe(normal);
+    const junk = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70]);
+    expect(await slowFastClip(junk, 'video/mp4')).toEqual({ bytes: junk, contentType: 'video/mp4' });
+  });
 });
