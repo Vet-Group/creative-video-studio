@@ -43,7 +43,7 @@ const VIEW = { width: 1280, height: 800 };
 // vote counts, the Admin nav item, the fal balance notice). shortcut: the Admin-only "operations" kind chip on /changelog still shows.
 const ADMIN_ONLY = [
   '.account-email { filter: blur(5px); }',
-  '.changelog-entry:has(.changelog-admin), .changelog-entry a[href*="/pull/"], .changelog-vote-counts, .sidebar nav a[href="/admin"], .fal-low { display: none !important; }',
+  '.changelog-entry:has(.changelog-admin), .changelog-entry a[href*="/pull/"], .changelog-vote-counts, .sidebar nav a[href^="/admin"], .fal-low { display: none !important; }',
 ].join('\n');
 
 async function main() {
