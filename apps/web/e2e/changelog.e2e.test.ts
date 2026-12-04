@@ -134,3 +134,29 @@ test('"Xem tất cả bản cập nhật" in the account menu opens the page and
     await context.close();
   }
 });
+
+test('a member marks an entry helpful or not, a "not helpful" note goes to the feedback board, and an Admin sees the counts', async ({ page }) => {
+  await signIn(page, 'chgb');
+  await page.goto('/changelog');
+  const entry = page.locator('.changelog-entry').first();
+  const yes = entry.getByRole('button', { name: 'Hữu ích', exact: true });
+  const no = entry.getByRole('button', { name: 'Chưa hữu ích' });
+  await yes.click();
+  await expect(yes).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(yes).toHaveAttribute('aria-pressed', 'true'); // kept on the server
+  await no.click();
+  await expect(no).toHaveAttribute('aria-pressed', 'true');
+  await expect(yes).toHaveAttribute('aria-pressed', 'false');
+  await entry.getByLabel(/Điều gì chưa ổn/).fill('Ảnh minh hoạ chưa rõ chỗ bấm.');
+  await entry.getByRole('button', { name: 'Gửi góp ý' }).click();
+  await expect(entry.getByRole('status')).toContainText('Đã gửi góp ý');
+  await entry.getByRole('link', { name: 'Xem góp ý' }).click();
+  await expect(page).toHaveURL(/\/feedback\/[\w-]+$/);
+  await expect(page.getByText('Ảnh minh hoạ chưa rõ chỗ bấm.')).toBeVisible();
+
+  await page.context().clearCookies();
+  await signIn(page, 'admin');
+  await page.goto('/changelog');
+  await expect(page.locator('.changelog-entry').first().locator('.changelog-vote-counts')).toHaveText(/0 hữu ích · [1-9]\d* chưa/);
+});

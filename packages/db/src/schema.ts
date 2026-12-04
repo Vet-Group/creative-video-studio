@@ -1282,6 +1282,21 @@ export const feedbackReads = pgTable(
   (t) => [primaryKey({ columns: [t.feedbackId, t.userId] })],
 );
 
+// A member's vote on a changelog entry (apps/web/src/lib/changelog.ts, keyed by the entry's `at`): 1 helpful, -1 not. Pressing the same
+// button again removes the row. Admins see the counts beside each entry on /changelog; a "not helpful" note goes to the feedback board.
+export const changelogVotes = pgTable(
+  'changelog_votes',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    entryAt: text('entry_at').notNull(),
+    vote: smallint('vote').notNull(),
+    votedAt: tstz('voted_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.entryAt] }), check('changelog_votes_vote_check', sql`${t.vote} in (-1, 1)`), check('changelog_votes_entry_at_check', sql`char_length(${t.entryAt}) between 1 and 40`)],
+);
+
 // A member's 1-10 satisfaction score for the app (the stage-1 goal is real users rating it 8 or more), with the team they were in at the time.
 export const ratings = pgTable(
   'ratings',
