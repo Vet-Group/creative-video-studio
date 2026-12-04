@@ -412,9 +412,9 @@ main:focus { outline: none; } /* focus lands here from the skip link; it is not 
 .account-button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: transparent; }
 .account-button:hover, .account-button[aria-expanded='true'] { background: var(--fill); }
 .account-button .avatar { width: 30px; height: 30px; }
-.account-menu { position: absolute; z-index: 60; left: 0; right: 0; bottom: calc(100% + 6px); display: grid; grid-template-columns: minmax(0, 1fr); padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 24px rgb(var(--shade) / .12); }
+.account-menu { position: absolute; z-index: 60; left: 0; right: 0; bottom: calc(100% + 6px); display: grid; grid-template-columns: minmax(0, 1fr); padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 24px rgb(var(--shade) / .12); max-height: calc(100dvh - 80px); overflow-y: auto; }
 .account[data-variant='avatar'] .account-menu { left: auto; top: calc(100% + 6px); bottom: auto; width: min(320px, calc(100vw - 32px)); }
-.account[data-variant='chip'] .account-menu { right: auto; width: max(100%, 300px); } /* room for the news titles of "Có gì mới?" */
+.account[data-variant='chip'] .account-menu { right: auto; width: max(100%, min(300px, calc(85vw - 32px))); } /* room for the news titles of "Có gì mới?" */
 .account-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font-size: 14px; line-height: 20px; text-align: left; }
 .account-menu button:hover, .account-menu button:focus { background: var(--fill); color: var(--ink); }
 .account-menu button:focus-visible { outline-offset: -2px; }
@@ -3190,6 +3190,11 @@ div.analysis-card { opacity: .85; }
   .changelog-day-block { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 32px; align-items: start; }
   .changelog-day { position: sticky; top: 24px; margin: 0; }
 }
+/* Below 1024px the 57px top bar stays over the page: the sticky day and an entry a link scrolls to sit below it. */
+@media (max-width: 1023px) {
+  .changelog-day { top: 81px; }
+  .changelog-entry { scroll-margin-top: 81px; }
+}
 .changelog-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .changelog-entry { padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); scroll-margin-top: 24px; }
 .changelog-text { min-width: 0; }
@@ -3204,12 +3209,13 @@ div.analysis-card { opacity: .85; }
 }
 .changelog-time { color: inherit; text-decoration: none; }
 .changelog-time:hover { text-decoration: underline; }
-.changelog-entry:target { border-color: var(--link); box-shadow: 0 0 0 3px rgb(var(--tint) / .12); }
+.changelog-entry[data-fresh='true'] { border-color: var(--danger-border); }
+/* The entry a link (#c...) opened; set from state, as a client-side jump never moves :target. */
+.changelog-entry[data-target] { border-color: var(--link); box-shadow: 0 0 0 3px rgb(var(--tint) / .12); }
 @media (prefers-reduced-motion: no-preference) {
-  .changelog-entry:target { animation: changelog-flash 1.6s ease-out; }
+  .changelog-entry[data-target] { animation: changelog-flash 1.6s ease-out; }
 }
 @keyframes changelog-flash { from { background: var(--fill); } }
-.changelog-entry[data-fresh='true'] { border-color: var(--danger-border); }
 .changelog-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; font-size: 13px; line-height: 22px; color: var(--text-muted); }
 .changelog-admin { padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; line-height: 20px; }
 .changelog-fresh { color: var(--danger-text); font-weight: 600; }

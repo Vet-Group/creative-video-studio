@@ -48,11 +48,23 @@ export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmi
   const all = [...days];
   // Every day holding an entry still unseen stays in view, however far back it is, and so does one a link (#c...) points at.
   const [target, setTarget] = useState<string | null>(null);
-  useEffect(() => setTarget(window.location.hash.slice(1) || null), []);
+  const [jumps, setJumps] = useState(0);
+  useEffect(() => {
+    // On opening and on a jump within the page (the account menu sets the hash here), showing every kind so a filter never hides the entry.
+    const read = () => {
+      const hash = window.location.hash.slice(1) || null;
+      setTarget(hash);
+      setJumps((n) => n + 1); // scrolls again when the menu picks the entry already open
+      if (hash) setKind('all');
+    };
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
   const limit = Math.max(shown, all.findLastIndex(([, items]) => items.some((e) => fresh.has(e.at) || entryAnchor(e.at) === target)) + 1);
   useEffect(() => {
     if (target) document.getElementById(target)?.scrollIntoView({ block: 'start' });
-  }, [target]);
+  }, [jumps, have]); // again once the samples load, as the pictures they add push the entry down
   const left = all.length - limit;
   return (
     <section aria-labelledby="changelog-title" className="changelog">
@@ -80,7 +92,7 @@ export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmi
                 const id = entryAnchor(e.at);
                 const art = e.kind === 'fixed' ? null : entryArt(e, have);
                 return (
-                  <li key={e.at} id={id} className="changelog-entry" data-fresh={fresh.has(e.at) || undefined} data-art={art ? (e.kind === 'new' || e.media ? 'large' : 'small') : undefined}>
+                  <li key={e.at} id={id} className="changelog-entry" data-fresh={fresh.has(e.at) || undefined} data-target={id === target || undefined} data-art={art ? (e.kind === 'new' || (e.media && have.has(e.media)) ? 'large' : 'small') : undefined}>
                     <div className="changelog-text">
                       <p className="changelog-meta">
                         <KindChip kind={e.kind} />

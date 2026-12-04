@@ -77,6 +77,10 @@ export function AccountMenu({ name, email, color, variant, onSettings, news = []
       e.stopPropagation(); // only the menu closes, not the drawer behind it
       close(true);
     } else if (e.key === 'Tab') close(false);
+    else if (e.key === ' ' && document.activeElement instanceof HTMLAnchorElement) {
+      e.preventDefault(); // Space opens a link item as it presses a button item, rather than scrolling the page behind
+      document.activeElement.click();
+    }
   }
 
   const label = `Tài khoản: ${name}`;
@@ -151,7 +155,15 @@ export function AccountMenu({ name, email, color, variant, onSettings, news = []
                   Có gì mới?
                 </p>
                 {news.map((e) => (
-                  <Link key={e.at} href={`/changelog#${entryAnchor(e.at)}`} role="menuitem" tabIndex={-1} className="account-news-item" onClick={() => close(false)}>
+                  <Link key={e.at} href={`/changelog#${entryAnchor(e.at)}`} role="menuitem" tabIndex={-1} className="account-news-item" onClick={(ev) => {
+                    close(false);
+                    // Already on the page: a plain hash change, which the page listens for, rather than a client navigation it cannot see.
+                    if (location.pathname === '/changelog') {
+                      ev.preventDefault();
+                      if (location.hash === `#${entryAnchor(e.at)}`) window.dispatchEvent(new HashChangeEvent('hashchange'));
+                      else location.hash = entryAnchor(e.at);
+                    }
+                  }}>
                     <span className="account-news-dot" aria-hidden="true" />
                     {fresh.has(e.at) && <span className="account-news-badge">Mới</span>}
                     <span className="account-news-title">{e.title}</span>

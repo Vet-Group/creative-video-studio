@@ -92,6 +92,16 @@ test('unseen entries show the dot, the Explore card and New badges in the accoun
   await expect(page.locator(`#${id}`)).toBeVisible();
   await expect(page.getByText('Chưa xem').first()).toBeVisible();
   await expect(dot(page)).toHaveCount(0);
+  await expect(page.locator(`#${id}`)).toHaveAttribute('data-target', 'true');
+
+  // On the page with a kind filter that hides it, a menu entry still shows its card: the filter goes back to every kind.
+  const kind = (await page.locator(`#${id} .kind-chip`).textContent())!.trim();
+  await page.getByRole('group', { name: 'Loại thay đổi' }).getByRole('button').filter({ hasNotText: kind }).last().click();
+  await expect(page.locator(`#${id}`)).toHaveCount(0);
+  await news(page);
+  await items.first().click();
+  await expect(page.getByRole('button', { name: 'Tất cả' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator(`#${id}`)).toBeInViewport();
 
   await page.goto('/explore');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
