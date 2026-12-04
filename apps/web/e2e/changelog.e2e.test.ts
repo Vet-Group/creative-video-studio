@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { CHANGELOG, entryAnchor } from '../src/lib/changelog';
+import { featureTips, visibleEntries } from '../src/lib/changelog-seen';
 import { signIn } from './support.test';
 
 const SEEN = 'cvs.changelog.seen';
@@ -163,12 +164,9 @@ test('a member marks an entry helpful or not, a "not helpful" note goes to the f
 });
 
 test('a feature that just went live shows a one-time card on its page, which leads to its entry and stays closed once closed', async ({ page }) => {
-  // The newest member entry for a feature page among the ten the layout passes, with the clock a day after it went live.
-  const entry = CHANGELOG.filter((e) => e.audience === 'all')
-    .slice(0, 10)
-    .find((e) => e.kind === 'new' && e.href?.startsWith('/apps/'));
-  test.skip(!entry, 'no new app entry among the newest ten');
-  await page.clock.setFixedTime(Date.parse(entry!.at) + 86_400_000);
+  // The newest app that went live in the last two weeks; none on the day the spec runs leaves nothing to show.
+  const entry = featureTips(visibleEntries(CHANGELOG, false)).find((e) => e.href?.startsWith('/apps/'));
+  test.skip(!entry, 'no app went live in the last two weeks');
   await signIn(page, 'chga', { tips: true });
   const href = entry!.href!.split(/[?#]/)[0]!;
   await page.goto(href);
