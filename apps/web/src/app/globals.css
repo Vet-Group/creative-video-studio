@@ -392,8 +392,11 @@ main:focus { outline: none; } /* focus lands here from the skip link; it is not 
 /* The one-time card for a feature that just went live on this page (ChangelogTip). */
 /* Floats over the page as the rating card does: it shows after hydration, and in the flow it pushed every page down (CLS 0.094 on each desktop page). */
 .changelog-tip { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 9; display: flex; align-items: flex-start; gap: 10px; width: min(380px, calc(100vw - 32px)); padding: 10px 6px 10px 12px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 28px rgb(var(--shade) / .18); }
-body:has(.imagebar) .changelog-tip { top: 16px; bottom: auto; } /* clear of the sticky run bar, as the toasts do */
-body:has(.rating-card) .changelog-tip { display: none; } /* one card in that corner at a time; the tip waits for the next page */
+/* Clear of the image page's sticky run bar, as the toasts are: at the top, and under 1024 px below the sticky top bar (57 px, drawn over it). */
+body:has(.imagebar) .changelog-tip { top: calc(57px + 8px); bottom: auto; }
+@media (min-width: 1024px) { body:has(.imagebar) .changelog-tip { top: 16px; } }
+body:has(:is(.rating-card, .zip-float)) .changelog-tip { display: none; } /* one card in that corner at a time; it shows again once the other goes */
+@media (max-width: 639.98px) { .content:has(> .changelog-tip) .frame { padding-bottom: calc(160px + env(safe-area-inset-bottom)); } } /* the page's last control scrolls clear of it, as under the rating sheet */
 @media (prefers-reduced-motion: no-preference) { .changelog-tip { animation: toast-in var(--dur-base) var(--ease-out); } }
 .changelog-tip > svg { flex: none; margin-top: 2px; color: var(--link); }
 .changelog-tip-text { flex: 1; min-width: 0; font-size: 14px; line-height: 20px; }
@@ -2320,12 +2323,12 @@ dialog.modal.app-picker { width: min(960px, calc(100vw - 32px)); max-width: none
 .app-slots:not([data-two='true']) .slot[data-one] .slot-chip { display: none; } /* its name is the label right above it */
 .app-page .app-slots[data-two='true'] > .field:has(.slot[data-one]) > .field-head { top: 8px; right: auto; bottom: auto; left: 8px; } /* filled, the uploads link leaves the bottom edge to the name chip */
 /* The product shelf link (ShelfPicker) sits beside the uploaded-photos link: an icon and its words, and the words are hidden where the head is narrow (the name stays in aria-label and title). */
-.uploads-link:has(.shelf-text) { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 18px; min-height: 18px; }
+.uploads-link:has(.shelf-text) { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 24px; min-height: 24px; }
 .field-head:has(.uploads-link ~ .uploads-link) { flex-wrap: wrap; row-gap: 2px; justify-content: flex-start; }
 .field-head:has(.uploads-link ~ .uploads-link) > .uploads-link:not(.uploads-link ~ .uploads-link) { margin-left: auto; }
 .app-slots:not([data-two='true']) > .field:has(.slot[data-one]) > .field-head:has(.uploads-link ~ .uploads-link) { padding-right: 28px; } /* a filled full-width slot: both links' tap areas end before the photo's remove button */
 .dropzone-foot:has(.uploads-link ~ .uploads-link) { display: flex; justify-content: flex-end; align-items: flex-end; gap: 12px; padding-right: 12px; }
-.dropzone-foot:has(.uploads-link ~ .uploads-link) .uploads-link { position: relative; right: auto; bottom: auto; margin-bottom: 10px; }
+.dropzone-foot:has(.uploads-link ~ .uploads-link) .uploads-link { position: relative; right: auto; bottom: auto; margin-bottom: 7px; }
 .dropzone[data-filled='true']:has(+ .dropzone-foot .uploads-link ~ .uploads-link) .dropzone-pick { padding-right: 200px; }
 @media (max-width: 480px) { /* a phone: the shelf link is an icon, so its 44 px hit area and the uploaded-photos link's stay right of the drop zone's middle */
   .dropzone-foot .shelf-text { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

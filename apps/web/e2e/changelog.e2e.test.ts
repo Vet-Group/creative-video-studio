@@ -172,6 +172,7 @@ test('a feature that just went live shows a one-time card on its page, which lea
   await page.goto(href);
   const card = page.getByRole('complementary', { name: 'Tính năng mới trên trang này' });
   await expect(card).toContainText(entry!.title);
+  await expect(card).toHaveCSS('position', 'fixed'); // it shows after hydration, so in the page's flow it would push the page down
   await card.getByRole('link', { name: 'Xem chi tiết' }).click();
   await expect(page).toHaveURL(new RegExp(`/changelog#${entryAnchor(entry!.at)}$`));
   await page.goto(href);
