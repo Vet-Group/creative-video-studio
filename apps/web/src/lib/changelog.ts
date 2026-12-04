@@ -20,7 +20,7 @@ export interface ChangeEntry {
   details: string[];
   /** The page it is about, such as /apps/ai-fashion-model. */
   href?: string;
-  /** The sample (Admin > samples upload) holding a screenshot of the change, such as changelog-pr-811.webp; shown once uploaded, else the card art of the app or tool `href` opens (lib/changelog-media.ts). */
+  /** The sample (Admin > samples upload) holding a screenshot of the change, such as changelog-pr-811.jpg (pnpm changelog-shot uploads it, and with --video a .mp4 of the same name the page plays); shown once uploaded, else the card art of the app or tool `href` opens (lib/changelog-media.ts). */
   media?: string;
   /** The pull requests behind it. */
   prs: number[];
