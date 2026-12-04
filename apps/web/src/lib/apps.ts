@@ -1058,6 +1058,18 @@ export function videoEditReason(d: EditDraft): string | null {
   return null;
 }
 
+/**
+ * The Run's 400 for a clip whose frame rate or picture size the model does not take (POST /api/jobs, videoRefProblem in core's fal.ts), in plain Vietnamese with
+ * what to do; null for any other refusal. The member then knows to export the clip again instead of retrying the same file.
+ */
+export function clipRefusalText(error: string): string | null {
+  const fps = /runs at (\d+) fps, outside the (\d+) to (\d+) this model takes/.exec(error);
+  if (fps) return `Video có ${fps[1]} khung hình/giây, mô hình chỉ nhận ${fps[2]} đến ${fps[3]}. Hãy xuất lại video ở 30 khung hình/giây rồi tải lên lại.`;
+  const size = /is (\d+)x(\d+), a size this model does not take/.exec(error);
+  if (size) return `Video có kích thước ${size[1]}x${size[2]} px, mô hình không nhận cỡ này. Hãy xuất lại video ở 720p hoặc 1080p rồi tải lên lại.`;
+  return null;
+}
+
 /** One job of a batch app, as its params keep it: the view, breed, style, product, name, pose (one of POSES, or the member's own words), colour or shot it made. */
 export interface BatchItem {
   view?: string | null;
