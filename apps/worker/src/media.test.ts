@@ -411,5 +411,16 @@ describe('an input clip faster than the models take', () => {
     expect((await slowFastClip(normal, 'video/mp4')).bytes).toBe(normal);
     const junk = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70]);
     expect(await slowFastClip(junk, 'video/mp4')).toEqual({ bytes: junk, contentType: 'video/mp4' });
+    // A playlist is never read as one: the file is opened only as MP4/MOV, so it fails the probe and passes as it came, its URL never fetched.
+    const playlist = new TextEncoder().encode('#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nhttp://127.0.0.1:9/x.ts\n#EXT-X-ENDLIST\n');
+    expect((await slowFastClip(playlist, 'video/mp4')).bytes).toBe(playlist);
+  });
+
+  test('keeps a clip with an odd side, one pixel row shorter (4:2:0 needs even sides)', async () => {
+    const odd = join(dir, 'odd.mp4');
+    await run(requireFfmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=721x1281:rate=97', '-t', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv444p', odd]);
+    const out = join(dir, 'odd-slowed.mp4');
+    await writeFile(out, (await slowFastClip(new Uint8Array(await readFile(odd)), 'video/mp4')).bytes);
+    expect(JSON.parse((await run(ffprobe.path, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,avg_frame_rate', '-of', 'json', out])).stdout).streams[0]).toMatchObject({ width: 720, height: 1280, avg_frame_rate: '30/1' });
   });
 });

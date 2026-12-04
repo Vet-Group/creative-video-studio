@@ -166,16 +166,18 @@ export async function ensureH264(video: string, out: string, { signal, timeoutMs
 
 /**
  * An input clip as a provider gets it: one faster than FAST_CLIP_FPS (a phone's slow motion, a 97 fps export, which every model refuses) re-encoded as an MP4
- * at SLOWED_FPS with the H264 settings, the same size and length, the sound copied when it is AAC and encoded as AAC otherwise; any other clip comes back
- * untouched, and so does one ffprobe cannot read (the provider decides, as before). Shares the worker's ffmpeg slots; a fast clip that cannot be converted
- * throws, so the job fails before it is paid for.
+ * at SLOWED_FPS with the H264 settings, the same length and size (an odd side loses its last pixel row, as 4:2:0 needs even sides), the sound copied when it
+ * is AAC and encoded as AAC otherwise; any other clip comes back untouched, and so does one ffprobe cannot read (the provider decides, as before). The file
+ * is the member's upload, so both tools read it only as MP4/MOV from the local file (the upload takes no other video), never by a guessed format or another
+ * protocol. Shares the worker's ffmpeg slots; a fast clip that cannot be converted throws, so the job fails before it is paid for.
  */
 export async function slowFastClip(bytes: Uint8Array, contentType: string, timeoutMs = H264_TIMEOUT_MS): Promise<{ bytes: Uint8Array; contentType: string }> {
   const dir = await mkdtemp(join(tmpdir(), 'cvs-fps-'));
   try {
     const src = join(dir, 'in');
     await writeFile(src, bytes);
-    const probed = await run(ffprobe.path, ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,avg_frame_rate', '-of', 'json', src], { timeout: timeoutMs }).catch(() => null);
+    const input = ['-protocol_whitelist', 'file', '-f', 'mov', '-i', src];
+    const probed = await run(ffprobe.path, ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,avg_frame_rate', '-of', 'json', ...input], { timeout: timeoutMs }).catch(() => null);
     if (!probed) return { bytes, contentType };
     const { stdout } = probed;
     const streams = (JSON.parse(stdout) as { streams?: { codec_type: string; codec_name: string; avg_frame_rate?: string }[] }).streams ?? [];
@@ -183,7 +185,7 @@ export async function slowFastClip(bytes: Uint8Array, contentType: string, timeo
     if (!(den > 0 && num / den > FAST_CLIP_FPS + 0.5)) return { bytes, contentType };
     const out = join(dir, 'out.mp4');
     const audio = streams.find((s) => s.codec_type === 'audio')?.codec_name === 'aac' ? 'copy' : 'aac';
-    await stillSlot(() => run(requireFfmpeg(), ['-y', '-v', 'error', '-i', src, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `fps=${SLOWED_FPS}`, ...H264, '-c:a', audio, out], { timeout: timeoutMs }));
+    await stillSlot(() => run(requireFfmpeg(), ['-y', '-v', 'error', ...input, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `fps=${SLOWED_FPS},crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0`, ...H264, '-c:a', audio, out], { timeout: timeoutMs }));
     return { bytes: new Uint8Array(await readFile(out)), contentType: 'video/mp4' };
   } finally {
     await rm(dir, { recursive: true, force: true });
