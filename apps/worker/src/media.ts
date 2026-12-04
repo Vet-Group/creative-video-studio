@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { FAST_CLIP_FPS, SLOWED_FPS } from '@cvs/core/providers/fal';
+import { FAST_CLIP_FPS, isFastClip, SLOWED_FPS } from '@cvs/core/providers/fal';
 import type { ReframeFill, ReframeRatio } from '@cvs/core/queue';
 import { frameTimes } from '@cvs/core/suggest';
 import ffmpegPath from 'ffmpeg-static';
@@ -169,24 +169,34 @@ export async function ensureH264(video: string, out: string, { signal, timeoutMs
  * at SLOWED_FPS with the H264 settings, the same length and size (an odd side loses its last pixel row, as 4:2:0 needs even sides), the sound copied when it
  * is AAC and encoded as AAC otherwise; any other clip comes back untouched, and so does one ffprobe cannot read (the provider decides, as before). The file
  * is the member's upload, so both tools read it only as MP4/MOV from the local file (the upload takes no other video), never by a guessed format or another
- * protocol. Shares the worker's ffmpeg slots; a fast clip that cannot be converted throws, so the job fails before it is paid for.
+ * protocol. HDR video (PQ or HLG, an iPhone's default) is tone-mapped to SDR BT.709, which the 8-bit encode keeps; untouched, it would come out washed out.
+ * Shares the worker's ffmpeg slots; a fast clip that cannot be converted, or whose copy tops `maxBytes` (200 MB, the most any model takes), throws, so the job
+ * fails before it is paid for. Not given the worker's stop signal: systemd stops ffmpeg with the worker, and nothing has been sent yet.
  */
-export async function slowFastClip(bytes: Uint8Array, contentType: string, timeoutMs = H264_TIMEOUT_MS): Promise<{ bytes: Uint8Array; contentType: string }> {
+export async function slowFastClip(bytes: Uint8Array, contentType: string, { timeoutMs = H264_TIMEOUT_MS, maxBytes = 200 * 1024 * 1024 } = {}): Promise<{ bytes: Uint8Array; contentType: string }> {
   const dir = await mkdtemp(join(tmpdir(), 'cvs-fps-'));
   try {
     const src = join(dir, 'in');
     await writeFile(src, bytes);
     const input = ['-protocol_whitelist', 'file', '-f', 'mov', '-i', src];
-    const probed = await run(ffprobe.path, ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,avg_frame_rate', '-of', 'json', ...input], { timeout: timeoutMs }).catch(() => null);
+    const probed = await run(ffprobe.path, ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,avg_frame_rate,color_transfer', '-of', 'json', ...input], { timeout: timeoutMs }).catch((e: unknown) => {
+      console.warn(`worker: could not read an input clip's frame rate, so it is sent as it is: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);
+      return null;
+    });
     if (!probed) return { bytes, contentType };
     const { stdout } = probed;
-    const streams = (JSON.parse(stdout) as { streams?: { codec_type: string; codec_name: string; avg_frame_rate?: string }[] }).streams ?? [];
-    const [num = 0, den = 0] = (streams.find((s) => s.codec_type === 'video')?.avg_frame_rate ?? '').split('/').map(Number);
-    if (!(den > 0 && num / den > FAST_CLIP_FPS + 0.5)) return { bytes, contentType };
+    const streams = (JSON.parse(stdout) as { streams?: { codec_type: string; codec_name: string; avg_frame_rate?: string; color_transfer?: string }[] }).streams ?? [];
+    const video = streams.find((s) => s.codec_type === 'video');
+    const [num = 0, den = 0] = (video?.avg_frame_rate ?? '').split('/').map(Number);
+    if (!(den > 0 && isFastClip(num / den))) return { bytes, contentType };
     const out = join(dir, 'out.mp4');
     const audio = streams.find((s) => s.codec_type === 'audio')?.codec_name === 'aac' ? 'copy' : 'aac';
-    await stillSlot(() => run(requireFfmpeg(), ['-y', '-v', 'error', ...input, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `fps=${SLOWED_FPS},crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0`, ...H264, '-c:a', audio, out], { timeout: timeoutMs }));
-    return { bytes: new Uint8Array(await readFile(out)), contentType: 'video/mp4' };
+    const hdr = video?.color_transfer === 'smpte2084' || video?.color_transfer === 'arib-std-b67';
+    const toSdr = hdr ? ',zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv' : '';
+    await stillSlot(() => run(requireFfmpeg(), ['-y', '-v', 'error', ...input, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `fps=${SLOWED_FPS},crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0${toSdr}`, ...H264, '-c:a', audio, out], { timeout: timeoutMs }));
+    const slowed = await readFile(out);
+    if (slowed.length > maxBytes) throw new Error(`the clip is ${Math.round(slowed.length / 1048576)} MB once slowed to ${SLOWED_FPS} fps, over the ${Math.round(maxBytes / 1048576)} MB a model takes`);
+    return { bytes: new Uint8Array(slowed), contentType: 'video/mp4' };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

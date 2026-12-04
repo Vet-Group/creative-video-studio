@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import ffprobe from 'ffprobe-static';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { burnEndText, concatClips, cutShot, endTextLayout, ensureH264, probeSeconds, probeSize, probeVideoSeconds, reframeArgs, reframeClip, requireFfmpeg, sideBySide, slowFastClip, spliceClips, stillSlot, trimClip, wrapText } from './media';
 
 const run = promisify(execFile);
@@ -407,10 +407,16 @@ describe('an input clip faster than the models take', () => {
     await cutShot(fast, 0, 1, 2, shot); // a Smart Remake shot of it is cut at 60 fps at most
     expect((await run(ffprobe.path, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate', '-of', 'csv=p=0', shot])).stdout.trim()).toBe('60/1');
 
+    // A copy over the size a model takes fails the job before it is paid for.
+    await expect(slowFastClip(new Uint8Array(await readFile(fast)), 'video/quicktime', { maxBytes: 1000 })).rejects.toThrow(/MB once slowed to 30 fps/);
+
     const normal = new Uint8Array(await readFile(source));
     expect((await slowFastClip(normal, 'video/mp4')).bytes).toBe(normal);
     const junk = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(await slowFastClip(junk, 'video/mp4')).toEqual({ bytes: junk, contentType: 'video/mp4' });
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^worker: could not read an input clip's frame rate/));
+    warn.mockRestore();
     // A playlist is never read as one: the file is opened only as MP4/MOV, so it fails the probe and passes as it came, its URL never fetched.
     const playlist = new TextEncoder().encode('#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nhttp://127.0.0.1:9/x.ts\n#EXT-X-ENDLIST\n');
     expect((await slowFastClip(playlist, 'video/mp4')).bytes).toBe(playlist);
@@ -422,5 +428,17 @@ describe('an input clip faster than the models take', () => {
     const out = join(dir, 'odd-slowed.mp4');
     await writeFile(out, (await slowFastClip(new Uint8Array(await readFile(odd)), 'video/mp4')).bytes);
     expect(JSON.parse((await run(ffprobe.path, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,avg_frame_rate', '-of', 'json', out])).stdout).streams[0]).toMatchObject({ width: 720, height: 1280, avg_frame_rate: '30/1' });
+  });
+
+  test('tone-maps an HDR (PQ) clip to 8-bit SDR BT.709', async () => {
+    const hdr = join(dir, 'hdr.mov');
+    await run(requireFfmpeg(), [
+      '-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=360x640:rate=120', '-t', '1', '-vf', 'format=yuv420p10le', '-c:v', 'libx264', '-preset', 'ultrafast',
+      '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc', hdr,
+    ]);
+    const out = join(dir, 'hdr-slowed.mp4');
+    await writeFile(out, (await slowFastClip(new Uint8Array(await readFile(hdr)), 'video/quicktime')).bytes);
+    expect(JSON.parse((await run(ffprobe.path, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=pix_fmt,color_transfer,color_primaries,avg_frame_rate', '-of', 'json', out])).stdout).streams[0])
+      .toMatchObject({ pix_fmt: 'yuv420p', color_transfer: 'bt709', color_primaries: 'bt709', avg_frame_rate: '30/1' });
   });
 });
