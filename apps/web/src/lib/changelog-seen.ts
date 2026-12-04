@@ -1,4 +1,5 @@
 // What a member has not seen yet in the changelog: the sidebar dot and the New badges of the account menu's "What's new" (components/AccountMenu.tsx).
+import { NEW_DAYS } from './apps';
 import type { ChangeEntry } from './changelog';
 import { vnDay } from './lark-prompt';
 
@@ -21,6 +22,10 @@ export const visibleEntries = (entries: readonly ChangeEntry[], isAdmin: boolean
     .sort(byNewest);
 
 /** What a member has seen: every entry at or before `floor` (a time in ms), and the listed `at`s after it. */
+/** What the layout passes the Shell for its tips: every 'new' entry with a page that is under NEW_DAYS days old (the account menu's ten newest can miss one). */
+export const featureTips = (entries: readonly ChangeEntry[], now = Date.now()): ChangeEntry[] =>
+  entries.filter((e) => e.kind === 'new' && e.href && now - Date.parse(e.at) < NEW_DAYS * 86_400_000);
+
 export interface Seen {
   ids: ReadonlySet<string>;
   floor: number;

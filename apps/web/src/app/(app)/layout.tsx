@@ -11,7 +11,7 @@ import { SmartRemakeGate } from '@/components/SmartRemakeGate';
 import { pageUpdates } from '@/lib/about-updated';
 import { reaAnalyzeEnabled } from '@/lib/analyze';
 import { CHANGELOG } from '@/lib/changelog';
-import { visibleEntries } from '@/lib/changelog-seen';
+import { featureTips, visibleEntries } from '@/lib/changelog-seen';
 import { googleLoginEnabled, larkLoginEnabled, pool } from '@/lib/auth';
 import { currentUser } from '@/lib/current-user';
 import { FEEDBACK_UNREAD_COUNT } from '@/lib/feedback';
@@ -74,7 +74,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <meta name="cvs-workspace" content={workspaceId} />
       {/* Same destination as app/page.tsx: the team's tool, else Create. */}
       <HomeLanding tool={profile.rows[0]?.default_tool ?? '/create'} />
-      <Shell userId={user.id} userName={user.name} isAdmin={isAdmin} workspace={{ id: workspaceId, owner: user.workspaceRole === 'owner', company }} workspaces={workspaces} feedbackNew={feedbackNew} analyzeEnabled={reaAnalyzeEnabled()} account={account} larkPrompt={larkPrompt && !user.impersonatedBy} impersonating={user.impersonatedBy !== null} changelog={visibleEntries(CHANGELOG, isAdmin).slice(0, 10)} initialCollapsed={(await cookies()).get(COLLAPSED_COOKIE)?.value === '1'}>
+      <Shell userId={user.id} userName={user.name} isAdmin={isAdmin} workspace={{ id: workspaceId, owner: user.workspaceRole === 'owner', company }} workspaces={workspaces} feedbackNew={feedbackNew} analyzeEnabled={reaAnalyzeEnabled()} account={account} larkPrompt={larkPrompt && !user.impersonatedBy} impersonating={user.impersonatedBy !== null} changelog={visibleEntries(CHANGELOG, isAdmin).slice(0, 10)} tips={featureTips(visibleEntries(CHANGELOG, isAdmin))} initialCollapsed={(await cookies()).get(COLLAPSED_COOKIE)?.value === '1'}>
         <AboutUpdates updates={pageUpdates(CHANGELOG)}>{children}</AboutUpdates>
       </Shell>
     </SmartRemakeGate>

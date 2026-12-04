@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
-import { CHANGELOG } from '../src/lib/changelog';
+import { CHANGELOG, entryAnchor } from '../src/lib/changelog';
+import { featureTips, visibleEntries } from '../src/lib/changelog-seen';
 import { signIn } from './support.test';
 
 const SEEN = 'cvs.changelog.seen';
@@ -160,4 +161,28 @@ test('a member marks an entry helpful or not, a "not helpful" note goes to the f
   await signIn(page, 'admin');
   await page.goto('/changelog');
   await expect(page.locator('.changelog-entry').first().locator('.changelog-vote-counts')).toHaveText(/0 hữu ích · [1-9]\d* chưa/);
+});
+
+test('a feature that just went live shows a one-time card on its page, which leads to its entry and stays closed once closed', async ({ page }) => {
+  // The newest app that went live in the last two weeks; none on the day the spec runs leaves nothing to show.
+  const entry = featureTips(visibleEntries(CHANGELOG, false)).find((e) => e.href?.startsWith('/apps/'));
+  test.skip(!entry, 'no app went live in the last two weeks');
+  await signIn(page, 'chga', { tips: true });
+  const href = entry!.href!.split(/[?#]/)[0]!;
+  await page.goto(href);
+  const card = page.getByRole('complementary', { name: 'Tính năng mới trên trang này' });
+  await expect(card).toContainText(entry!.title);
+  await card.getByRole('link', { name: 'Xem chi tiết' }).click();
+  await expect(page).toHaveURL(new RegExp(`/changelog#${entryAnchor(entry!.at)}$`));
+  await page.goto(href);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(card).toHaveCount(0);
+
+  await page.evaluate(() => localStorage.removeItem('cvs.changelog.tipsClosed'));
+  await page.reload();
+  await card.getByRole('button', { name: 'Đóng' }).click();
+  await expect(card).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(card).toHaveCount(0);
 });
