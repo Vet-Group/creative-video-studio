@@ -11,7 +11,8 @@ const day = (d: number) => Date.parse('2026-12-02T10:00:00+07:00') + d * 86_400_
 
 test('the tip is the newest new entry for this page, under 14 days old, not closed, and never on the changelog page', () => {
   expect(tipFor(entries, '/apps/angle-grid', [], day(1))).toBe(newest);
-  expect(tipFor(entries, '/apps/angle-grid', [newest.at], day(1))).toBe(older);
+  expect(tipFor(entries, '/apps/angle-grid', [newest.at], day(1))).toBeNull(); // closing it closes the page's card, not only that entry
+  expect(tipFor([older], '/apps/angle-grid', [], day(1))).toBe(older);
   expect(tipFor(entries, '/apps/angle-grid', [], day(14))).toBeNull();
   expect(tipFor(entries, '/apps/area-fix', [], day(1))).toBeNull();
   expect(tipFor([entry('2026-12-02T10:00:00+07:00', 'new', '/changelog')], '/changelog', [], day(1))).toBeNull();

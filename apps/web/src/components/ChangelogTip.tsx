@@ -9,12 +9,11 @@ import { Icon } from './Icon';
 
 const CLOSED_KEY = 'cvs.changelog.tipsClosed';
 
-/** The newest 'new' entry under NEW_DAYS days old whose link is this page, unless it was closed; never on the changelog page itself. */
+/** The newest 'new' entry under NEW_DAYS days old whose link is this page, unless it was closed (an older one for the page does not take its place); never on the changelog page itself. */
 export function tipFor(entries: readonly ChangeEntry[], pathname: string, closed: readonly string[], now = Date.now()): ChangeEntry | null {
   if (pathname === '/changelog') return null;
-  return (
-    entries.find((e) => e.kind === 'new' && e.href?.split(/[?#]/)[0] === pathname && now - Date.parse(e.at) < NEW_DAYS * 86_400_000 && !closed.includes(e.at)) ?? null
-  );
+  const tip = entries.find((e) => e.kind === 'new' && e.href?.split(/[?#]/)[0] === pathname && now - Date.parse(e.at) < NEW_DAYS * 86_400_000);
+  return tip && !closed.includes(tip.at) ? tip : null;
 }
 
 function loadClosed(): string[] {
