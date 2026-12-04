@@ -115,7 +115,7 @@ export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmi
       <p className="muted changelog-sub">Những thay đổi của Video Studio theo từng ngày: có gì mới, từ khi nào và dùng để làm gì.</p>
       <div className="kinds kinds-wrap" role="group" aria-label="Loại thay đổi">
         {kinds.map((k) => (
-          <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>
+          <button key={k} type="button" data-kind={k} aria-pressed={kind === k} onClick={() => setKind(k)}>
             {k === 'all' ? 'Tất cả' : KIND_LABEL[k]}
           </button>
         ))}

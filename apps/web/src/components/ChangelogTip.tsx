@@ -38,6 +38,7 @@ export function ChangelogTip({ entries, pathname }: { entries: readonly ChangeEn
       // Storage off: it shows again next time, which beats never showing it.
     }
     setTip(null);
+    document.getElementById('main')?.focus(); // the card goes away, so keyboard focus lands on the page instead of the body
   };
 
   return (
