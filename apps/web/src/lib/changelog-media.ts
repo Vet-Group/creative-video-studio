@@ -9,7 +9,10 @@ type Art = { video: string | null; poster: string | null };
 
 /** The entry's `media` sample, else the art of the app (/apps/<slug>) or Explore tool its `href` opens, from the uploaded samples `have`; null when there is none. */
 export function entryArt(e: Pick<ChangeEntry, 'href' | 'media'>, have: ReadonlySet<string>): Art | null {
-  if (e.media && have.has(e.media)) return { video: null, poster: `/api/samples/${e.media}` };
+  if (e.media && have.has(e.media)) {
+    const clip = e.media.replace(/\.\w+$/, '.mp4'); // pnpm changelog-shot --video uploads the clip beside the picture
+    return { video: clip !== e.media && have.has(clip) ? `/api/samples/${clip}` : null, poster: `/api/samples/${e.media}` };
+  }
   const path = e.href?.split(/[?#]/)[0];
   if (!path) return null;
   const app = appBySlug(/^\/apps\/([^/]+)/.exec(path)?.[1] ?? '');
