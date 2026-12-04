@@ -40,10 +40,10 @@ export function withMedia(source: string, name: string): string | null {
 
 const VIEW = { width: 1280, height: 800 };
 // Members see these pictures, but they are taken as an Admin: blur the email and hide what only an Admin sees (admin entries, PR links,
-// vote counts, the Admin nav item, the fal balance notice). shortcut: the Admin-only "operations" kind chip on /changelog still shows.
+// vote counts, the sidebar group with the Admin item, the operations kind chip, the fal balance notice).
 const ADMIN_ONLY = [
   '.account-email { filter: blur(5px); }',
-  '.changelog-entry:has(.changelog-admin), .changelog-entry a[href*="/pull/"], .changelog-vote-counts, .sidebar nav a[href^="/admin"], .fal-low { display: none !important; }',
+  '.changelog-entry:has(.changelog-admin), .changelog-entry a[href*="/pull/"], .changelog-vote-counts, .nav-group:has(a[href^="/admin"]), button[data-kind="ops"], .fal-low { display: none !important; }',
 ].join('\n');
 
 async function main() {
