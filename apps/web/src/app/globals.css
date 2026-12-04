@@ -390,7 +390,11 @@ main:focus { outline: none; } /* focus lands here from the skip link; it is not 
 .topbar { position: sticky; top: 0; z-index: 99; display: flex; align-items: center; gap: 12px; height: 57px; padding: 8px 0; background: var(--surface); border-bottom: 1px solid rgb(var(--tint) / .1); }
 .fal-low { margin: 12px 16px 0; }
 /* The one-time card for a feature that just went live on this page (ChangelogTip). */
-.changelog-tip { display: flex; align-items: flex-start; gap: 10px; margin: 12px 16px 0; padding: 10px 6px 10px 12px; border: 1px solid var(--divider); border-radius: 10px; background: var(--surface); }
+/* Floats over the page as the rating card does: it shows after hydration, and in the flow it pushed every page down (CLS 0.094 on each desktop page). */
+.changelog-tip { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 9; display: flex; align-items: flex-start; gap: 10px; width: min(380px, calc(100vw - 32px)); padding: 10px 6px 10px 12px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 28px rgb(var(--shade) / .18); }
+body:has(.imagebar) .changelog-tip { top: 16px; bottom: auto; } /* clear of the sticky run bar, as the toasts do */
+body:has(.rating-card) .changelog-tip { display: none; } /* one card in that corner at a time; the tip waits for the next page */
+@media (prefers-reduced-motion: no-preference) { .changelog-tip { animation: toast-in var(--dur-base) var(--ease-out); } }
 .changelog-tip > svg { flex: none; margin-top: 2px; color: var(--link); }
 .changelog-tip-text { flex: 1; min-width: 0; font-size: 14px; line-height: 20px; }
 .changelog-tip-text strong { display: block; overflow-wrap: anywhere; }
@@ -979,11 +983,11 @@ td code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .field-head .suggestions { left: 0; right: 0; width: auto; }
 .field-head .suggest { position: static; }
 /* The uploaded-photos picker: a quiet link on a slot's label line, or in Create's drop zone, that opens the member's earlier uploads. */
-.uploads-link { font-size: 12px; line-height: 18px; white-space: nowrap; }
+.uploads-link { min-height: 24px; font-size: 12px; line-height: 18px; white-space: nowrap; } /* 24 px tall for WCAG 2.5.8 target size; a button centres its text */
 .uploads-link:disabled { color: var(--text-muted); text-decoration: none; cursor: default; }
 /* Create's link sits over the drop zone's bottom-right corner from a zero-height row after it, so the form keeps its height and a drop on its dialog never reaches the zone. */
 .dropzone-foot { position: relative; z-index: 1; height: 0; }
-.dropzone-foot .uploads-link { position: absolute; right: 12px; bottom: 10px; }
+.dropzone-foot .uploads-link { position: absolute; right: 12px; bottom: 7px; } /* the text stays where it was: the box grew 3 px each way */
 .dropzone[data-filled='true'] .dropzone-pick { padding-right: 84px; } /* the bottom hint keeps clear of the link */
 .uploads-filter { max-width: 280px; margin-bottom: 16px; } /* the picker's store filter, under the dialog's heading */
 .uploads-filter > .field { margin-top: 0; }

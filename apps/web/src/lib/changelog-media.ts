@@ -21,5 +21,11 @@ export function entryArt(e: Pick<ChangeEntry, 'href' | 'media'>, have: ReadonlyS
   return art?.video || art?.poster ? art : null;
 }
 
+/** Whether the entry can have a picture at all (its own `media`, or a link to an app or Explore tool), so its box is kept while the samples load. */
+export function mayHaveArt(e: Pick<ChangeEntry, 'href' | 'media'>): boolean {
+  const path = e.href?.split(/[?#]/)[0];
+  return Boolean(e.media) || (!!path && (Boolean(appBySlug(/^\/apps\/([^/]+)/.exec(path)?.[1] ?? '')) || FEATURES.some((f) => f.href === path)));
+}
+
 /** Whether the entry's link opens a place to make something (an app or a creation tool), where "Thử ngay" fits better than "Mở trang". */
 export const opensTool = (href: string): boolean => /^\/apps\/[^/?#]+/.test(href) || FEATURES.some((f) => f.href === href.split(/[?#]/)[0] && f.href !== '/library');
