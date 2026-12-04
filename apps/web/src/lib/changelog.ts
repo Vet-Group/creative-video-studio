@@ -20,6 +20,8 @@ export interface ChangeEntry {
   details: string[];
   /** The page it is about, such as /apps/ai-fashion-model. */
   href?: string;
+  /** A screenshot of the change, under public/ (such as /changelog/pr-811.webp), for an entry whose link opens no app or tool with card art (lib/changelog-media.ts). */
+  media?: string;
   /** The pull requests behind it. */
   prs: number[];
   /** Board items (/feedback/<id>) it answers: each item's page lists it as an update that shipped what was asked. */

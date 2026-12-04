@@ -412,8 +412,9 @@ main:focus { outline: none; } /* focus lands here from the skip link; it is not 
 .account-button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: transparent; }
 .account-button:hover, .account-button[aria-expanded='true'] { background: var(--fill); }
 .account-button .avatar { width: 30px; height: 30px; }
-.account-menu { position: absolute; z-index: 60; left: 0; right: 0; bottom: calc(100% + 6px); display: grid; padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 24px rgb(var(--shade) / .12); }
-.account[data-variant='avatar'] .account-menu { left: auto; top: calc(100% + 6px); bottom: auto; width: min(280px, calc(100vw - 32px)); }
+.account-menu { position: absolute; z-index: 60; left: 0; right: 0; bottom: calc(100% + 6px); display: grid; grid-template-columns: minmax(0, 1fr); padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 24px rgb(var(--shade) / .12); }
+.account[data-variant='avatar'] .account-menu { left: auto; top: calc(100% + 6px); bottom: auto; width: min(320px, calc(100vw - 32px)); }
+.account[data-variant='chip'] .account-menu { right: auto; width: max(100%, 300px); } /* room for the news titles of "Có gì mới?" */
 .account-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font-size: 14px; line-height: 20px; text-align: left; }
 .account-menu button:hover, .account-menu button:focus { background: var(--fill); color: var(--ink); }
 .account-menu button:focus-visible { outline-offset: -2px; }
@@ -428,7 +429,7 @@ main:focus { outline: none; } /* focus lands here from the skip link; it is not 
 .account-meter[data-level='full'] .today-bar span { background: var(--brand); }
 .account-menu hr { width: calc(100% - 12px); margin: 4px 6px; border: 0; border-top: 1px solid var(--divider); }
 /* "Có gì mới?": the newest changelog entries on a thin timeline, as Notion's help menu shows its releases. */
-.account-news { display: grid; }
+.account-news { display: grid; grid-template-columns: minmax(0, 1fr); }
 .account-news-head { margin: 4px 10px 2px; color: var(--text-subtle); font-size: 12px; line-height: 16px; font-weight: 600; }
 .account-news-item { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px 6px 28px; border-radius: 8px; color: var(--ink-2); font-size: 14px; line-height: 20px; text-decoration: none; }
 .account-news-item:hover, .account-news-item:focus { background: var(--fill); color: var(--ink); }
@@ -488,7 +489,7 @@ main:focus { outline: none; } /* focus lands here from the skip link; it is not 
   .app[data-collapsed='true'] .nav-group + .nav-group { padding-top: 12px; border-top: 1px solid var(--divider); }
   .app[data-collapsed='true'] .account-chip { justify-content: center; padding: 8px 0; }
   .app[data-collapsed='true'] :is(.account-who, .account-chevron) { display: none; }
-  .app[data-collapsed='true'] .account-menu { right: auto; width: 240px; }
+  .app[data-collapsed='true'] .account-menu { right: auto; width: 300px; }
   .app[data-collapsed='true'] .ws-switch { display: none; } /* the rail has no room for a name: expand it to switch */
 }
 @media (prefers-reduced-motion: reduce) {
@@ -3171,19 +3172,43 @@ div.analysis-card { opacity: .85; }
 .analysis-chip[data-tone='wait'] { background: var(--warn-bg); border: 1px solid var(--warn-border); }
 .analysis-chip[data-tone='fail'] { background: var(--danger-soft); border: 1px solid var(--danger-border); color: var(--danger); }
 
-/* The changelog: the page, the sidebar dot, the Explore card and the popup list. */
+/* The changelog: the page, the sidebar dot and the Explore card (the account menu's timeline sits with the menu). */
 .nav-dot { position: absolute; top: -3px; right: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--badge-new); box-shadow: 0 0 0 2px var(--surface-1); }
 .kind-chip { display: inline-block; padding: 0 10px; border-radius: 999px; font-size: 12px; line-height: 22px; font-weight: 600; white-space: nowrap; background: var(--fill); color: var(--text-2); }
 .kind-chip[data-kind='new'] { background: var(--cat-video-bg); color: var(--cat-video-fg); }
 .kind-chip[data-kind='improved'] { background: var(--cat-photo-bg); color: var(--cat-photo-fg); }
 .kind-chip[data-kind='fixed'] { background: var(--cat-utility-bg); color: var(--cat-utility-fg); }
-.changelog { max-width: 760px; }
+.changelog { max-width: 1040px; }
 .changelog h1 { margin: 0 0 4px; font-size: 30px; line-height: 38px; font-weight: 700; }
 .changelog-sub { margin: 0 0 16px; }
 .changelog .kinds { margin: 0 0 8px; }
-.changelog-day { margin: 28px 0 12px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-muted); }
+.changelog-day { margin: 0 0 12px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-muted); }
+.changelog-day::first-letter { text-transform: uppercase; }
+.changelog-day-block { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--divider); }
+@media (min-width: 840px) {
+  /* The day stays beside its entries while they scroll by, as release notes lay it out. */
+  .changelog-day-block { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 32px; align-items: start; }
+  .changelog-day { position: sticky; top: 24px; margin: 0; }
+}
 .changelog-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
-.changelog-entry { padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.changelog-entry { padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); scroll-margin-top: 24px; }
+.changelog-text { min-width: 0; }
+/* A new feature shows its picture across the top of its card; an improvement a small one beside the text; a fix none. */
+.changelog-entry[data-art='large'] { display: flex; flex-direction: column; overflow: hidden; }
+.changelog-entry[data-art='large'] .changelog-media { order: -1; margin: -16px -16px 14px; border-bottom: 1px solid var(--border); }
+.changelog-entry[data-art='small'] { display: grid; grid-template-columns: minmax(0, 1fr) 136px; gap: 16px; align-items: start; }
+.changelog-entry[data-art='small'] .changelog-media { overflow: hidden; border: 1px solid var(--border); border-radius: 8px; }
+.changelog-media :is(img, video, .banner-empty) { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: var(--fill); }
+@media (max-width: 559px) {
+  .changelog-entry[data-art='small'] { grid-template-columns: minmax(0, 1fr) 88px; gap: 12px; }
+}
+.changelog-time { color: inherit; text-decoration: none; }
+.changelog-time:hover { text-decoration: underline; }
+.changelog-entry:target { border-color: var(--link); box-shadow: 0 0 0 3px rgb(var(--tint) / .12); }
+@media (prefers-reduced-motion: no-preference) {
+  .changelog-entry:target { animation: changelog-flash 1.6s ease-out; }
+}
+@keyframes changelog-flash { from { background: var(--fill); } }
 .changelog-entry[data-fresh='true'] { border-color: var(--danger-border); }
 .changelog-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; font-size: 13px; line-height: 22px; color: var(--text-muted); }
 .changelog-admin { padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; line-height: 20px; }
