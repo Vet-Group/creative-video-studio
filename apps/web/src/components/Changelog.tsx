@@ -6,10 +6,10 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { api, sendJson } from '@/lib/api';
 import { type ChangeEntry, type ChangeKind, entryAnchor, KIND_LABEL } from '@/lib/changelog';
-import { entryArt, opensTool } from '@/lib/changelog-media';
+import { entryArt, mayHaveArt, opensTool } from '@/lib/changelog-media';
 import { loadSeen, markSeen, unseenEntries } from '@/lib/changelog-seen';
 import { vnDay } from '@/lib/lark-prompt';
-import { useSamples } from '@/lib/use-samples';
+import { samplesPending, useSamples } from '@/lib/use-samples';
 import { CardMedia } from './CardMedia';
 import { ChangelogVote, type Vote, type Votes } from './ChangelogVote';
 import { Icon } from './Icon';
@@ -21,10 +21,12 @@ const fmtTime = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-d
 const PR_URL = 'https://github.com/Vet-Group/creative-video-studio/pull/';
 /** Days the page shows at first and adds per press of the more button: the whole list ran to about 100 phone screens. */
 const DAYS_STEP = 10;
+const NO_ART = { video: null, poster: null }; // CardMedia shows its empty box
 
 export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmin: boolean }) {
   const [kind, setKind] = useState<ChangeKind | 'all'>('all');
   const have = useSamples();
+  const loading = samplesPending();
   /** The member's votes (and an Admin's counts); the vote row waits for them, so a press always knows the vote it changes. */
   const [votes, setVotes] = useState<Votes | null>(null);
   useEffect(() => {
@@ -133,9 +135,10 @@ export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmi
             <ol className="changelog-list" aria-labelledby={`changelog-day-${day}`}>
               {items.map((e) => {
                 const id = entryAnchor(e.at);
-                const art = e.kind === 'fixed' ? null : entryArt(e, have);
+                // While the samples load, an entry that may get a picture keeps an empty box of its size, so the picture does not push the page down.
+                const art = e.kind === 'fixed' ? null : (entryArt(e, have) ?? (loading && mayHaveArt(e) ? NO_ART : null));
                 return (
-                  <li key={e.at} id={id} className="changelog-entry" data-fresh={fresh.has(e.at) || undefined} data-target={id === target || undefined} data-art={art ? (e.kind === 'new' || (e.media && have.has(e.media)) ? 'large' : 'small') : undefined}>
+                  <li key={e.at} id={id} className="changelog-entry" data-fresh={fresh.has(e.at) || undefined} data-target={id === target || undefined} data-art={art ? (e.kind === 'new' || (e.media && (loading || have.has(e.media))) ? 'large' : 'small') : undefined}>
                     <div className="changelog-text">
                       <p className="changelog-meta">
                         <KindChip kind={e.kind} />

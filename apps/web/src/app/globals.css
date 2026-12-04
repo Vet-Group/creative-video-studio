@@ -278,6 +278,7 @@ button.primary:hover:not(:disabled), .runbar button.primary.run:hover:not(:disab
     dialog.modal:not(.jobs-drawer)[open], dialog.modal:not(.jobs-drawer)[open]::backdrop { opacity: 0; }
   }
   .toast { animation: toast-in var(--dur-base) var(--ease-out); }
+  .changelog-tip { animation: toast-in var(--dur-base) var(--ease-out); } /* the new-feature card rises in as a toast does */
   /* A tool page's tab panel fades in as it shows: a switched-in child mounts, a panel leaving [hidden] restarts its children's animation. Opacity only,
      after the switch, so nothing waits or moves; :where() keeps a child's own animation on top. */
   :where([role='tabpanel'] > :not(dialog)) { animation: panel-in var(--dur-fast) ease-out; }
@@ -390,7 +391,13 @@ main:focus { outline: none; } /* focus lands here from the skip link; it is not 
 .topbar { position: sticky; top: 0; z-index: 99; display: flex; align-items: center; gap: 12px; height: 57px; padding: 8px 0; background: var(--surface); border-bottom: 1px solid rgb(var(--tint) / .1); }
 .fal-low { margin: 12px 16px 0; }
 /* The one-time card for a feature that just went live on this page (ChangelogTip). */
-.changelog-tip { display: flex; align-items: flex-start; gap: 10px; margin: 12px 16px 0; padding: 10px 6px 10px 12px; border: 1px solid var(--divider); border-radius: 10px; background: var(--surface); }
+/* Floats over the page as the rating card does: it shows after hydration, and in the flow it pushed every page down (CLS 0.094 on each desktop page). */
+.changelog-tip { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 9; display: flex; align-items: flex-start; gap: 10px; width: min(380px, calc(100vw - 32px)); padding: 10px 6px 10px 12px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 28px rgb(var(--shade) / .18); }
+/* Clear of the image page's sticky run bar, as the toasts are: at the top, and under 1024 px below the sticky top bar (57 px, drawn over it). */
+body:has(.imagebar) .changelog-tip { top: calc(57px + 8px); bottom: auto; }
+@media (min-width: 1024px) { body:has(.imagebar) .changelog-tip { top: 16px; } }
+body:has(:is(.rating-card, .zip-float)) .changelog-tip { display: none; } /* one card in that corner at a time; it shows again once the other goes */
+@media (max-width: 639.98px) { .content:has(> .changelog-tip) .frame { padding-bottom: calc(160px + env(safe-area-inset-bottom)); } } /* the page's last control scrolls clear of it, as under the rating sheet */
 .changelog-tip > svg { flex: none; margin-top: 2px; color: var(--link); }
 .changelog-tip-text { flex: 1; min-width: 0; font-size: 14px; line-height: 20px; }
 .changelog-tip-text strong { display: block; overflow-wrap: anywhere; }

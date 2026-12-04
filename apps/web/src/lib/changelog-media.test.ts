@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { entryArt, opensTool } from './changelog-media';
+import { entryArt, mayHaveArt, opensTool } from './changelog-media';
 
 const have = new Set(['app-video-edit.jpg', 'app-video-edit.mp4', 'feature-library.jpg', 'changelog-pr-811.webp', 'changelog-pr-813.jpg', 'changelog-pr-813.mp4']);
 
@@ -24,4 +24,13 @@ test('"Thử ngay" goes with an app or a creation tool, "Mở trang" with any ot
   expect(opensTool('/apps')).toBe(true);
   expect(opensTool('/library')).toBe(false);
   expect(opensTool('/feedback')).toBe(false);
+});
+
+test('an entry keeps a picture box while the samples load only when it can have a picture', () => {
+  expect(mayHaveArt({ media: 'changelog-pr-1.jpg' })).toBe(true);
+  expect(mayHaveArt({ href: '/apps/character-swap?x=1' })).toBe(true);
+  expect(mayHaveArt({ href: '/try-on#c1' })).toBe(true);
+  expect(mayHaveArt({ href: '/apps/no-such-app' })).toBe(false);
+  expect(mayHaveArt({ href: '/changelog' })).toBe(false);
+  expect(mayHaveArt({})).toBe(false);
 });
