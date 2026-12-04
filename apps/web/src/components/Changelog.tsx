@@ -32,6 +32,7 @@ export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmi
   }, []);
   /** The last request per entry: a new vote on that entry waits for it, so the server applies quick presses in the order they were made. */
   const pending = useRef(new Map<string, Promise<unknown>>());
+  const inflight = useRef({ n: 0, failed: false });
   async function vote(at: string, v: Vote | 0): Promise<boolean> {
     if (!votes) return false;
     const count = (c: { up: number; down: number } | undefined, from: Vote | undefined, to: Vote | 0) => {
@@ -49,13 +50,20 @@ export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmi
     });
     const request = (pending.current.get(at) ?? Promise.resolve()).then(() => api('/api/changelog/votes', sendJson('PUT', { at, vote: v })));
     pending.current.set(at, request.catch(() => undefined));
+    const writes = inflight.current;
+    writes.n++;
     try {
       await request;
       return true;
     } catch {
-      // Back to what the server kept, which also leaves votes on other entries as they are.
-      api<Votes>('/api/changelog/votes').then(setVotes, () => undefined);
+      writes.failed = true;
       return false;
+    } finally {
+      // After a failure, back to what the server kept, but only once no write is pending, and not over a press made while it reads.
+      if (--writes.n === 0 && writes.failed) {
+        writes.failed = false;
+        api<Votes>('/api/changelog/votes').then((v) => writes.n === 0 && setVotes(v), () => undefined);
+      }
     }
   }
   /** The entries that were unseen when the page opened, kept marked for this visit although opening it marks them seen. */
