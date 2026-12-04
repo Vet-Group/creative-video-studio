@@ -986,11 +986,11 @@ td code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .field-head .suggestions { left: 0; right: 0; width: auto; }
 .field-head .suggest { position: static; }
 /* The uploaded-photos picker: a quiet link on a slot's label line, or in Create's drop zone, that opens the member's earlier uploads. */
-.uploads-link { min-height: 24px; font-size: 12px; line-height: 18px; white-space: nowrap; } /* 24 px tall for WCAG 2.5.8 target size; a button centres its text */
+.uploads-link { font-size: 12px; line-height: 18px; white-space: nowrap; }
 .uploads-link:disabled { color: var(--text-muted); text-decoration: none; cursor: default; }
 /* Create's link sits over the drop zone's bottom-right corner from a zero-height row after it, so the form keeps its height and a drop on its dialog never reaches the zone. */
 .dropzone-foot { position: relative; z-index: 1; height: 0; }
-.dropzone-foot .uploads-link { position: absolute; right: 12px; bottom: 7px; } /* the text stays where it was: the box grew 3 px each way */
+.dropzone-foot .uploads-link { position: absolute; right: 12px; bottom: 10px; }
 .dropzone[data-filled='true'] .dropzone-pick { padding-right: 84px; } /* the bottom hint keeps clear of the link */
 .uploads-filter { max-width: 280px; margin-bottom: 16px; } /* the picker's store filter, under the dialog's heading */
 .uploads-filter > .field { margin-top: 0; }
@@ -2323,12 +2323,12 @@ dialog.modal.app-picker { width: min(960px, calc(100vw - 32px)); max-width: none
 .app-slots:not([data-two='true']) .slot[data-one] .slot-chip { display: none; } /* its name is the label right above it */
 .app-page .app-slots[data-two='true'] > .field:has(.slot[data-one]) > .field-head { top: 8px; right: auto; bottom: auto; left: 8px; } /* filled, the uploads link leaves the bottom edge to the name chip */
 /* The product shelf link (ShelfPicker) sits beside the uploaded-photos link: an icon and its words, and the words are hidden where the head is narrow (the name stays in aria-label and title). */
-.uploads-link:has(.shelf-text) { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 24px; min-height: 24px; }
+.uploads-link:has(.shelf-text) { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 18px; min-height: 18px; }
 .field-head:has(.uploads-link ~ .uploads-link) { flex-wrap: wrap; row-gap: 2px; justify-content: flex-start; }
 .field-head:has(.uploads-link ~ .uploads-link) > .uploads-link:not(.uploads-link ~ .uploads-link) { margin-left: auto; }
 .app-slots:not([data-two='true']) > .field:has(.slot[data-one]) > .field-head:has(.uploads-link ~ .uploads-link) { padding-right: 28px; } /* a filled full-width slot: both links' tap areas end before the photo's remove button */
 .dropzone-foot:has(.uploads-link ~ .uploads-link) { display: flex; justify-content: flex-end; align-items: flex-end; gap: 12px; padding-right: 12px; }
-.dropzone-foot:has(.uploads-link ~ .uploads-link) .uploads-link { position: relative; right: auto; bottom: auto; margin-bottom: 7px; }
+.dropzone-foot:has(.uploads-link ~ .uploads-link) .uploads-link { position: relative; right: auto; bottom: auto; margin-bottom: 10px; }
 .dropzone[data-filled='true']:has(+ .dropzone-foot .uploads-link ~ .uploads-link) .dropzone-pick { padding-right: 200px; }
 @media (max-width: 480px) { /* a phone: the shelf link is an icon, so its 44 px hit area and the uploaded-photos link's stay right of the drop zone's middle */
   .dropzone-foot .shelf-text { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
