@@ -5,8 +5,8 @@
 // Laid out like the other app pages (the form card beside History, Examples and About).
 import Link from 'next/link';
 import { useEffect, useId, useState } from 'react';
-import { api, errorText, sendJson } from '@/lib/api';
-import { type AppConfig, EDIT_BACKGROUNDS, type EditKind, RECOLOR_COLORS, videoEditPrompt, videoEditReason } from '@/lib/apps';
+import { api, ApiError, errorText, sendJson } from '@/lib/api';
+import { type AppConfig, clipRefusalText, EDIT_BACKGROUNDS, type EditKind, RECOLOR_COLORS, videoEditPrompt, videoEditReason } from '@/lib/apps';
 import { GALLERY_SAMPLES } from '@/lib/examples';
 import { promptTooLong } from '@/lib/prompt-limit';
 import { confirmRun, sendRun, usd } from '@/lib/run-guard';
@@ -181,7 +181,7 @@ export function VideoEditApp({ app, reuse, remake = false }: { app: AppConfig; r
       if (!narrow) setTab('history');
       await refresh();
     } catch (e) {
-      setError(errorText(e, 'Không gửi được lượt tạo, hãy thử lại.'));
+      setError((e instanceof ApiError && e.status === 400 && clipRefusalText(e.message)) || errorText(e, 'Không gửi được lượt tạo, hãy thử lại.'));
     } finally {
       setBusy(false);
     }
