@@ -427,8 +427,22 @@ main:focus { outline: none; } /* focus lands here from the skip link; it is not 
 .account-meter[data-level='warn'] .today-bar span { background: var(--warn-border); }
 .account-meter[data-level='full'] .today-bar span { background: var(--brand); }
 .account-menu hr { width: calc(100% - 12px); margin: 4px 6px; border: 0; border-top: 1px solid var(--divider); }
+/* "Có gì mới?": the newest changelog entries on a thin timeline, as Notion's help menu shows its releases. */
+.account-news { display: grid; }
+.account-news-head { margin: 4px 10px 2px; color: var(--text-subtle); font-size: 12px; line-height: 16px; font-weight: 600; }
+.account-news-item { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px 6px 28px; border-radius: 8px; color: var(--ink-2); font-size: 14px; line-height: 20px; text-decoration: none; }
+.account-news-item:hover, .account-news-item:focus { background: var(--fill); color: var(--ink); }
+.account-news-item:focus-visible { outline-offset: -2px; }
+.account-news-item::before { content: ''; position: absolute; left: 15px; top: 0; bottom: 0; width: 1px; background: var(--divider); }
+.account-news-item:first-of-type::before { top: 50%; }
+.account-news-all::before { bottom: 50%; }
+.account-news-dot { position: absolute; left: 12px; top: calc(50% - 3.5px); width: 7px; height: 7px; border-radius: 50%; background: var(--cat-video-fg); box-shadow: 0 0 0 2px var(--surface); }
+.account-news-all { padding-left: 10px; color: var(--text-muted); }
+.account-news-all > .icon { color: var(--text-subtle); }
+.account-news-badge { flex: none; padding: 0 6px; border-radius: 6px; background: var(--cat-video-bg); color: var(--cat-video-fg); font-size: 12px; line-height: 18px; font-weight: 600; }
+.account-news-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (pointer: coarse) {
-  .account-menu button { min-height: 44px; }
+  .account-menu button, .account-news-item { min-height: 44px; }
   .account-hint { display: none; } /* no keyboard to press it on */
 }
 /* The workspace switcher under the brand (Shell.tsx), for a user in two or more workspaces: the house select as wide as the nav rows, a full touch target on a touch screen.
@@ -3186,8 +3200,6 @@ div.analysis-card { opacity: .85; }
 .explore-news-item:hover { background: var(--fill); }
 .explore-news-list > li + li { border-top: 1px solid var(--hairline); }
 .explore-news .explore-start-head h2 { margin-bottom: 12px; }
-.changelog-popup { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
-.changelog-popup li { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--ink); }
 
 /* polish: uploads + job progress (Library day headings; added by the uploads/progress batch, the other batch has its own section) */
 /* A day of the Library: its heading with the day's checkbox and count, then its own grid or list, so the size slider and column rules work as before. */

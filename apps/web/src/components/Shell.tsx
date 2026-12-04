@@ -24,7 +24,6 @@ import { type TurntableRun, turntableRuns } from '@/lib/turntable-runs';
 import { useHydrated } from '@/lib/use-hydrated';
 import { NARROW, useMediaQuery } from '@/lib/use-media-query';
 import { AccountMenu } from './AccountMenu';
-import { ChangelogPopup } from './ChangelogPopup';
 import { CommandPalette } from './CommandPalette';
 import { CompareSlider } from './CompareSlider';
 import { ConfirmHost, confirmDialog } from './Confirm';
@@ -903,7 +902,7 @@ function WorkspaceChanged() {
   );
 }
 
-export function Shell({ userId, userName, isAdmin, workspace, workspaces = [], feedbackNew = 0, analyzeEnabled = false, account, larkPrompt = false, impersonating = false, changelog = [], initialCollapsed, children }: { userId: string; userName: string; isAdmin: boolean; /** The workspace this page acts in: `owner` of it, `company` when it is the company's (a partner's hides company-only surfaces). */ workspace: { id: string; owner: boolean; company: boolean }; /** The user's active workspaces, for the switcher; `company` gets the fixed badge. */ workspaces?: { id: string; name: string; company: boolean }[]; feedbackNew?: number; analyzeEnabled?: boolean; account: Account; /** Show the once-a-day reminder to link Lark (lib/lark-prompt.ts). */ larkPrompt?: boolean; /** An Admin is signed in as this user (a session with impersonatedBy): shows the banner with the way out. */ impersonating?: boolean; /** The newest entries this user may read (lib/changelog-seen.ts), for the sidebar dot and the once-a-day popup. */ changelog?: ChangeEntry[]; initialCollapsed: boolean; children: ReactNode }) {
+export function Shell({ userId, userName, isAdmin, workspace, workspaces = [], feedbackNew = 0, analyzeEnabled = false, account, larkPrompt = false, impersonating = false, changelog = [], initialCollapsed, children }: { userId: string; userName: string; isAdmin: boolean; /** The workspace this page acts in: `owner` of it, `company` when it is the company's (a partner's hides company-only surfaces). */ workspace: { id: string; owner: boolean; company: boolean }; /** The user's active workspaces, for the switcher; `company` gets the fixed badge. */ workspaces?: { id: string; name: string; company: boolean }[]; feedbackNew?: number; analyzeEnabled?: boolean; account: Account; /** Show the once-a-day reminder to link Lark (lib/lark-prompt.ts). */ larkPrompt?: boolean; /** An Admin is signed in as this user (a session with impersonatedBy): shows the banner with the way out. */ impersonating?: boolean; /** The newest entries this user may read (lib/changelog-seen.ts), for the sidebar dot and the account menu's "Có gì mới?". */ changelog?: ChangeEntry[]; initialCollapsed: boolean; children: ReactNode }) {
   const pathname = usePathname();
   const narrow = useMediaQuery(NARROW);
   const [open, setOpen] = useState(false); // the drawer, below 1024 px
@@ -993,7 +992,7 @@ export function Shell({ userId, userName, isAdmin, workspace, workspaces = [], f
 
   const current = (href: string) => (href.startsWith('/admin') ? pathname.startsWith('/admin') : pathname === href || pathname.startsWith(`${href}/`));
   const accountMenu = (variant: 'chip' | 'avatar') => (
-    <AccountMenu name={userName} email={account.email} color={userAvatarColor(userName, account.avatarColor)} variant={variant} onSettings={setSettings} />
+    <AccountMenu name={userName} email={account.email} color={userAvatarColor(userName, account.avatarColor)} variant={variant} onSettings={setSettings} news={changelog.slice(0, 3)} />
   );
   const hydrated = useHydrated(); // the New badge reads the viewer's clock, so the server leaves it out
   const groups = navGroups(isAdmin, feedbackNew, analyzeEnabled, workspace.owner && !workspace.company, hydrated ? Date.now() : undefined);
@@ -1083,7 +1082,6 @@ export function Shell({ userId, userName, isAdmin, workspace, workspaces = [], f
                 {accountMenu('avatar')}
               </header>
               {isAdmin && workspace.company && <FalLowNotice />}
-              <ChangelogPopup entries={changelog} larkPrompt={larkPrompt} />
               {larkPrompt && <LarkLinkPrompt />}
               {!impersonating && <RatingPrompt />}
               <div className="frame">

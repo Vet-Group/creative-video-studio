@@ -2,7 +2,7 @@
 // The changelog page: entries by Vietnam day, newest first, ten days at a time, with filter chips by kind. Opening it marks every entry seen.
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { type ChangeEntry, type ChangeKind, KIND_LABEL } from '@/lib/changelog';
+import { type ChangeEntry, type ChangeKind, entryAnchor, KIND_LABEL } from '@/lib/changelog';
 import { loadSeen, markSeen, unseenEntries } from '@/lib/changelog-seen';
 import { vnDay } from '@/lib/lark-prompt';
 import { Icon } from './Icon';
@@ -19,10 +19,13 @@ export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmi
   const [kind, setKind] = useState<ChangeKind | 'all'>('all');
   /** The entries that were unseen when the page opened, kept marked for this visit although opening it marks them seen. */
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  const opened = useRef(false);
   useEffect(() => {
+    if (opened.current) return; // once, on opening: a second run (React's dev double effect) would find nothing unseen
+    opened.current = true;
     setFresh(new Set(unseenEntries(entries, loadSeen(entries)).map((e) => e.at)));
     markSeen(entries);
-  }, []); // once, on opening: a second run would find nothing unseen
+  }, []);
   const kinds: (ChangeKind | 'all')[] = ['all', 'new', 'improved', 'fixed', ...(isAdmin ? (['ops'] as const) : [])];
   const [shown, setShown] = useState(DAYS_STEP);
   /** The first day the more button reveals: focus moves to its heading, as the button itself goes once the last days show. */
@@ -63,7 +66,7 @@ export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmi
             </h2>
             <ol className="changelog-list" aria-labelledby={`changelog-day-${day}`}>
               {items.map((e) => (
-                <li key={e.at} className="changelog-entry" data-fresh={fresh.has(e.at) || undefined}>
+                <li key={e.at} id={entryAnchor(e.at)} className="changelog-entry" data-fresh={fresh.has(e.at) || undefined}>
                   <p className="changelog-meta">
                     <KindChip kind={e.kind} />
                     {e.audience === 'admin' && <span className="changelog-admin">Chỉ quản trị viên</span>}
