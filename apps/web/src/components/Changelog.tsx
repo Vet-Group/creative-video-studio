@@ -30,9 +30,10 @@ export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmi
   useEffect(() => {
     api<Votes>('/api/changelog/votes').then(setVotes, () => setVotes(null));
   }, []);
+  /** The last request per entry: a new vote on that entry waits for it, so the server applies quick presses in the order they were made. */
+  const pending = useRef(new Map<string, Promise<unknown>>());
   async function vote(at: string, v: Vote | 0): Promise<boolean> {
-    const was = votes;
-    if (!was) return false;
+    if (!votes) return false;
     const count = (c: { up: number; down: number } | undefined, from: Vote | undefined, to: Vote | 0) => {
       const n = { ...(c ?? { up: 0, down: 0 }) };
       if (from === 1) n.up--;
@@ -41,13 +42,19 @@ export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmi
       if (to === -1) n.down++;
       return n;
     };
-    const { [at]: from, ...rest } = was.mine;
-    setVotes({ mine: v ? { ...rest, [at]: v } : rest, counts: was.counts && { ...was.counts, [at]: count(was.counts[at], from, v) } });
+    setVotes((was) => {
+      if (!was) return was;
+      const { [at]: from, ...rest } = was.mine;
+      return { mine: v ? { ...rest, [at]: v } : rest, counts: was.counts && { ...was.counts, [at]: count(was.counts[at], from, v) } };
+    });
+    const request = (pending.current.get(at) ?? Promise.resolve()).then(() => api('/api/changelog/votes', sendJson('PUT', { at, vote: v })));
+    pending.current.set(at, request.catch(() => undefined));
     try {
-      await api('/api/changelog/votes', sendJson('PUT', { at, vote: v }));
+      await request;
       return true;
     } catch {
-      setVotes(was);
+      // Back to what the server kept, which also leaves votes on other entries as they are.
+      api<Votes>('/api/changelog/votes').then(setVotes, () => undefined);
       return false;
     }
   }

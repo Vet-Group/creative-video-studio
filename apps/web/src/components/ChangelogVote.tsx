@@ -1,4 +1,4 @@
-// "Hữu ích không?" under a changelog entry: a member marks it helpful or not (pressing the same button again takes the vote back), and after
+// The "helpful?" row under a changelog entry: a member marks it helpful or not (pressing the same button again takes the vote back), and after
 // "not helpful" may say why in a few words, which goes to the feedback board as an item linking back to the entry. Admins also see the counts.
 import Link from 'next/link';
 import { useState } from 'react';
@@ -15,13 +15,13 @@ export interface Votes {
 
 const NOTE_MAX = 1000;
 
-/** The board item a "not helpful" note becomes: a title naming the entry, and the note with a link back to it. */
-export function noteItem(entry: Pick<ChangeEntry, 'at' | 'title'>, note: string) {
+/** The board item a "not helpful" note becomes: a title naming the entry, and the note with a link back to it (a full URL, the only kind the board links). */
+function noteItem(entry: Pick<ChangeEntry, 'at' | 'title'>, note: string) {
   const title = `Về cập nhật: ${entry.title}`;
   return {
     kind: 'feedback',
     title: title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1)}…` : title,
-    body: `${note.trim()}\n\nCập nhật: /changelog#${entryAnchor(entry.at)}`,
+    body: `${note.trim()}\n\nCập nhật: ${location.origin}/changelog#${entryAnchor(entry.at)}`,
   };
 }
 

@@ -3223,7 +3223,7 @@ div.analysis-card { opacity: .85; }
 .changelog-entry h3 { margin: 0 0 6px; font-size: 17px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; }
 .changelog-entry p:not(.changelog-meta) { margin: 0 0 4px; font-size: 14px; line-height: 21px; color: var(--text-2); }
 .changelog-entry .changelog-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 8px; }
-/* "Hữu ích không?": two quiet icon buttons under the entry; the pressed one takes the link colour. A "not helpful" note opens below them. */
+/* The "helpful?" row: two quiet icon buttons under the entry; the pressed one takes the link colour. A "not helpful" note opens below them. */
 .changelog-vote { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--divider); }
 .changelog-vote-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; color: var(--text-muted); }
 .changelog-vote-label { margin-right: 2px; }

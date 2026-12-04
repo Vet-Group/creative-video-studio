@@ -154,6 +154,7 @@ test('a member marks an entry helpful or not, a "not helpful" note goes to the f
   await entry.getByRole('link', { name: 'Xem góp ý' }).click();
   await expect(page).toHaveURL(/\/feedback\/[\w-]+$/);
   await expect(page.getByText('Ảnh minh hoạ chưa rõ chỗ bấm.')).toBeVisible();
+  await expect(page.locator('a[href*="/changelog#c"]').first()).toBeVisible(); // the note links back to the entry
 
   await page.context().clearCookies();
   await signIn(page, 'admin');
