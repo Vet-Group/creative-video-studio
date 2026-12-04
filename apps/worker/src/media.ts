@@ -1,6 +1,6 @@
 // ffprobe and ffmpeg (the static binaries from npm) for checking an output clip, cutting its poster and taking stills of a preset clip.
 import { execFile } from 'node:child_process';
-import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -180,7 +180,9 @@ export async function slowFastClip(bytes: Uint8Array, contentType: string, { tim
     await writeFile(src, bytes);
     const input = ['-protocol_whitelist', 'file', '-f', 'mov', '-i', src];
     const probed = await run(ffprobe.path, ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,avg_frame_rate,color_transfer', '-of', 'json', ...input], { timeout: timeoutMs }).catch((e: unknown) => {
-      console.warn(`worker: could not read an input clip's frame rate, so it is sent as it is: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);
+      // execFile's message starts with the command line; ffprobe's own reason is in stderr.
+      const why = (e as { stderr?: string }).stderr?.trim().split('\n')[0] || (e instanceof Error ? e.message : String(e));
+      console.warn(`worker: could not read an input clip's frame rate, so it is sent as it is: ${why}`);
       return null;
     });
     if (!probed) return { bytes, contentType };
@@ -192,11 +194,12 @@ export async function slowFastClip(bytes: Uint8Array, contentType: string, { tim
     const out = join(dir, 'out.mp4');
     const audio = streams.find((s) => s.codec_type === 'audio')?.codec_name === 'aac' ? 'copy' : 'aac';
     const hdr = video?.color_transfer === 'smpte2084' || video?.color_transfer === 'arib-std-b67';
-    const toSdr = hdr ? ',zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv' : '';
+    // setparams: zscale finds no path from a clip that tags its transfer but not its primaries or matrix, and PQ or HLG video is BT.2020 in practice.
+    const toSdr = hdr ? ',setparams=color_primaries=bt2020:colorspace=bt2020nc,zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv' : '';
     await stillSlot(() => run(requireFfmpeg(), ['-y', '-v', 'error', ...input, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `fps=${SLOWED_FPS},crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0${toSdr}`, ...H264, '-c:a', audio, out], { timeout: timeoutMs }));
-    const slowed = await readFile(out);
-    if (slowed.length > maxBytes) throw new Error(`the clip is ${Math.round(slowed.length / 1048576)} MB once slowed to ${SLOWED_FPS} fps, over the ${Math.round(maxBytes / 1048576)} MB a model takes`);
-    return { bytes: new Uint8Array(slowed), contentType: 'video/mp4' };
+    const { size } = await stat(out);
+    if (size > maxBytes) throw new Error(`the clip is ${Math.round(size / 1048576)} MB once slowed to ${SLOWED_FPS} fps, over the ${Math.round(maxBytes / 1048576)} MB a model takes`);
+    return { bytes: await readFile(out), contentType: 'video/mp4' };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
