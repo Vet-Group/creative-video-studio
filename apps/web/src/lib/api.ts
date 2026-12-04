@@ -2,6 +2,7 @@
 
 import type { FailureReason } from './job-failure';
 import type { QcView } from './qc';
+import { refusalText } from './refusals';
 import { loginFor } from './return-to';
 
 export class ApiError extends Error {
@@ -70,9 +71,17 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 /** The member's words for a Run refused because its store is another team's (lib/billing.ts STORE_TEAM_CODE). */
 export const STORE_TEAM_TEXT = 'Cửa hàng này thuộc team khác. Bạn chỉ tạo được cho cửa hàng của team mình: hãy chọn lại cửa hàng hoặc để trống.';
 
-/** A readable message for a failed call; the server's text is shown only for the cap refusals, which are written for Members, and a store of another team is said so. */
-export const errorText = (e: unknown, fallback: string): string =>
-  e instanceof ApiError && e.status === 429 ? e.message : e instanceof ApiError && e.code === 'store_not_in_team' ? STORE_TEAM_TEXT : fallback;
+/**
+ * A readable message for a failed call: the server's text for the cap refusals (429) and for any 4xx it wrote in Vietnamese, a store of another team said so,
+ * a known English refusal of a bad input (400, 409, 413, 422) in Vietnamese (refusals.ts); anything else (a 5xx, a code such as workspace_changed) is the fallback.
+ */
+export function errorText(e: unknown, fallback: string): string {
+  if (!(e instanceof ApiError)) return fallback;
+  if (e.status === 429) return e.message;
+  if (e.code === 'store_not_in_team') return STORE_TEAM_TEXT;
+  if (e.status >= 400 && e.status < 500 && /[À-ỹ]/.test(e.message)) return e.message;
+  return ([400, 409, 413, 422].includes(e.status) && refusalText(e.message)) || fallback;
+}
 
 /** An image asset's small JPEG for tiles, or with `w` (1600, the one other size the route serves) its larger preview; open or download the original through `/content`. */
 export const thumbUrl = (id: string, w?: number) => `/api/assets/${id}/thumb${w ? `?w=${w}` : ''}`;

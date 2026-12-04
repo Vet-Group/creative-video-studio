@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { APP_ABOUT } from './about-apps';
 import { basePrompt } from './prompt-limit';
 import { GARMENT_PRESETS, POSE_PRESETS, POSES } from './try-on-stock';
-import { ANGLE_GRIDS, APPS, appBySlug, appInputs, appReason, type AppDraft, BATCH_FEATURES, breedSwapPrompt, cleanName, clearMaskAfter, clipRefusalText, colorLabel, csvNames, DEFAULT_VIEWS, DOG_BREEDS, filterApps, EDIT_BACKGROUNDS, gridPrompt, HOOK_EFFECTS, hookEffect, hookEffectPrompt, hookReason, isBatchId, isHexColor, isNewApp, itemLabel, itemPrompt, JOB_APPS, jobImages, KEEP_MODEL, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, MAX_MODELS, MAX_PICTURES, MAX_POSES, MOCKUP_PRODUCTS, mockupPrompt, motionReason, nameColumn, nameOk, nameSwapPrompt, OWN_POSE, parseHexColor, parseNames, PET_STYLES, petPortraitPrompt, POSE_BACKGROUNDS, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt, REF_POSE, relatedApps, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, videoEditPrompt, videoEditReason, VIEW_LABELS, visibleApps } from './apps';
+import { ANGLE_GRIDS, APPS, appBySlug, appInputs, appReason, type AppDraft, BATCH_FEATURES, breedSwapPrompt, cleanName, clearMaskAfter, colorLabel, csvNames, DEFAULT_VIEWS, DOG_BREEDS, filterApps, EDIT_BACKGROUNDS, gridPrompt, HOOK_EFFECTS, hookEffect, hookEffectPrompt, hookReason, isBatchId, isHexColor, isNewApp, itemLabel, itemPrompt, JOB_APPS, jobImages, KEEP_MODEL, LISTING_SHOTS, listingShotPrompt, MAX_BATCH, MAX_MODELS, MAX_PICTURES, MAX_POSES, MOCKUP_PRODUCTS, mockupPrompt, motionReason, nameColumn, nameOk, nameSwapPrompt, OWN_POSE, parseHexColor, parseNames, PET_STYLES, petPortraitPrompt, POSE_BACKGROUNDS, posePrompt, poseRefPrompt, RECOLOR_COLORS, recolorPrompt, REF_POSE, relatedApps, runTotal, slotMax, splitImages, stockGroups, toggleTurntable, turntableOn, unsentPicks, videoEditPrompt, videoEditReason, VIEW_LABELS, visibleApps } from './apps';
 import { byPacks, PACKS, packState } from './seasons';
 
 const img = (id: string) => ({ id });
@@ -804,12 +804,6 @@ describe('the hook effects app', () => {
 
 describe('the video edit app', () => {
   const draft = (over: Partial<Parameters<typeof videoEditReason>[0]> = {}) => videoEditReason({ model: { durationsSec: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] }, failed: false, videoMs: 5400, kind: 'color', picked: true, text: '', ...over });
-
-  it('says in Vietnamese why the Run refused a clip of the wrong frame rate or size, and leaves other refusals to the generic text', () => {
-    expect(clipRefusalText('the reference video runs at 97 fps, outside the 23 to 60 this model takes')).toBe('Video có 97 khung hình/giây, mô hình chỉ nhận 23 đến 60. Hãy xuất lại video ở 30 khung hình/giây rồi tải lên lại.');
-    expect(clipRefusalText('the reference video is 540x960, a size this model does not take')).toBe('Video có kích thước 540x960 px, mô hình không nhận cỡ này. Hãy xuất lại video ở 720p hoặc 1080p rồi tải lên lại.');
-    expect(clipRefusalText('the prompt must have 1 to 2500 characters')).toBeNull();
-  });
 
   it('sits after the hook effects and before the storyboard video app, as a video app on its own feature, and is a job app', () => {
     const slugs = APPS.map((a) => a.slug);
