@@ -4,12 +4,14 @@
 // shows its picture large, an improvement a small one, and a fix none; each entry's time links to it (#c<digits of its time>) to share.
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { api, sendJson } from '@/lib/api';
 import { type ChangeEntry, type ChangeKind, entryAnchor, KIND_LABEL } from '@/lib/changelog';
 import { entryArt, opensTool } from '@/lib/changelog-media';
 import { loadSeen, markSeen, unseenEntries } from '@/lib/changelog-seen';
 import { vnDay } from '@/lib/lark-prompt';
 import { useSamples } from '@/lib/use-samples';
 import { CardMedia } from './CardMedia';
+import { ChangelogVote, type Vote, type Votes } from './ChangelogVote';
 import { Icon } from './Icon';
 import { KindChip } from './KindChip';
 
@@ -23,6 +25,47 @@ const DAYS_STEP = 10;
 export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmin: boolean }) {
   const [kind, setKind] = useState<ChangeKind | 'all'>('all');
   const have = useSamples();
+  /** The member's votes (and an Admin's counts); the vote row waits for them, so a press always knows the vote it changes. */
+  const [votes, setVotes] = useState<Votes | null>(null);
+  useEffect(() => {
+    api<Votes>('/api/changelog/votes').then(setVotes, () => setVotes(null));
+  }, []);
+  /** The last request per entry: a new vote on that entry waits for it, so the server applies quick presses in the order they were made. */
+  const pending = useRef(new Map<string, Promise<unknown>>());
+  const inflight = useRef({ n: 0, failed: false });
+  async function vote(at: string, v: Vote | 0): Promise<boolean> {
+    if (!votes) return false;
+    const count = (c: { up: number; down: number } | undefined, from: Vote | undefined, to: Vote | 0) => {
+      const n = { ...(c ?? { up: 0, down: 0 }) };
+      if (from === 1) n.up--;
+      if (from === -1) n.down--;
+      if (to === 1) n.up++;
+      if (to === -1) n.down++;
+      return n;
+    };
+    setVotes((was) => {
+      if (!was) return was;
+      const { [at]: from, ...rest } = was.mine;
+      return { mine: v ? { ...rest, [at]: v } : rest, counts: was.counts && { ...was.counts, [at]: count(was.counts[at], from, v) } };
+    });
+    const request = (pending.current.get(at) ?? Promise.resolve()).then(() => api('/api/changelog/votes', sendJson('PUT', { at, vote: v })));
+    pending.current.set(at, request.catch(() => undefined));
+    const writes = inflight.current;
+    writes.n++;
+    try {
+      await request;
+      return true;
+    } catch {
+      writes.failed = true;
+      return false;
+    } finally {
+      // After a failure, back to what the server kept, but only once no write is pending, and not over a press made while it reads.
+      if (--writes.n === 0 && writes.failed) {
+        writes.failed = false;
+        api<Votes>('/api/changelog/votes').then((v) => writes.n === 0 && setVotes(v), () => undefined);
+      }
+    }
+  }
   /** The entries that were unseen when the page opened, kept marked for this visit although opening it marks them seen. */
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const opened = useRef(false);
@@ -121,6 +164,7 @@ export function Changelog({ entries, isAdmin }: { entries: ChangeEntry[]; isAdmi
                             ))}
                         </p>
                       )}
+                      {votes && <ChangelogVote entry={e} votes={votes} onVote={vote} />}
                     </div>
                     {art && (
                       <div className="changelog-media">

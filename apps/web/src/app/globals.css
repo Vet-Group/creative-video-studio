@@ -3223,6 +3223,21 @@ div.analysis-card { opacity: .85; }
 .changelog-entry h3 { margin: 0 0 6px; font-size: 17px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; }
 .changelog-entry p:not(.changelog-meta) { margin: 0 0 4px; font-size: 14px; line-height: 21px; color: var(--text-2); }
 .changelog-entry .changelog-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 8px; }
+/* The "helpful?" row: two quiet icon buttons under the entry; the pressed one takes the link colour. A "not helpful" note opens below them. */
+.changelog-vote { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--divider); }
+.changelog-vote-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; color: var(--text-muted); }
+.changelog-vote-label { margin-right: 2px; }
+.changelog-vote-button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-muted); }
+.changelog-vote-button:hover { background: var(--fill); color: var(--ink); }
+.changelog-vote-button[aria-pressed='true'] { border-color: var(--link); background: rgb(var(--tint) / .08); color: var(--link); }
+@media (pointer: coarse) { .changelog-vote-button { width: 44px; height: 44px; } }
+.changelog-vote-counts { margin-left: 6px; font-variant-numeric: tabular-nums; }
+.changelog-vote-note { display: grid; gap: 6px; margin-top: 8px; font-size: 13px; }
+.changelog-vote-note textarea { width: 100%; font: inherit; font-size: 14px; }
+.changelog-vote-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.changelog-vote-actions button { margin-top: 0; }
+.changelog-entry p.changelog-vote-sent, .changelog-entry p.changelog-vote-problem { margin: 8px 0 0; font-size: 13px; }
+.changelog-entry p.changelog-vote-problem { color: var(--danger-text); }
 .changelog-links a { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; color: var(--link); font-weight: 600; text-decoration: none; }
 .changelog-links a:hover { text-decoration: underline; }
 .explore-news-list { display: grid; margin: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
