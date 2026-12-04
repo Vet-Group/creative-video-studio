@@ -331,6 +331,7 @@ export function uploadError(e: unknown, kind: UploadKind = 'image'): string {
   if (e instanceof Refused) return e.message;
   if (e instanceof ApiError && e.status === 413) return tooLarge(kind);
   if (e instanceof ApiError && e.status === 415) return wrongType(kind);
+  if (e instanceof ApiError && e.status === 429) return e.message; // the hourly upload cap, worded for the member
   if (e instanceof ApiError && e.status === 400) return 'Cửa hàng đã chọn không còn dùng được. Hãy chọn cửa hàng khác rồi tải lên lại.'; // the page always sends 1-4 files, so only its store is refused
   return kind === 'image' ? UPLOAD_ERROR : `Không tải ${KINDS[kind].what.toLowerCase()} lên được do lỗi mạng hoặc máy chủ. Hãy thử lại.`;
 }

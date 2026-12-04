@@ -1,11 +1,11 @@
 // Upload batching, the empty slot's icon, the audio switch's closed state, the refill fallback with its note and the Examples filter by product type.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
-import type { Clip } from '@/lib/api';
+import { ApiError, type Clip } from '@/lib/api';
 import { decodeOptimizerImage, optimizeImage } from '@/lib/media-optimizer';
 import { AudioSwitch } from './AudioSwitch';
 import { garmentCap } from '@/lib/try-on-stock';
-import { type ImageModel, nearestOption, pastedImages, ProductTypeFilter, refillNote, shownType, shrinkImage, Slot, uploadImages, useImageChoice } from './image-tools';
+import { type ImageModel, nearestOption, pastedImages, ProductTypeFilter, refillNote, shownType, shrinkImage, Slot, uploadError, uploadImages, useImageChoice } from './image-tools';
 
 vi.mock('@/lib/media-optimizer', () => ({ decodeOptimizerImage: vi.fn(), optimizeImage: vi.fn() }));
 
@@ -174,4 +174,9 @@ test('a chosen product type no example carries any more falls back to all', () =
   expect(shownType(items, 'mug')).toBe('mug');
   expect(shownType(items, 'cap')).toBe('');
   expect(shownType(items, '')).toBe('');
+});
+
+test('an hourly upload cap (429) shows the server text, not the network error', () => {
+  expect(uploadError(new ApiError(429, 'Bạn đã tải lên quá nhiều tệp trong một giờ. Hãy thử lại sau.'))).toBe('Bạn đã tải lên quá nhiều tệp trong một giờ. Hãy thử lại sau.');
+  expect(uploadError(new ApiError(500, 'x'))).toContain('lỗi mạng hoặc máy chủ');
 });

@@ -270,12 +270,9 @@ async function downloadContactSheet(b: Board) {
   saveBlob(blob, `kich-ban-${b.id.slice(0, 8)}-cac-canh.jpg`);
 }
 
-/** A refusal's text: the storyboard routes answer in Vietnamese, so a 4xx in Vietnamese is shown as it is (with the jobs route's copy limit put in Vietnamese); else errorText. */
+/** A refusal's text: errorText, with the jobs route's hourly copy limit (English) put in Vietnamese. */
 export function boardError(e: unknown, fallback: string): string {
-  if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
-    if (e.message.includes('new files an hour')) return 'Bạn đã tạo quá nhiều tệp trong một giờ. Hãy thử lại sau.';
-    if (/[\u00C0-\u1EF9]/.test(e.message)) return e.message;
-  }
+  if (e instanceof ApiError && e.status === 429 && e.message.includes('new files an hour')) return 'Bạn đã tạo quá nhiều tệp trong một giờ. Hãy thử lại sau.';
   return errorText(e, fallback);
 }
 

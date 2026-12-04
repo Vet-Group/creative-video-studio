@@ -1,6 +1,6 @@
 // The fetch wrapper's error: status, the server's message and the limiter's wait.
 import { afterEach, expect, test, vi } from 'vitest';
-import { ApiError, api, rotatingSession, startSignOut } from './api';
+import { ApiError, api, errorText, rotatingSession, STORE_TEAM_TEXT, startSignOut } from './api';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -65,4 +65,21 @@ test('after a sign-out starts, a 401 from a call in flight no longer sends the u
   startSignOut();
   await api('/x').catch(() => {});
   expect(assign).not.toHaveBeenCalled();
+});
+
+test('errorText shows a 4xx written in Vietnamese and a known English refusal in Vietnamese, and a 5xx, a code or an unknown English one the fallback', () => {
+  expect(errorText(new ApiError(409, 'Giá đã thay đổi: lượt chạy lại này bây giờ khoảng $0.50.'), 'fb')).toBe('Giá đã thay đổi: lượt chạy lại này bây giờ khoảng $0.50.');
+  expect(errorText(new ApiError(400, 'the model does not exist or is not enabled'), 'fb')).toBe('Mô hình này đã bị tắt hoặc không còn nữa. Hãy tải lại trang rồi chọn mô hình khác.');
+  expect(errorText(new ApiError(409, 'you can keep at most 50 hooks; delete one first'), 'fb')).toBe('Bạn chỉ giữ được tối đa 50 hook. Hãy xoá bớt một cái rồi thử lại.');
+  expect(errorText(new ApiError(500, 'Lỗi máy chủ'), 'fb')).toBe('fb');
+  expect(errorText(new ApiError(500, 'the model does not exist or is not enabled'), 'fb')).toBe('fb');
+  expect(errorText(new ApiError(403, 'only the owner of a job may retry it'), 'fb')).toBe('fb');
+  expect(errorText(new ApiError(409, 'workspace_changed'), 'fb')).toBe('fb');
+  expect(errorText(new Error('Lỗi mạng'), 'fb')).toBe('fb');
+});
+
+test('errorText keeps the 429 text as it is and a store of another team in its own words', () => {
+  expect(errorText(new ApiError(429, 'Bạn đã dùng hết lượt hôm nay.'), 'fb')).toBe('Bạn đã dùng hết lượt hôm nay.');
+  expect(errorText(new ApiError(429, 'at most 200 new pictures an hour; try again later'), 'fb')).toBe('at most 200 new pictures an hour; try again later');
+  expect(errorText(new ApiError(403, 'a member of a billing team runs jobs only for the stores of their team', null, 'store_not_in_team'), 'fb')).toBe(STORE_TEAM_TEXT);
 });
