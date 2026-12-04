@@ -58,12 +58,13 @@ beforeAll(async () => {
        ('small', $1, 'input', 'small', 'small.mp4', 'video/mp4', 1000, 5000, 'ws_vet'),
        ('slow', $1, 'input', 'slow', 'slow.mp4', 'video/mp4', 1000, 5000, 'ws_vet'),
        ('ok720', $1, 'input', 'ok720', 'ok.mp4', 'video/mp4', 1000, 5000, 'ws_vet'),
+       ('fast', $1, 'input', 'fast', 'fast.mp4', 'video/mp4', 1000, 5000, 'ws_vet'),
        ('img', $1, 'input', 'img', 'a.png', 'image/png', 1, null, 'ws_vet')`,
     [user.id],
   );
   // Files whose headers give a picture size and a frame rate; the other clips have no object, so their headers cannot be read and pass.
   await ensureBucket();
-  for (const [key, w, h, fps] of [['small', 540, 960, 30], ['slow', 1280, 720, 15], ['ok720', 720, 1280, 30]] as const) await putObject(key, mp4Fixture({ ms: 5000, width: w, height: h, fps }), 'video/mp4');
+  for (const [key, w, h, fps] of [['small', 540, 960, 30], ['slow', 1280, 720, 15], ['ok720', 720, 1280, 30], ['fast', 1080, 1920, 97]] as const) await putObject(key, mp4Fixture({ ms: 5000, width: w, height: h, fps }), 'video/mp4');
   // The 15 fps header again, after 1.5 MB of picture data as an encoder without fast start writes it: found by its box headers, not by reading the file whole.
   const slow = mp4Fixture({ ms: 5000, width: 1280, height: 720, fps: 15 });
   const mdat = new Uint8Array(1_500_000);
@@ -117,6 +118,7 @@ describe('POST /api/jobs for a video edit', () => {
     expect(own.row).toMatchObject({ prompt: 'đổi chiếc cốc sang màu xanh lá', params: {}, enhance: true, duration_s: 15 });
     expect(await estimateOf(own.id)).toBe('2.1000');
     expect((await queued(await run(edit({ assetIds: ['ok720'] })))).row.duration_s).toBe(5); // a 720x1280 30 fps clip passes its header check
+    expect((await queued(await run(edit({ assetIds: ['fast'] })))).row.duration_s).toBe(5); // a 97 fps clip passes too: the worker sends it at 30 fps (slowFastClip)
   });
 
   test("queues a product swap with its exact prompt, the clip then the photo as its inputs, priced on the clip's seconds alone", async () => {
