@@ -278,6 +278,7 @@ button.primary:hover:not(:disabled), .runbar button.primary.run:hover:not(:disab
     dialog.modal:not(.jobs-drawer)[open], dialog.modal:not(.jobs-drawer)[open]::backdrop { opacity: 0; }
   }
   .toast { animation: toast-in var(--dur-base) var(--ease-out); }
+  .changelog-tip { animation: toast-in var(--dur-base) var(--ease-out); } /* the new-feature card rises in as a toast does */
   /* A tool page's tab panel fades in as it shows: a switched-in child mounts, a panel leaving [hidden] restarts its children's animation. Opacity only,
      after the switch, so nothing waits or moves; :where() keeps a child's own animation on top. */
   :where([role='tabpanel'] > :not(dialog)) { animation: panel-in var(--dur-fast) ease-out; }
@@ -397,7 +398,6 @@ body:has(.imagebar) .changelog-tip { top: calc(57px + 8px); bottom: auto; }
 @media (min-width: 1024px) { body:has(.imagebar) .changelog-tip { top: 16px; } }
 body:has(:is(.rating-card, .zip-float)) .changelog-tip { display: none; } /* one card in that corner at a time; it shows again once the other goes */
 @media (max-width: 639.98px) { .content:has(> .changelog-tip) .frame { padding-bottom: calc(160px + env(safe-area-inset-bottom)); } } /* the page's last control scrolls clear of it, as under the rating sheet */
-@media (prefers-reduced-motion: no-preference) { .changelog-tip { animation: toast-in var(--dur-base) var(--ease-out); } }
 .changelog-tip > svg { flex: none; margin-top: 2px; color: var(--link); }
 .changelog-tip-text { flex: 1; min-width: 0; font-size: 14px; line-height: 20px; }
 .changelog-tip-text strong { display: block; overflow-wrap: anywhere; }
