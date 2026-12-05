@@ -170,7 +170,7 @@ describe('Smart Remake cuts and joins', () => {
       const allCuts = join(dir, 'cut-all.mp4');
       await concatClips([red, blue, green], allCuts, { audio: true, fade: 0.3, cuts: [true, true], timeoutMs: 60_000 });
       expect(Math.abs((await lengths(allCuts)).video - 6)).toBeLessThanOrEqual(0.1);
-    });
+    }, 30_000); // three clips made, two joins and five frame reads
   });
 
   test('kills the join at its timeout', async () => {
