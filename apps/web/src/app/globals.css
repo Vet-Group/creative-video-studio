@@ -3475,9 +3475,10 @@ dialog.modal.compare-two { width: min(1100px, calc(100vw - 32px)); max-width: no
 .imagebar-chips > .run { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; margin: 0 0 0 auto; padding: 0 20px; border: 0; border-radius: 999px; font-size: 14px; line-height: 21px; font-weight: 500; white-space: nowrap; transition: box-shadow var(--dur-base) var(--ease-out), scale var(--dur-fast) var(--ease-out); }
 /* Not ready: the neutral grey of the other tools' Run (.runbar), not the brand red at half strength. */
 /* The more-options pill sits at the right beside Run, so the value pills filling in after the model list (ratio, resolution) do not push it along the row;
-   Run keeps the width of its "loading" label, so the price that replaces it does not move the pill either. */
+   from 1280 px Run keeps the width of its "loading" label, so the price that replaces it does not move the pill either (below that the model's name needs the room). */
 .imagebar-chips > .imagebar-more { margin-left: auto; }
-.imagebar-chips > .imagebar-more + .run { min-width: 11rem; margin-left: 0; }
+.imagebar-chips > .imagebar-more + .run { margin-left: 0; }
+@media (min-width: 1280px) { .imagebar-chips > .imagebar-more + .run { min-width: 11rem; } }
 .imagebar-chips > .run:disabled { background: var(--fill); color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--border-strong); opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .imagebar-chips > .run { transition: none; } }
 /* The other options: the store and its brand kit, the saved settings at the right, then the folded sent prompt on a row of its own (its text scrolling once open). */
