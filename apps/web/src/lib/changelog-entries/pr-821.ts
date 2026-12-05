@@ -9,6 +9,6 @@ export default {
     'Ở những chỗ nối đó video chuyển thẳng sang cảnh sau; các mô hình khác vẫn mờ chuyển 0,3 giây như trước.',
   ],
   href: '/apps/storyboard-video',
-  prs: [820],
+  prs: [821],
   audience: 'all',
 } satisfies ChangeEntry;
