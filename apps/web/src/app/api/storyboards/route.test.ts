@@ -464,10 +464,11 @@ describe('POST /api/storyboards/:id/render', () => {
     }
   });
 
-  test('on a model that takes an end frame each clip but the last ends on the copy the next clip starts from; a retry keeps it, a fresh clip ends on a new copy of the next still', async () => {
+  test('on a model that starts on the still and takes an end frame each clip but the last ends on the copy the next clip starts from; a retry keeps it, a fresh clip ends on a new copy of the next still', async () => {
     await pool.query(
       `insert into model_configs (id, provider, endpoint, label, ratios, durations_sec, max_images, output_resolution, usd_per_second, sources, enabled) values
-         ('sb-end', 'fal', 'fal-ai/bytedance/seedance/v1.5/pro/image-to-video', 'Ends', '{9:16}', '{5}', 1, '720p', 0.05, '{}', true)`,
+         ('sb-end', 'fal', 'fal-ai/bytedance/seedance/v1.5/pro/image-to-video', 'Ends', '{9:16}', '{5}', 1, '720p', 0.05, '{}', true),
+         ('sb-ref', 'fal', 'minimax/h3-max/reference-to-video', 'Ref', '{9:16}', '{5}', 1, '720p', 0.05, '{}', true)`,
     );
     try {
       const { id, keys } = await board({ model: 'sb-end' });
@@ -486,8 +487,13 @@ describe('POST /api/storyboards/:id/render', () => {
       const fresh = (await jobsOf(id)).at(-1)!;
       const end = (await pool.query(`select owner_id, kind, mime from assets where id = $1`, [fresh.params.endAssetId])).rows[0];
       expect([fresh.retry_of, end, fresh.params.endAssetId === starts[1]]).toEqual([null, { owner_id: userId, kind: 'input', mime: 'image/png' }, false]);
+
+      // A reference model takes an end frame but not its still as the first frame: its clips keep the crossfade.
+      const ref = await board({ model: 'sb-ref' });
+      expect((await doRender(ref.id, { rev: 0, maxUsd: 10 })).status).toBe(201);
+      expect((await jobsOf(ref.id)).map((j) => [j.model, j.params.endAssetId])).toEqual(Array(3).fill(['sb-ref', undefined]));
     } finally {
-      await pool.query(`update model_configs set enabled = false where id = 'sb-end'`);
+      await pool.query(`update model_configs set enabled = false where id in ('sb-end', 'sb-ref')`);
     }
   });
 });
