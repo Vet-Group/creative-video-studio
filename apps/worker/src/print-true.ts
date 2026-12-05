@@ -14,55 +14,82 @@ export interface PrintTrueOptions {
 
 /** The share of the picture a green area must cover to be taken as the print area. */
 export const MIN_AREA = 0.01;
+/** The largest scene or design sharp decodes here (the web app's upload limit), so a huge file fails instead of taking the worker's memory. */
+const MAX_INPUT_PIXELS = 40_000_000;
 
 type Raw = { data: Buffer; width: number; height: number };
 
 /** A pixel is the key when its green clearly beats red and blue. */
 const isKey = (r: number, g: number, b: number): boolean => g > 50 && g - Math.max(r, b) > 40;
+/** The painted key itself, far greener than a plant or a green object in the scene. */
+const PURE = 100;
+/** A pure-key area this share of the largest one is the same print area split by a fold or a deep shadow, so it is printed too. */
+const SPLIT = 0.05;
+/** A hole this share of the area is a highlight or a shadow on it; a bigger one is something standing on it (a table on the rug), which keeps its own pixels. */
+const HOLE = 0.05;
 
-/** The largest 4-connected key area with its holes (highlights, deep shadows) filled, as 0/1 per pixel. */
-export function keyMask({ data, width, height }: Raw): Uint8Array {
-  const n = width * height;
-  const key = new Uint8Array(n);
-  for (let i = 0; i < n; i++) key[i] = isKey(data[i * 3]!, data[i * 3 + 1]!, data[i * 3 + 2]!) ? 1 : 0;
-  // Largest component.
+/** Labels the 4-connected areas where `inside` holds; returns each pixel's label (0 = none) and each label's pixel list's size and summed purity. */
+function components(n: number, width: number, inside: (i: number) => boolean, purity: (i: number) => number) {
   const label = new Int32Array(n);
   const queue = new Int32Array(n);
-  let best = 0, bestSize = 0, next = 0;
+  const sizes: number[] = [0], pure: number[] = [0];
   for (let s = 0; s < n; s++) {
-    if (!key[s] || label[s]) continue;
-    next++;
-    let head = 0, tail = 0, size = 0;
+    if (label[s] || !inside(s)) continue;
+    const id = sizes.length;
+    let head = 0, tail = 0, size = 0, sum = 0;
     queue[tail++] = s;
-    label[s] = next;
+    label[s] = id;
     while (head < tail) {
       const p = queue[head++]!;
       size++;
+      sum += purity(p);
       const x = p % width;
-      for (const q of [p - width, p + width, x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1]) {
-        if (q >= 0 && q < n && key[q] && !label[q]) { label[q] = next; queue[tail++] = q; }
-      }
+      const visit = (q: number) => { if (!label[q] && inside(q)) { label[q] = id; queue[tail++] = q; } };
+      if (p >= width) visit(p - width);
+      if (p < n - width) visit(p + width);
+      if (x > 0) visit(p - 1);
+      if (x < width - 1) visit(p + 1);
     }
-    if (size > bestSize) { bestSize = size; best = next; }
+    sizes.push(size);
+    pure.push(sum / size);
   }
+  return { label, sizes, pure };
+}
+
+/**
+ * The print area as 0/1 per pixel: the largest 4-connected key area, with any other area of painted key at least SPLIT of its size (the same area cut by a fold), and the
+ * small holes in it (highlights, deep shadows) filled.
+ */
+export function keyMask({ data, width, height }: Raw): Uint8Array {
+  const n = width * height;
+  const purity = (i: number) => data[i * 3 + 1]! - Math.max(data[i * 3]!, data[i * 3 + 2]!);
+  const key = components(n, width, (i) => isKey(data[i * 3]!, data[i * 3 + 1]!, data[i * 3 + 2]!), purity);
+  // The largest area of painted key; a plant or a green object bigger than it is not the print area. A scene with no painted key falls back to its largest green area.
+  let best = 0;
+  for (let id = 1; id < key.sizes.length; id++) if (key.pure[id]! >= PURE && key.sizes[id]! > key.sizes[best]!) best = id;
+  if (!best) for (let id = 1; id < key.sizes.length; id++) if (key.sizes[id]! > key.sizes[best]!) best = id;
   const mask = new Uint8Array(n);
-  for (let i = 0; i < n; i++) mask[i] = best && label[i] === best ? 1 : 0;
-  // Fill holes: whatever outside pixel the border cannot reach is inside the area.
-  const outside = new Uint8Array(n);
-  let head = 0, tail = 0;
-  const seed = (p: number) => { if (!mask[p] && !outside[p]) { outside[p] = 1; queue[tail++] = p; } };
-  for (let x = 0; x < width; x++) { seed(x); seed(n - width + x); }
-  for (let y = 0; y < height; y++) { seed(y * width); seed(y * width + width - 1); }
-  while (head < tail) {
-    const p = queue[head++]!;
-    const x = p % width;
-    if (p >= width) seed(p - width);
-    if (p < n - width) seed(p + width);
-    if (x > 0) seed(p - 1);
-    if (x < width - 1) seed(p + 1);
+  if (!best) return mask;
+  const kept = key.sizes.map((size, id) => id === best || (size >= SPLIT * key.sizes[best]! && key.pure[id]! >= PURE));
+  let area = 0;
+  for (let i = 0; i < n; i++) if (kept[key.label[i]!] && key.label[i]) { mask[i] = 1; area++; }
+  // Holes: areas outside the mask that the picture's border cannot reach; only the small ones are part of the print area.
+  const holes = components(n, width, (i) => !mask[i], () => 0);
+  const open = new Set<number>();
+  for (let x = 0; x < width; x++) { open.add(holes.label[x]!); open.add(holes.label[n - width + x]!); }
+  for (let y = 0; y < height; y++) { open.add(holes.label[y * width]!); open.add(holes.label[y * width + width - 1]!); }
+  for (let i = 0; i < n; i++) {
+    const h = holes.label[i]!;
+    if (h && !open.has(h) && holes.sizes[h]! < HOLE * area) mask[i] = 1;
   }
-  for (let i = 0; i < n; i++) if (!outside[i]) mask[i] = 1;
   return mask;
+}
+
+/** Whether painted key the mask left out covers more than 0.3% of the picture: printing would deliver a picture with a green patch. */
+export function keyLeftOut({ data, width, height }: Raw, mask: Uint8Array): boolean {
+  let left = 0;
+  for (let i = 0; i < width * height; i++) if (!mask[i] && data[i * 3 + 1]! > 150 && data[i * 3 + 1]! - Math.max(data[i * 3]!, data[i * 3 + 2]!) >= PURE) left++;
+  return left > 0.003 * width * height;
 }
 
 type Pt = [number, number];
@@ -172,15 +199,25 @@ function sample(d: Raw & { channels: number }, u: number, v: number, out: number
 
 /** The scene with the design printed in its green area, as a PNG. Throws when the scene has no green area big enough. */
 export async function printTrue(scene: Buffer, design: Buffer, { shape, displace = 0 }: PrintTrueOptions): Promise<Buffer> {
-  const s = await sharp(scene).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const s = await sharp(scene, { limitInputPixels: MAX_INPUT_PIXELS }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const raw: Raw = { data: s.data, width: s.info.width, height: s.info.height };
   const { width, height } = raw;
   const n = width * height;
   const mask = keyMask(raw);
-  let area = 0;
-  for (let i = 0; i < n; i++) area += mask[i]!;
+  let area = 0, x0 = width, x1 = 0, y0 = height, y1 = 0;
+  for (let i = 0; i < n; i++) {
+    if (!mask[i]) continue;
+    area++;
+    const x = i % width, y = (i - x) / width;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
   if (area < MIN_AREA * n) throw new Error('the scene has no green print area');
-  const dd = await sharp(design).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  if (keyLeftOut(raw, mask)) throw new Error('part of the green print area is cut off from the rest');
+  // The design at about the area's own size, upright (EXIF), resized by sharp (filtered and alpha-aware), so fine lines survive and a huge print file costs no memory.
+  const side = Math.ceil(Math.max(x1 - x0, y1 - y0) * 1.5) + 1;
+  const dd = await sharp(design, { limitInputPixels: MAX_INPUT_PIXELS }).rotate().resize(side, side, { fit: 'inside', withoutEnlargement: true }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  // Premultiplied, so sampling between an opaque pixel and a transparent one does not pull in the transparent pixel's hidden colour (a dark fringe).
+  for (let i = 0; i < dd.data.length; i += 4) for (let c = 0; c < 3; c++) dd.data[i + c] = Math.round((dd.data[i + c]! * dd.data[i + 3]!) / 255);
   const d = { data: dd.data, width: dd.info.width, height: dd.info.height, channels: 4 };
   const { map, aspect: measured } = areaMapping(mask, width, shape);
   const designAspect = d.width / d.height;
@@ -233,7 +270,7 @@ export async function printTrue(scene: Buffer, design: Buffer, { shape, displace
     let pr = 255, pg = 255, pb = 255;
     if (sample(d, du, dv, px)) {
       const da = px[3]! / 255;
-      pr = px[0]! * da + 255 * (1 - da); pg = px[1]! * da + 255 * (1 - da); pb = px[2]! * da + 255 * (1 - da);
+      pr = px[0]! + 255 * (1 - da); pg = px[1]! + 255 * (1 - da); pb = px[2]! + 255 * (1 - da); // premultiplied over the white product
     }
     const shade = Math.min(1.08, g / bright);
     // Where the green washed out to white (a gloss highlight), the highlight stays over the print.
@@ -264,11 +301,11 @@ export function areaWords(aspect: number): string {
 export const PRINT_TRUE_PRODUCTS: Record<string, PrintTrueOptions & { scene: (area: string) => string }> = {
   'round-rug': {
     shape: 'ellipse',
-    scene: () => `A realistic product photo of a round rug lying flat on a wooden floor in a cozy living room, seen from slightly above. The whole round face of the rug is ${KEY}; only its thin edge binding is white.`,
+    scene: () => `A realistic product photo of a round rug lying flat on a wooden floor in a cozy living room, seen from slightly above, with nothing standing or lying on the rug. The whole round face of the rug is ${KEY}; only its thin edge binding is white.`,
   },
   canvas: {
     shape: 'quad',
-    scene: (area) => `A realistic product photo of a ${area} stretched canvas print hanging on a plain wall above a console table in soft natural light. The whole front face of the canvas is ${KEY}; its sides are white.`,
+    scene: (area) => `A realistic product photo of a ${area} stretched canvas print hanging on a plain wall above a console table in soft natural light, with nothing in front of it. The whole front face of the canvas is ${KEY}; its sides are white.`,
   },
   tshirt: {
     shape: 'quad',
@@ -302,9 +339,9 @@ export function createPrintTrue(provider: ImageProvider, readAsset: (id: string)
     async prepare(req: ImageSubmitRequest, designId: string, product: string): Promise<() => Promise<{ providerJobId: string }>> {
       const p = Object.hasOwn(PRINT_TRUE_PRODUCTS, product) ? PRINT_TRUE_PRODUCTS[product] : undefined;
       if (!p) throw new Error(`${product} is not printed from the design file`);
-      const { width, height } = await sharp(await readAsset(designId)).metadata();
+      const { width, height, orientation } = await sharp(await readAsset(designId)).metadata();
       if (!width || !height) throw new Error('the design is not an image');
-      const prompt = p.scene(areaWords(width / height)) + SCENE_TAIL;
+      const prompt = p.scene(areaWords((orientation ?? 1) >= 5 ? height / width : width / height)) + SCENE_TAIL; // EXIF 5-8 turn the picture a quarter
       return async () => {
         const { providerJobId } = await provider.submit({ ...req, prompt, imageUrls: [] });
         return { providerJobId: `${PRINT_TRUE_JOB}${designId}:${product}:${providerJobId}` };

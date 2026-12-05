@@ -42,6 +42,16 @@ describe('keyMask', () => {
     expect(m[2 * S + 2]).toBe(0); // the speck
     expect(m[20 * S + 100]).toBe(0);
   });
+
+  test('keeps something standing on the area (a big hole) out of it, and takes both halves of an area a dark fold cuts in two', async () => {
+    const table = await scene((x, y) => (inSquare(x, y) ? (x >= 80 && x < 120 && y >= 80 && y < 120 ? [110, 70, 40] : GREEN) : undefined));
+    let { data, info } = await sharp(table).raw().toBuffer({ resolveWithObject: true });
+    expect(keyMask({ data, width: info.width, height: info.height })[100 * S + 100]).toBe(0); // 16% of the area
+    const folded = await scene((x, y) => (inSquare(x, y) ? (x >= 98 && x < 102 ? [20, 30, 20] : GREEN) : undefined));
+    ({ data, info } = await sharp(folded).raw().toBuffer({ resolveWithObject: true }));
+    const m = keyMask({ data, width: info.width, height: info.height });
+    expect([m[100 * S + 60], m[100 * S + 140]]).toEqual([1, 1]);
+  });
 });
 
 describe('printTrue', () => {
@@ -80,6 +90,38 @@ describe('printTrue', () => {
   test('refuses a rotated area whose corners repeat, rather than printing NaNs', async () => {
     const diamond = await scene((x, y) => (Math.abs(x - 100) + Math.abs(y - 100) <= 50 ? GREEN : undefined));
     await expect(printTrue(diamond, await quadrants(), { shape: 'quad' })).rejects.toThrow('no clear four corners');
+  });
+
+  test('refuses a scene whose painted green is left partly outside the area, rather than delivering a green patch', async () => {
+    const two = await scene((x, y) => (inSquare(x, y) || (x >= 160 && x < 172 && y >= 10 && y < 22) ? GREEN : undefined)); // 144 px: under SPLIT of the area, over 0.3% of the picture
+    await expect(printTrue(two, await quadrants(), { shape: 'quad' })).rejects.toThrow('cut off');
+  });
+
+  test('prints a design far bigger than the area from a filtered copy: thin lines read as grey, not dropped', async () => {
+    const lines = Buffer.alloc(2000 * 2000 * 3, 255);
+    for (let x = 0; x < 2000; x += 5) for (let y = 0; y < 2000; y++) lines.set([0, 0, 0], (y * 2000 + x) * 3);
+    const design = await sharp(lines, { raw: { width: 2000, height: 2000, channels: 3 } }).png().toBuffer();
+    const out = await printTrue(await scene((x, y) => (inSquare(x, y) ? GREEN : undefined)), design, { shape: 'quad' });
+    const row = await Promise.all([60, 75, 90, 105, 120, 135].map((x) => pixel(out, x, 100)));
+    for (const [r] of row) {
+      expect(r).toBeGreaterThan(150); // about 80% white
+      expect(r).toBeLessThan(240);
+    }
+  });
+
+  test('takes the painted green as the area even beside a bigger plant-green object, which it leaves as it is', async () => {
+    const plant = await scene((x, y) => (x >= 100 && x < 180 && y >= 100 && y < 180 ? GREEN : x >= 5 && x < 95 && y >= 5 && y < 95 ? [30, 100, 40] : undefined));
+    const out = await printTrue(plant, await quadrants(), { shape: 'quad' });
+    near(await pixel(out, 50, 50), [30, 100, 40], 0);
+    near(await pixel(out, 115, 115), [220, 0, 0]);
+  });
+
+  test('prints a transparent design’s edge without a dark fringe', async () => {
+    const raw = Buffer.alloc(100 * 100 * 4); // left half opaque white, right half transparent black
+    for (let y = 0; y < 100; y++) for (let x = 0; x < 50; x++) raw.set([255, 255, 255, 255], (y * 100 + x) * 4);
+    const design = await sharp(raw, { raw: { width: 100, height: 100, channels: 4 } }).png().toBuffer();
+    const out = await printTrue(await scene((x, y) => (inSquare(x, y) ? GREEN : undefined)), design, { shape: 'quad' });
+    for (let x = 95; x <= 105; x++) near(await pixel(out, x, 100), [255, 255, 255], 6);
   });
 
   test('refuses a scene with no green print area', async () => {
