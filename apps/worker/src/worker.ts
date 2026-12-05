@@ -292,7 +292,8 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
           log(`enhance ${jobId}, sending the prompt as written`, e);
         }
       }
-      job.prompt = job.enhanced_prompt ?? job.prompt;
+      // Only Enhance's brief replaces the prompt: a printed mockup keeps its scene prompt there too, which its retry copies but prepare writes again.
+      job.prompt = (job.enhance && job.enhanced_prompt) || job.prompt;
       const prepared = await (async () => {
         // The adapters upload the images themselves (B.2); until then the URL only names the asset.
         const imageUrls = (job.input_asset_ids as string[]).map((a) => `asset://${a}`);

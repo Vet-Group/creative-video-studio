@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Chat } from '@cvs/core/analysis/translate';
 import { bookLlm, withTransaction } from '@cvs/core/ledger';
+import { startsOnImage } from '@cvs/core/providers/fal';
 import { clipReady as ready, effectiveClips, rewriteScene, type StoryboardScene, writeStoryboard } from '@cvs/core/storyboard';
 import { COMPRESS_TIMEOUT_MS, concatClips, stillSlot } from './media';
 import { MOCK_FAIL } from './mock-provider';
@@ -185,7 +186,7 @@ export async function runStoryboardJoin(pool: Pool, id: string, signal?: AbortSi
     }
     const out = join(dir, 'storyboard.mp4');
     // A clip that ends on the next scene's still flows into the next clip when that one starts on the still (a retry may run on a reference twin): that join is a cut.
-    await stillSlot(() => concatClips(files, out, { audio: true, fade: JOIN_FADE_S, cuts: clips.map((c, k) => c!.endFrame && !!clips[k + 1]?.startsOnImage), signal, timeoutMs }));
+    await stillSlot(() => concatClips(files, out, { audio: true, fade: JOIN_FADE_S, cuts: clips.map((c, k) => c!.endFrame && startsOnImage(clips[k + 1]?.endpoint ?? '')), signal, timeoutMs }));
     outputId = await storeVideo(pool, seams.write ?? putObject, b, out, `storyboard-${id.slice(0, 8)}.mp4`);
     const done = await pool.query(
       `update storyboards set status = 'succeeded', output_asset_id = $2, output_clip_ids = $3, error = null, status_at = now(), finished_at = now() where id = $1 and status = 'joining'`,

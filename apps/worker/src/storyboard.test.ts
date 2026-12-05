@@ -162,7 +162,7 @@ describe('join', () => {
     };
     const { id } = await rendering(async (b) => [await clip(b, { end: 'still-2' }), await clip(b, { model: onImage }), await clip(b)]);
     expect((await effectiveClips(pool, id)).clips.map((c) => c?.endFrame)).toEqual([true, false, false]);
-    expect((await effectiveClips(pool, id)).clips[1]?.startsOnImage).toBe(true);
+    expect((await effectiveClips(pool, id)).clips[1]?.endpoint).toBe(models.find((m) => m.id === onImage)!.endpoint);
     expect(Math.abs((await seconds(id)) - 2.7)).toBeLessThanOrEqual(0.15); // three 1 s clips: a cut, then one 0.3 s crossfade
     // the next clip on a reference model does not start on the still: both joins crossfade
     const twin = await rendering(async (b) => [await clip(b, { end: 'still-2' }), await clip(b, { model: reference }), await clip(b)]);

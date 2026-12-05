@@ -497,6 +497,17 @@ describe('Enhance', () => {
     expect((await job(failed)).enhanced_prompt).toBeNull();
     for (const id of [failed, off]) expect((await costs(id)).map((r) => r.kind)).not.toContain('llm');
   });
+
+  test('with Enhance off a stored brief (a printed mockup’s scene prompt, copied by a retry) is not sent', async () => {
+    const prompts = await startWithEnhance(async () => {
+      throw new Error('never called');
+    });
+    const id = await newJob('u1', { prompt: 'kept as written' });
+    await pool.query(`update jobs set enhanced_prompt = 'a scene with a green print area' where id = $1`, [id]);
+    await send(id, 'u1');
+    await waitFor('the job to succeed', async () => (await status(id)) === 'succeeded');
+    expect(prompts).toEqual(['kept as written']);
+  });
 });
 
 describe('native audio', () => {
@@ -1399,6 +1410,29 @@ describe('image jobs', () => {
     await waitFor('the job to succeed', async () => (await status(id)) === 'succeeded');
     expect(requests[0]!.imageUrls).toEqual(inputs.map((a) => `asset://${a}`));
     expect(requests[0]!.ratio, `input ${kept}`).toBe('3:4');
+  });
+
+  test('a printed mockup keeps the scene prompt it sent as the job’s sent prompt, and its own prompt as written', async () => {
+    const design = randomUUID();
+    await putObject(`assets/${design}`, await sharp({ create: { width: 400, height: 400, channels: 3, background: '#c33' } }).png().toBuffer(), 'image/png');
+    await pool.query(`insert into assets (id, owner_id, kind, s3_key, filename, mime, bytes, workspace_id) values ($1, 'u1', 'input', $2, 'd.png', 'image/png', 1, 'ws_vet')`, [design, `assets/${design}`]);
+    const id = randomUUID();
+    await pool.query(
+      `insert into jobs (id, user_id, team_id, feature, model, provider, prompt, aspect, duration_s, params, input_asset_ids, workspace_id)
+       values ($1, 'u1', 'team-unassigned', 'mockup_pack', 'mock-image', 'mock', 'p', '1:1', 0, '{"resolution": "1K", "product": "canvas"}', $2, 'ws_vet')`,
+      [id, [design]],
+    );
+    await withTransaction(pool, (tx) => reserve(tx, id, '0.1500'));
+    // The scene the model draws: a grey room with a green print area for the design.
+    const green = await sharp({ create: { width: 300, height: 300, channels: 3, background: '#00ff00' } }).png().toBuffer();
+    const scene = await sharp({ create: { width: 600, height: 600, channels: 3, background: '#888' } }).composite([{ input: green, left: 150, top: 150 }]).png().toBuffer();
+    const requests: ImageSubmitRequest[] = [];
+    await startImages(recording(requests, async () => `data:image/png;base64,${scene.toString('base64')}`));
+    await send(id, 'u1');
+    await waitFor('the job to succeed', async () => (await status(id)) === 'succeeded');
+    expect(requests[0]!.imageUrls).toEqual([]);
+    const j = await job(id);
+    expect([j.prompt, j.enhanced_prompt, j.enhance]).toEqual(['p', requests[0]!.prompt, false]);
   });
 
   describe('the product check', () => {
