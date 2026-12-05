@@ -142,6 +142,8 @@ test('a member marks an entry helpful or not, a "not helpful" note goes to the f
   const entry = page.locator('.changelog-entry').first();
   const yes = entry.getByRole('button', { name: 'Hữu ích', exact: true });
   const no = entry.getByRole('button', { name: 'Chưa hữu ích' });
+  // An Admin's list can start with an Admin-only entry, so the counts are read on this entry by its id.
+  const entryId = await entry.getAttribute('id');
   await yes.click();
   await expect(yes).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
@@ -160,7 +162,7 @@ test('a member marks an entry helpful or not, a "not helpful" note goes to the f
   await page.context().clearCookies();
   await signIn(page, 'admin');
   await page.goto('/changelog');
-  await expect(page.locator('.changelog-entry').first().locator('.changelog-vote-counts')).toHaveText(/0 hữu ích · [1-9]\d* chưa/);
+  await expect(page.locator(`.changelog-entry[id="${entryId}"] .changelog-vote-counts`)).toHaveText(/0 hữu ích · [1-9]\d* chưa/);
 });
 
 test('a feature that just went live shows a one-time card on its page, which leads to its entry and stays closed once closed', async ({ page }) => {

@@ -73,7 +73,9 @@ The 428 `summary` shows the body's top-level fields so a human can check what wi
 
 **Paid creates** (`POST /api/jobs`, `/api/remakes`, `/api/analyses`, `/api/suggestions`, and `/api/custom-apps/<id>/run`, which goes through
 `/api/jobs`) check their own confirm. Their 428 also carries `estimateUsd` (null for analyses and suggestions, which have no upfront price) and
-`tokenMonth: { usedUsd }`, the connection's spend this month. Nothing is written by a dry run.
+`tokenMonth: { usedUsd }`, the connection's spend this month. Nothing is written by a dry run. The confirmed price is the model's: the
+automatic quality check of an image (about $0.001, an LLM call) is booked on the job after it and is not in `estimateUsd`, but it counts in the
+connection's spend like the rest.
 
 **The storyboard app** (`/api/storyboards/**`, REST only, no MCP tools; owner decision 2026-12-05). Its paid writes confirm themselves the
 same way: `POST /api/storyboards/<id>/render` (`estimateUsd` is the total of every clip), `/seamless`, `/images` (every image it makes) and
@@ -90,7 +92,8 @@ connection's 120 requests a minute, but each job is held to its share of the con
 refused with 409 `confirm_stale` and its `estimateUsd`, with nothing reserved, and the route returns that refusal when no job was made. A resend of
 a confirm that was spent replays the first answer's status with `{ id }`, the board's id: read the board (`GET /api/storyboards/<id>`) for what was
 made, also when no job was made. The other writes (`PATCH`/`DELETE /api/storyboards/<id>`, `/join`) take the generic confirm. The clips and
-images are the connection's spend; the AI script writes are booked to the member, not to the connection (a board has no connection column).
+images are the connection's spend, and so are the AI script writes of a board the connection started (`storyboards.api_token_id`, as an
+analysis's); a board started on the web books its script writes to the member, also when an agent rewrites it.
 
 Writes that need no confirm: `POST /api/assets`, `/api/assets/presign-video`, `/api/assets/finalize-video` (uploads cost nothing),
 `POST /api/jobs/<id>/cancel`, and `POST /api/library/zip`, `/api/library/lookbook` (reads sent as POST). Matched by exact method and route,

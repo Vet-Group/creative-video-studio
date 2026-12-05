@@ -958,6 +958,8 @@ export const storyboards = pgTable(
     renderedAt: tstz('rendered_at'),
     finishedAt: tstz('finished_at'),
     deletedAt: tstz('deleted_at'),
+    /** The agent connection that started the board: its writer calls count on that connection (core ledger.ts bookLlm). */
+    apiTokenId: apiTokenId(),
   },
   (t) => [
     index('storyboards_user_id_created_at_idx').on(t.userId, t.createdAt),

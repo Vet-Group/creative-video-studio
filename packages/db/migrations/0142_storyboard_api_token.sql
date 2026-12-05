@@ -1,0 +1,3 @@
+-- The agent connection that started a storyboard (api/storyboards POST), so its writer calls are booked on that connection and count on its monthly limit, as an analysis's are (0127).
+ALTER TABLE "storyboards" ADD COLUMN "api_token_id" text;--> statement-breakpoint
+ALTER TABLE "storyboards" ADD CONSTRAINT "storyboards_api_token_id_api_tokens_id_fk" FOREIGN KEY ("api_token_id") REFERENCES "public"."api_tokens"("id") ON DELETE restrict ON UPDATE no action;

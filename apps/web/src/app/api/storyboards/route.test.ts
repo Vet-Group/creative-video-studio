@@ -1014,6 +1014,12 @@ describe('an agent connection (Connect AI, owner decision 2026-12-05)', () => {
     const { id } = (await made.json()) as { id: string };
     const again = await list.POST(bearer('/api/storyboards', body, a.token, d.confirmToken));
     expect([again.status, await again.json(), await boards()]).toEqual([201, { id }, n + 1]);
+    // The board names the connection, so its writer calls count on that connection's monthly limit; a board made on the web names none.
+    const { bookLlm } = await import('@cvs/core/ledger');
+    const web = await board();
+    for (const b of [id, web.id]) expect(await bookLlm(pool, { storyboard: b, step: 'write' }, { costUsd: 0.004, provider: 'fal', model: 'google/gemini-2.5-flash' })).toBe(true);
+    const booked = await pool.query(`select ref, api_token_id from cost_entries where ref in ($1, $2) order by ref = $1 desc`, [`llm:storyboard:${id}:write`, `llm:storyboard:${web.id}:write`]);
+    expect(booked.rows.map((r) => r.api_token_id)).toEqual([a.id, null]);
   });
 
   test('a read-only connection reads a board and is refused every storyboard write', async () => {
