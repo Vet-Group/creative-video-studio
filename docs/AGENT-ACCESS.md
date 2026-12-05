@@ -81,7 +81,8 @@ same way: `POST /api/storyboards/<id>/render` (`estimateUsd` is the total of eve
 `/api/storyboards/<id>/rewrite` (`estimateUsd` null, as an analysis). The price is read and confirmed before the board changes, so a dry run or a
 `confirm_stale` leaves the board's `status` and `rev` as they were and the confirmed resend is the same body. On render and seamless the caps,
 the claim of the board and the confirm are one transaction: a send refused there (the board changed, a still is being made, a cap is full, the
-price changed) does not spend the confirm. The first `/images` call on a new board makes scene 1's image only (the other scenes wait, so they
+price changed) does not spend the confirm. On create and rewrite a 503 because the AI script could not be queued releases the confirm, as
+`/api/analyses` does (after a failed rewrite, read the board for its new `rev` first). The first `/images` call on a new board makes scene 1's image only (the other scenes wait, so they
 match its person and setting); once it is done, the agent reads the board and calls `/images` again with the new `rev` and a new dry run.
 
 The jobs such a write makes go through `/api/jobs` (caps, ledger, audit) without a confirm of their own and without counting against the

@@ -50,6 +50,8 @@ export async function POST(request: Request, { params }: RouteContext) {
         where id = $1 and status = 'writing'`,
       [id],
     );
+    // The confirm is not spent, as for an analysis; the board moved on to a new rev, so the agent reads it and confirms again.
+    if (agent?.confirm) await pool.query('delete from agent_confirms where nonce = $1', [agent.confirm.nonce]);
     return refuse('Chưa gửi được yêu cầu viết lại. Hãy thử lại.', 503);
   }
   return Response.json(await boardView(pool, (await ownBoard(pool, id, userId, g.workspaceId))!, await falBalance()));

@@ -18,9 +18,9 @@ delete process.env.REA_REMAKE_ENABLED;
 
 const { auth, pool } = await import('@/lib/auth');
 const { newPat } = await import('@/lib/agent-access');
-const { stopBoss } = await import('@/lib/queue');
+const { boss, stopBoss } = await import('@/lib/queue');
 const { bucketName, deleteObject, ensureBucket, putObject, s3 } = await import('@/lib/storage');
-const { IMAGES_FULL, MODEL_OFF, patchScene, sceneImageModel, STALE } = await import('@/lib/storyboard');
+const { IMAGES_FULL, MODEL_OFF, patchScene, sceneImageModel, STALE, writesToday } = await import('@/lib/storyboard');
 const { falBalance } = await import('@/lib/provider-credit');
 const { CAP_MESSAGES } = await import('@/lib/caps');
 const { STORYBOARD_ANCHOR, STORYBOARD_KEEP, STORYBOARD_WRITES_PER_DAY } = await import('@cvs/core/storyboard');
@@ -1178,5 +1178,49 @@ describe('an agent connection (Connect AI, owner decision 2026-12-05)', () => {
     const { confirmToken } = (await (await send()).json()) as Dry;
     await both(() => send(confirmToken), id);
     expect(await jobsOf(id)).toHaveLength(4);
+  });
+
+  const createBody = { idea: 'a hoodie for an agent, again', productAssetId: 'prod', aspect: '9:16' };
+  const boards = async () => (await pool.query('select count(*)::int as n from storyboards where user_id = $1', [userId])).rows[0].n as number;
+
+  test('a new board whose write cannot be queued is 503 and leaves its confirm unspent, as an analysis does: the resend writes a new board', async () => {
+    const a = await pat();
+    const create = (confirm?: string) => list.POST(bearer('/api/storyboards', createBody, a.token, confirm));
+    const { confirmToken } = (await (await create()).json()) as Dry;
+    const send = vi.spyOn(await boss(), 'send').mockRejectedValueOnce(new Error('queue down'));
+    try {
+      const n = await boards();
+      const lost = await create(confirmToken);
+      expect(lost.status).toBe(503);
+      expect((await pool.query('select 1 from agent_confirms where nonce = $1', [confirmToken.split('.')[0]])).rowCount).toBe(0);
+      const again = await create(confirmToken);
+      expect([again.status, again.headers.get('x-cvs-replay')]).toEqual([201, null]);
+      const { id } = (await again.json()) as { id: string };
+      expect((await boardOf(id)).status).toBe('writing');
+      expect([send.mock.calls.length, await boards()]).toEqual([2, n + 2]);
+    } finally {
+      send.mockRestore();
+    }
+  });
+
+  test("two sends of one create confirm at the day's last write give one board and one replay", async () => {
+    const a = await pat();
+    const create = (confirm?: string) => list.POST(bearer('/api/storyboards', createBody, a.token, confirm));
+    const { confirmToken } = (await (await create()).json()) as Dry;
+    // Fill the member's day to one write left with boards still writing (booked writes are append-only), failed afterwards with the new board.
+    const since = (await pool.query('select now() as t')).rows[0].t as Date;
+    const left = STORYBOARD_WRITES_PER_DAY - 1 - (await writesToday(pool, userId));
+    for (let i = 0; i < left; i++) await board({ status: 'writing', scenes: 0 });
+    try {
+      const n = await boards();
+      const answers = await Promise.all([create(confirmToken), create(confirmToken)]);
+      expect(answers.map((r) => r.status)).toEqual([201, 201]);
+      expect(answers.filter((r) => r.headers.get('x-cvs-replay') === '1')).toHaveLength(1);
+      const [x, y] = (await Promise.all(answers.map((r) => r.json()))) as { id: string }[];
+      expect(x).toEqual(y);
+      expect(await boards()).toBe(n + 1);
+    } finally {
+      await pool.query(`update storyboards set status = 'failed' where user_id = $1 and status = 'writing' and created_at >= $2`, [userId, since]);
+    }
   });
 });

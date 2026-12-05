@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { withTransaction } from '@cvs/core/ledger';
 import { STORYBOARD_QUEUE, storyboardSendOptions } from '@cvs/core/queue';
 import { STORYBOARD_IDEA_MAX, STORYBOARD_WRITES_PER_DAY } from '@cvs/core/storyboard';
-import { agentCharge, agentPrecheck } from '@/lib/agent-access';
+import { agentCharge, agentPrecheck, agentReplayed } from '@/lib/agent-access';
 import { readableAsset, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { storeAllowed } from '@/lib/billing';
@@ -78,13 +78,15 @@ export async function POST(request: Request) {
     return false;
   });
   if (full instanceof Response) return full;
-  if (full) return refuse(writesFull(STORYBOARD_WRITES_PER_DAY), 429);
+  // The day's last write taken under the lock may be a concurrent send of the same confirm that won it: that send's answer, replayed (agentReplayed).
+  if (full) return (await agentReplayed(pool, agent)) ?? refuse(writesFull(STORYBOARD_WRITES_PER_DAY), 429);
   try {
     await (await boss()).send(STORYBOARD_QUEUE, { id, step: 'write' }, storyboardSendOptions({ id, step: 'write' }));
   } catch (e) {
     // A failed send must not leave the board 'writing' for the reconcile loop to close ten minutes later: fail it so the caller tries again now.
     console.error(`Could not send storyboard ${id} to the queue:`, e);
     await pool.query(`update storyboards set status = 'failed', error = 'could not queue the write', rev = rev + 1, status_at = now() where id = $1 and status = 'writing'`, [id]);
+    if (agent?.confirm) await pool.query('delete from agent_confirms where nonce = $1', [agent.confirm.nonce]); // the same confirm may be sent again, as for an analysis
     return refuse('Chưa gửi được yêu cầu viết kịch bản. Hãy thử lại.', 503);
   }
   return Response.json({ id }, { status: 201 });
