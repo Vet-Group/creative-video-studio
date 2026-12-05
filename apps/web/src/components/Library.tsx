@@ -573,7 +573,8 @@ export function ClipDetail({ clips, index, stores, admin, boards, makeApp = fals
 
   // The creator's own words: a free prompt on Create video and Image Generation (a brief with an image style); Marketing keeps a brief and a script; the other features compose theirs.
   const own = job && ((clip.feature === 'video' || clip.feature === 'image') && !job.presetId ? job.prompt : null);
-  const sent = job?.prompt && job.prompt !== own ? job.prompt : null; // what the model got, when it is not the creator's words as typed
+  // What the model got, when it is not the creator's words as typed: a printed mockup's scene prompt, kept by the worker, or the job's prompt.
+  const sent = (!job?.enhance && job?.enhancedPrompt) || (job?.prompt && job.prompt !== own ? job.prompt : null);
   const title = clip.feature === 'marketing' ? cardTitleOfFormat(job?.format) : featureLabel(clip.feature);
   const copyText = own ?? job?.brief ?? job?.prompt ?? null;
   const mark = verdictText(clip.verdict);

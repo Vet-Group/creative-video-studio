@@ -335,16 +335,19 @@ export function createPrintTrue(provider: ImageProvider, readAsset: (id: string)
   const printed = new Map<string, ProviderStatus>(); // a finished print, until the job is released: status may be asked again before delivery ends
   const inner = (job: ImageProviderJob, id: string): ImageProviderJob => ({ ...job, providerJobId: id });
   return {
-    /** Reads the design (a failure is a clean release: nothing was sent) and returns the one billed call. */
-    async prepare(req: ImageSubmitRequest, designId: string, product: string): Promise<() => Promise<{ providerJobId: string }>> {
+    /** Reads the design (a failure is a clean release: nothing was sent) and returns the scene prompt the model gets and the one billed call. */
+    async prepare(req: ImageSubmitRequest, designId: string, product: string): Promise<{ prompt: string; send: () => Promise<{ providerJobId: string }> }> {
       const p = Object.hasOwn(PRINT_TRUE_PRODUCTS, product) ? PRINT_TRUE_PRODUCTS[product] : undefined;
       if (!p) throw new Error(`${product} is not printed from the design file`);
       const { width, height, orientation } = await sharp(await readAsset(designId)).metadata();
       if (!width || !height) throw new Error('the design is not an image');
       const prompt = p.scene(areaWords((orientation ?? 1) >= 5 ? height / width : width / height)) + SCENE_TAIL; // EXIF 5-8 turn the picture a quarter
-      return async () => {
-        const { providerJobId } = await provider.submit({ ...req, prompt, imageUrls: [] });
-        return { providerJobId: `${PRINT_TRUE_JOB}${designId}:${product}:${providerJobId}` };
+      return {
+        prompt,
+        send: async () => {
+          const { providerJobId } = await provider.submit({ ...req, prompt, imageUrls: [] });
+          return { providerJobId: `${PRINT_TRUE_JOB}${designId}:${product}:${providerJobId}` };
+        },
       };
     },
     /**

@@ -292,7 +292,8 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
           log(`enhance ${jobId}, sending the prompt as written`, e);
         }
       }
-      job.prompt = job.enhanced_prompt ?? job.prompt;
+      // Only Enhance's brief replaces the prompt: a printed mockup keeps its scene prompt there too, which its retry copies but prepare writes again.
+      job.prompt = (job.enhance && job.enhanced_prompt) || job.prompt;
       const prepared = await (async () => {
         // The adapters upload the images themselves (B.2); until then the URL only names the asset.
         const imageUrls = (job.input_asset_ids as string[]).map((a) => `asset://${a}`);
@@ -314,7 +315,10 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
           }
           // A mockup pack product printed from the design file (no blank photo): the model draws the scene only, and the design is printed in at status (print-true.ts).
           if (job.feature === 'mockup_pack' && imageUrls.length === 1 && Object.hasOwn(PRINT_TRUE_PRODUCTS, job.params.product) && !job.is_mock) {
-            return { send: await printTrue[job.provider]!.prepare(request, job.input_asset_ids[0], job.params.product) };
+            const { prompt, send } = await printTrue[job.provider]!.prepare(request, job.input_asset_ids[0], job.params.product);
+            // The scene prompt is what the model gets: the job keeps it as its sent prompt, which the Library shows (enhance stays off).
+            await pool.query('update jobs set enhanced_prompt = $2 where id = $1', [jobId, prompt]);
+            return { send };
           }
           return { send: () => (job.feature === 'seamless_pattern' && !job.is_mock ? seamless.submit(provider, request) : provider.submit(request)) };
         }
