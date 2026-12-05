@@ -7,7 +7,8 @@
 //   notify "<headline>"             conductor: Lark DM to the owner plus the Run log issue
 //   ops-approve "<sentence>"       owner: record the standing operations permission (deploy, status, backup, drill; no expiry, no spend)
 //   ops-revoke                      anyone: drop the standing operations permission
-//   guard-check [--verb v]          vet.sh and the watchdog: exit 3 when a guard file changed (hard stop 2), 4 when the verb is not approved
+//   guard-check [--verb v]          vet.sh and the watchdog: exit 3 when a guard file changed (hard stop 2; not for a standing operations verb),
+//                                   4 when the verb is not approved
 //   lease-write --pid N --started ISO [--force] | should-relaunch --proc-started ISO|none   launcher and watchdog
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -16,11 +17,11 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readLease, shouldRelaunch, writeLease } from './lease.ts';
 import {
-  approve, changedGuards, expireSteps, GUARD_FILES, guardFiles, initManifest, parseCriteria, readManifest, readySteps, recordFailure, vetAllowed,
+  approve, changedGuards, expireSteps, GUARD_FILES, guardFiles, initManifest, parseCriteria, PERMISSION_FILES, readManifest, readySteps, recordFailure, vetAllowed,
   renderEvidence, renewManifest, renderLark, renderProgress, renderRunLog, sha256, writeManifest, type Evidence, type Manifest,
 } from './manifest.ts';
 import { sendLark, updateRunLog, type Run } from './notify.ts';
-import { matchesOps, matchesPreapproval, OPS_SENTENCE, PREAPPROVAL_SENTENCE } from './preapproval.ts';
+import { matchesOps, matchesPreapproval, OPS_SENTENCE, OPS_VERBS, PREAPPROVAL_SENTENCE } from './preapproval.ts';
 import { ownerOpenId, type ItemResult } from './preflight.ts';
 import { STEPS } from './steps.ts';
 import { verify, type CiStatus } from './verify.ts';
@@ -66,8 +67,8 @@ function save(m: Manifest): void {
   render(m);
 }
 
-function haltOnGuardChange(m: Manifest): void {
-  const changed = changedGuards(m, ROOT);
+function haltOnGuardChange(m: Manifest, only?: string[]): void {
+  const changed = changedGuards(m, ROOT).filter((f) => !only || only.includes(f));
   if (changed.length) {
     console.error(`HARD STOP 2: guard files changed: ${changed.join(', ')}`);
     process.exit(3);
@@ -238,7 +239,11 @@ ${OPS_SENTENCE}`);
       process.exit(3);
     }
     const m = readManifest(MANIFEST);
-    haltOnGuardChange(m);
+    // Owner decision 2026-12-05: under the standing permission the operations verbs run whatever main holds (the gate deploys only origin/main, after
+    // CI and the merge queue), so a changed guard file no longer halts them, except the files that define the permission (else an agent could add a
+    // verb and run it); every other verb and the one-off key scripts still halt on any guard.
+    const standing = m.ops?.sentence === OPS_SENTENCE && !!values.verb && OPS_VERBS.includes(values.verb);
+    haltOnGuardChange(m, standing ? PERMISSION_FILES : undefined);
     if (!vetAllowed(m, now, values.verb)) {
       console.error(`pre-approval missing or expired${values.verb ? ` and '${values.verb}' is not a standing operations verb` : ''}: spend, deploy and VET steps are blocked`);
       process.exit(4);
