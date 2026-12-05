@@ -5,7 +5,7 @@ import { videoInputs, videoRefProblem } from '@cvs/core/providers/fal';
 import { VIDEO_QUEUE, videoSendOptions } from '@cvs/core/queue';
 import { ASPECTS, COMPANY_WORKSPACE_ID, FEATURES } from '@cvs/db';
 import { fillInputSlots } from '@cvs/db/assets';
-import { agentCharge, agentPrecheck } from '@/lib/agent-access';
+import { agentCharge, agentPrecheck, chargedRequests } from '@/lib/agent-access';
 import { pool } from '@/lib/auth';
 import { CAP_MESSAGES } from '@/lib/caps';
 import { STORE_TEAM_CODE, storeAllowed } from '@/lib/billing';
@@ -195,7 +195,8 @@ export async function POST(request: Request) {
   const g = await guard(request, 'member');
   if (g.error) return g.error;
   const body = (await readJson(request)) as Record<string, unknown> | null;
-  // An agent's Run is a dry run (428 with the estimate) until it is resent with that confirm; a resent confirm replays its first answer.
+  // An agent's Run is a dry run (428 with the estimate) until it is resent with that confirm; a resent confirm replays its first answer. A paid storyboard
+  // route's job (chargedRequests) has no confirm of its own: the route confirmed its total, and the job's share of it is a ceiling below.
   const agent = await agentPrecheck(g, request, body);
   if (agent instanceof Response) return agent;
   const { retryOf = null, onTwin = false, rerunOf = null, maxUsd = null } = body ?? {};
@@ -609,6 +610,9 @@ export async function POST(request: Request) {
     const perSecond = isImage ? null : usdPerSecondFor({ endpoint: model.endpoint, usdPerSecond: model.usd_per_second }, params.audio);
     if (!isImage && perSecond === undefined) return bad('the model cannot generate audio');
     const estimate = isImage ? ((Number(imagePrice) + extraInputUsd(model.endpoint, assetIds.length)) * callsPerJob(feature)).toFixed(4) : estimateUsd(refSec > 0 ? usdPerSecondWithVideo(model.endpoint, perSecond!, durationSec, refSec) : perSecond!, durationSec);
+    // A paid storyboard route's job may not cost more than its share of the total its agent confirmed: a price risen since is refused, with nothing reserved.
+    const ceiling = chargedRequests.get(request);
+    if (ceiling !== undefined && provider !== 'mock' && Number(estimate) > Number(ceiling) + 1e-9) return Response.json({ error: 'confirm_stale', estimateUsd: estimate }, { status: 409 });
     // Under the same lock, so two Runs cannot both spend fal's last dollars.
     const credit = await falCreditUsd(tx, fal);
     // A new Run takes the row the pickers offer of a pair of duplicate models; a retry copies a Run that was offered. The fal lock is read on video only (the one fal row with a twin is Veo).

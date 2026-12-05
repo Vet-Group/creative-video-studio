@@ -12,18 +12,18 @@ import { MAX_SAMPLE_BYTES } from '@/lib/samples';
 import { deleteObject, getObject, putObject } from '@/lib/storage';
 
 /**
- * POST /api/jobs with `body`, as the caller of `request` (its cookie or agent session, its workspace header); the answer is the jobs route's own. `charged`: the
- * caller (a paid storyboard route) already confirmed and charged an agent its total, so the job asks no confirm of its own (chargedRequests); its guard, caps,
- * ledger and audit are unchanged.
+ * POST /api/jobs with `body`, as the caller of `request` (its cookie or agent session, its workspace header); the answer is the jobs route's own. `chargedUsd`:
+ * the caller (a paid storyboard route) already confirmed and charged an agent its total, of which this job's share is `chargedUsd`, so the job asks no confirm of
+ * its own and is refused (409 confirm_stale) if it now costs more (chargedRequests); its guard, caps, ledger and audit are unchanged.
  */
-export function runJob(request: Request, body: Record<string, unknown>, { charged = false } = {}): Promise<Response> {
+export function runJob(request: Request, body: Record<string, unknown>, { chargedUsd }: { chargedUsd?: string } = {}): Promise<Response> {
   const headers = new Headers(request.headers);
   headers.delete('content-length');
-  if (charged) headers.delete(CONFIRM_HEADER);
+  if (chargedUsd !== undefined) headers.delete(CONFIRM_HEADER);
   const job = new Request(new URL('/api/jobs', request.url), { method: 'POST', headers, body: JSON.stringify(body) });
   // An MCP tool's run (lib/mcp/context.ts) hands its in-process session on to the job it makes.
   if (inProcessRequests.has(request)) inProcessRequests.add(job);
-  if (charged) chargedRequests.add(job);
+  if (chargedUsd !== undefined) chargedRequests.set(job, chargedUsd);
   return createJob(job);
 }
 

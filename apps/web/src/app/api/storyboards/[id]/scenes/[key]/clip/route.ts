@@ -17,7 +17,7 @@ import { boardView, clearSubmitting, clipAudio, clipModels, endsOnNextStill, isF
  * clip on a new copy of the scene's still only when it cannot (none, deleted or purged, already retried, or itself a retry), ending on a copy of the next scene's still as
  * the render does (endsOnNextStill). Any refusal of the jobs route is returned as
  * it is. A board whose join failed goes back to `rendering`, so the new clip's settle joins it. An agent confirms the clip's price in the claim, before the scene is
- * marked (below); the job then asks no confirm of its own (runJob `charged`).
+ * marked (below); the job then asks no confirm of its own (runJob `chargedUsd`, its ceiling).
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string; key: string }> }) {
   const g = await guard(request, 'member');
@@ -30,7 +30,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const userId = g.session.user.id;
   const fal = await falBalance();
   type Plan = { retryOf: string } | { image: string; end: string | undefined; model: Awaited<ReturnType<typeof clipModels>>['models'][number] };
-  const claim = await withTransaction(pool, async (tx): Promise<Response | { plan: Plan; aspect: string; batch: string; motion: string; storeId: string | null; pastJobIds: string[] }> => {
+  const claim = await withTransaction(pool, async (tx): Promise<Response | { plan: Plan; aspect: string; batch: string; motion: string; storeId: string | null; pastJobIds: string[]; chargedUsd: string | undefined }> => {
     const b = await ownBoard(tx, id, userId, g.workspaceId, true);
     if (!b) return notFound();
     const i = b.scenes.findIndex((s) => s.key === key);
@@ -60,31 +60,34 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       // As at the render: the clip ends on the next scene's still where the model takes an end frame; with that still gone it ends where it likes (a crossfade).
       plan = { image, end: endsOnNextStill(model) ? await still(b.scenes[i + 1]) : undefined, model };
     }
+    // The clip's price an agent confirms, and the job's ceiling (runJob `chargedUsd`).
+    let chargedUsd: string | undefined;
     if (agent) {
       // An agent confirms the clip's price before the scene is claimed, so a dry run or a stale price leaves the board as it was (same rev, no mark). A retry is priced as
       // api/jobs prices it: the failed job's model at its price now, for its length and sound (0 for a mock job). A confirmed send whose job is then refused has still spent
       // its confirm: a resend replays 201 with `{ id }`, the board's id.
-      let usd: string | null;
       if ('retryOf' in plan) {
-        const r = (await tx.query(`select j.provider, j.duration_s, j.params->>'audio' as audio, m.endpoint, m.usd_per_second::text as usd from jobs j join model_configs m on m.id = j.model where j.id = $1`, [plan.retryOf])).rows[0];
+        const r = (await tx.query(`select j.provider, j.duration_s, j.params->>'audio' as audio, m.enabled, m.endpoint, m.usd_per_second::text as usd from jobs j join model_configs m on m.id = j.model where j.id = $1`, [plan.retryOf])).rows[0];
+        const mock = r?.provider === 'mock';
         const perSecond = r && r.usd !== null ? usdPerSecondFor({ endpoint: r.endpoint, usdPerSecond: r.usd }, r.audio ?? undefined) : undefined;
-        // No price (its model gone or unpriced, which api/jobs refuses anyway): a confirm with no upfront price.
-        usd = r?.provider === 'mock' ? '0' : perSecond === undefined ? null : estimateUsd(perSecond, r.duration_s);
-      } else usd = plan.model.isMock ? '0' : plan.model.estimateUsd;
-      const charged = await agentCharge(tx, agent, usd, { status: 201, body: { id } });
+        // A model turned off since, or with no price for this clip, has nothing to confirm: refused before the confirm, as no retry could run on it.
+        if (!r?.enabled || (!mock && perSecond === undefined)) return refuse(MODEL_OFF);
+        chargedUsd = mock ? '0' : estimateUsd(perSecond!, r.duration_s);
+      } else chargedUsd = plan.model.isMock ? '0' : plan.model.estimateUsd;
+      const charged = await agentCharge(tx, agent, chargedUsd, { status: 201, body: { id } });
       if (charged) return charged;
     }
     await tx.query('update storyboards set rev = rev + 1 where id = $1', [id]);
     await patchScene(tx, id, key, { submitting: new Date().toISOString() });
     // The clip it replaces stays on the scene's cost.
-    return { plan, aspect: b.aspect, batch: b.id, motion: scene.motion, storeId: b.store_id, pastJobIds: [...(scene.pastJobIds ?? []), ...(scene.clipJobId ? [scene.clipJobId] : [])] };
+    return { plan, aspect: b.aspect, batch: b.id, motion: scene.motion, storeId: b.store_id, pastJobIds: [...(scene.pastJobIds ?? []), ...(scene.clipJobId ? [scene.clipJobId] : [])], chargedUsd };
   });
   if (claim instanceof Response) return claim;
 
   const { plan } = claim;
   let res: Response;
   try {
-    if ('retryOf' in plan) res = await runJob(request, { retryOf: plan.retryOf }, { charged: true });
+    if ('retryOf' in plan) res = await runJob(request, { retryOf: plan.retryOf }, { chargedUsd: claim.chargedUsd });
     else {
       const copy = await copyResult(userId, g.workspaceId, plan.image);
       // As at the render, a next still that cannot be copied (the hourly copy limit) only loses the end frame: the clip is made and the join is a crossfade.
@@ -94,7 +97,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         : await runJob(request, {
             feature: 'video', modelId: plan.model.id, prompt: claim.motion, ratio: claim.aspect, durationSec: plan.model.durationSec, assetIds: [copy.asset.id], storeId: claim.storeId,
             params: { batch: claim.batch, ...(endId && { endAssetId: endId }), ...(clipAudio(plan.model.endpoint) && { audio: clipAudio(plan.model.endpoint) }) },
-          }, { charged: true });
+          }, { chargedUsd: claim.chargedUsd });
     }
     if (res.status === 201) {
       const clipJobId = ((await res.clone().json()) as { id: string }).id;

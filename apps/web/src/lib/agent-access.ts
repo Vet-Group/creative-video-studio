@@ -17,10 +17,11 @@ export const agentContext = new AsyncLocalStorage<RequestSession>();
 /** The requests an MCP tool built in-process (lib/mcp/context.ts, and the custom-app run it delegates): the only ones agentContext's session applies to. */
 export const inProcessRequests = new WeakSet<Request>();
 /**
- * The /api/jobs requests a paid storyboard route built in-process (lib/in-process.ts runJob `charged`) after the agent confirmed and was charged the route's total:
- * agentPrecheck lets them through without a confirm of their own. Server-built Request objects only, so no HTTP request can be in it.
+ * The /api/jobs requests a paid storyboard route built in-process (lib/in-process.ts runJob `chargedUsd`) after the agent confirmed and was charged the route's
+ * total, each mapped to its share of that total in USD: agentPrecheck and agentSession's per-connection request limit let them through, and /api/jobs refuses
+ * one whose price rose above its share (409 confirm_stale). Server-built Request objects only, so no HTTP request can be in it.
  */
-export const chargedRequests = new WeakSet<Request>();
+export const chargedRequests = new WeakMap<Request, string>();
 
 export const CONFIRM_HEADER = 'x-cvs-confirm';
 /** Active (unrevoked, unexpired) connections a user may hold. */
@@ -281,7 +282,8 @@ export async function agentSession(request: Request): Promise<Resolved> {
     console.warn(`agent.auth_fail ${JSON.stringify({ reason: found, ip })}`);
     return { error: fail('unauthenticated', 401) };
   }
-  const wait = limited(`req:${found.agent.tokenId}`, 120);
+  // A paid storyboard route's own jobs (at most 5 per step) are not new requests of the agent: a confirmed render must not lose clips to this limit.
+  const wait = chargedRequests.has(request) ? 0 : limited(`req:${found.agent.tokenId}`, 120);
   if (wait) return { error: tooMany(wait) };
   await pool.query(`update api_tokens set last_used_at = now(), last_used_ip = $2 where id = $1 and (last_used_at is null or last_used_at < now() - interval '1 minute')`, [
     found.agent.tokenId,

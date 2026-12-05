@@ -20,7 +20,7 @@ const { auth, pool } = await import('@/lib/auth');
 const { newPat } = await import('@/lib/agent-access');
 const { stopBoss } = await import('@/lib/queue');
 const { bucketName, deleteObject, ensureBucket, putObject, s3 } = await import('@/lib/storage');
-const { IMAGES_FULL, patchScene, sceneImageModel, STALE } = await import('@/lib/storyboard');
+const { IMAGES_FULL, MODEL_OFF, patchScene, sceneImageModel, STALE } = await import('@/lib/storyboard');
 const { falBalance } = await import('@/lib/provider-credit');
 const { CAP_MESSAGES } = await import('@/lib/caps');
 const { STORYBOARD_ANCHOR, STORYBOARD_KEEP, STORYBOARD_WRITES_PER_DAY } = await import('@cvs/core/storyboard');
@@ -806,7 +806,7 @@ describe('review fixes: a made job always keeps its scene, and a scene being sub
     );
     try {
       await pool.query('update settings set vertex_active_project = null where id = 1');
-      expect(await sceneImageModel(pool, '9:16', await falBalance())).toEqual({ id: 'sb-fimg', resolution: '1K', estimateUsd: '0.0300', maxImages: 2, anchoredUsd: '0.0300' });
+      expect(await sceneImageModel(pool, '9:16', await falBalance())).toEqual({ id: 'sb-fimg', resolution: '1K', estimateUsd: '0.0300', maxImages: 2, anchoredUsd: '0.0300', isMock: false });
     } finally {
       await pool.query(`update model_configs set enabled = false where id in ('sb-vimg', 'sb-fimg')`);
     }
@@ -1034,5 +1034,121 @@ describe('an agent connection (Connect AI, owner decision 2026-12-05)', () => {
     for (const res of await Promise.all(writes)) expect([res.status, await errorOf(res)]).toEqual([403, 'read_only']);
     expect((await boardOf(id)).rev).toBe(0);
     expect(await jobsOf(id)).toEqual([]);
+  });
+
+  test('render: a clip whose price rose after the confirm is refused by its job (confirm_stale), with nothing reserved or booked at the new price', async () => {
+    const a = await pat();
+    const { id } = await board();
+    const send = (confirm?: string) => render.POST(bearer(`/api/storyboards/${id}/render`, { rev: 0, maxUsd: 10 }, a.token, confirm), ctx(id));
+    const { confirmToken, estimateUsd } = (await (await send()).json()) as Dry;
+    expect(estimateUsd).toBe('0.3750');
+    // The price rises in the very transaction that spends the confirm, so it is the price every clip's job then reads (the window between the charge and the jobs).
+    await pool.query(`create or replace function sb_raise_price() returns trigger language plpgsql as $$ begin update model_configs set usd_per_second = 0.05 where id = 'sb-clip'; return new; end $$`);
+    await pool.query('create trigger sb_raise_price after insert on agent_confirms for each row execute function sb_raise_price()');
+    try {
+      const res = await send(confirmToken);
+      expect([res.status, await res.json()]).toEqual([409, { error: 'confirm_stale', estimateUsd: '0.2500' }]);
+      expect(await jobsOf(id)).toEqual([]);
+      expect(await ledgerOf(id)).toEqual([]);
+      expect((await boardOf(id)).status).toBe('draft');
+    } finally {
+      await pool.query('drop trigger sb_raise_price on agent_confirms');
+      await pool.query('drop function sb_raise_price()');
+      await pool.query(`update model_configs set usd_per_second = 0.025 where id = 'sb-clip'`);
+    }
+  });
+
+  test('render: a confirmed send whose claim fails does not spend the confirm, and the same confirm makes the clips once the board is free', async () => {
+    const a = await pat();
+    const { id, keys } = await board();
+    const send = (confirm?: string) => render.POST(bearer(`/api/storyboards/${id}/render`, { rev: 0, maxUsd: 10 }, a.token, confirm), ctx(id));
+    const { confirmToken } = (await (await send()).json()) as Dry;
+    const nonce = confirmToken.split('.')[0];
+    // Another request is making scene 2's still meanwhile: the claim fails.
+    await patchScene(pool, id, keys[1]!, { submitting: new Date().toISOString() });
+    const before = [await boardOf(id), await confirms()];
+    const busy = await send(confirmToken);
+    expect([busy.status, await errorOf(busy)]).toEqual([409, 'Ảnh cảnh 2 đang được tạo. Hãy đợi xong rồi làm video.']);
+    expect([await boardOf(id), await confirms()]).toEqual(before);
+    expect((await pool.query('select 1 from agent_confirms where nonce = $1', [nonce])).rowCount).toBe(0);
+    await patchScene(pool, id, keys[1]!, {}, ['submitting']);
+    expect((await send(confirmToken)).status).toBe(201);
+    expect(await jobsOf(id)).toHaveLength(3);
+  });
+
+  test('seamless: a dry run is 428 with the job price and leaves the board as it was; the confirmed resend makes the job, and a resend replays', async () => {
+    const a = await pat();
+    const { id } = await board();
+    const send = (confirm?: string) => seamless.POST(bearer(`/api/storyboards/${id}/seamless`, { rev: 0, maxUsd: 10 }, a.token, confirm), ctx(id));
+    const before = [await boardOf(id), await inputs()];
+    const dry = await send();
+    const d = (await dry.json()) as Dry;
+    // 0.157 x 3 s x 3 scenes.
+    expect([dry.status, d.estimateUsd]).toEqual([428, '1.4130']);
+    expect([await boardOf(id), await inputs()]).toEqual(before);
+    expect((await send(d.confirmToken)).status).toBe(201);
+    expect((await jobsOf(id)).map((j) => j.model)).toEqual(['sb-seamless']);
+    const again = await send(d.confirmToken);
+    expect([again.status, again.headers.get('x-cvs-replay'), await again.json()]).toEqual([201, '1', { id }]);
+    expect(await jobsOf(id)).toHaveLength(1);
+  });
+
+  test('rewrite: a dry run is 428 with no upfront price and keeps the board at its rev', async () => {
+    const a = await pat();
+    const { id } = await board();
+    const before = await boardOf(id);
+    const dry = await rewrite.POST(bearer(`/api/storyboards/${id}/rewrite`, { rev: 0 }, a.token), ctx(id));
+    expect([dry.status, ((await dry.json()) as Dry).estimateUsd]).toEqual([428, null]);
+    expect(await boardOf(id)).toEqual(before);
+  });
+
+  test('images: with scene 1 done, the price is every other scene at the anchored price, and the confirmed resend makes them', async () => {
+    const a = await pat();
+    const b = await board({ stills: false });
+    const first = await still(userId, b.imageBatch, '9:16');
+    await patchScene(pool, b.id, b.keys[0]!, { imageJobId: first.jobId });
+    const model = (await sceneImageModel(pool, '9:16', await falBalance()))!;
+    expect(model.maxImages).toBeGreaterThanOrEqual(2);
+    const send = (confirm?: string) => images.POST(bearer(`/api/storyboards/${b.id}/images`, { rev: 0 }, a.token, confirm), ctx(b.id));
+    const dry = await send();
+    const d = (await dry.json()) as Dry;
+    expect([dry.status, d.estimateUsd]).toEqual([428, (Number(model.anchoredUsd) * 2).toFixed(4)]);
+    expect((await send(d.confirmToken)).status).toBe(201);
+    expect(await jobsOf(b.imageBatch)).toHaveLength(3);
+  });
+
+  test('render on a mock row is confirmed at 0.0000', async () => {
+    await pool.query(
+      `insert into model_configs (id, provider, endpoint, label, ratios, durations_sec, max_images, output_resolution, usd_per_second, sources, enabled) values ('sb-mock', 'mock', 'mock', 'Mock', '{9:16}', '{5}', 1, '480p', 0.03, '{}', true)`,
+    );
+    try {
+      const a = await pat();
+      const { id } = await board({ model: 'sb-mock' });
+      const send = (confirm?: string) => render.POST(bearer(`/api/storyboards/${id}/render`, { rev: 0, maxUsd: 10 }, a.token, confirm), ctx(id));
+      const dry = await send();
+      const d = (await dry.json()) as Dry;
+      expect([dry.status, d.estimateUsd]).toEqual([428, '0.0000']);
+      expect((await send(d.confirmToken)).status).toBe(201);
+      expect((await jobsOf(id)).map((j) => j.model)).toEqual(['sb-mock', 'sb-mock', 'sb-mock']);
+    } finally {
+      await pool.query(`update model_configs set enabled = false where id = 'sb-mock'`);
+    }
+  });
+
+  test('clip: a retry on a model turned off or with no price for the clip is refused for an agent before any confirm', async () => {
+    await pool.query(
+      `insert into model_configs (id, provider, endpoint, label, ratios, durations_sec, max_images, output_resolution, usd_per_second, sources, enabled) values ('sb-off', 'fal', 'x-off', 'Off', '{9:16}', '{5}', 1, '480p', 0.025, '{}', false)`,
+    );
+    const a = await pat();
+    // Turned off since; and sound asked on a model with no sound price (usdPerSecondFor has none).
+    for (const change of [`update jobs set model = 'sb-off' where id = $1`, `update jobs set params = params || '{"audio": "on"}' where id = $1`]) {
+      const { id, keys, clips } = await rendered(['succeeded', 'failed', 'succeeded']);
+      await pool.query(change, [clips[1]]);
+      const before = [await boardOf(id), await confirms()];
+      const res = await clip.POST(bearer(`/api/storyboards/${id}/scenes/${keys[1]}/clip`, { rev: (await boardOf(id)).rev }, a.token), { params: Promise.resolve({ id, key: keys[1]! }) });
+      expect([res.status, await errorOf(res)]).toEqual([409, MODEL_OFF]);
+      expect([await boardOf(id), await confirms()]).toEqual(before);
+      expect(await jobsOf(id)).toHaveLength(3);
+    }
   });
 });
