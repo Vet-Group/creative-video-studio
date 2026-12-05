@@ -1,7 +1,7 @@
 import type { ChangeEntry } from '../changelog';
 
 export default {
-  at: '2026-12-05T08:19:00+07:00',
+  at: '2026-12-05T09:00:00+07:00',
   kind: 'improved',
   title: 'Mockup thảm tròn, tranh canvas và áo thun in đúng y file thiết kế',
   details: [
