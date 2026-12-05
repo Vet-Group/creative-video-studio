@@ -66,14 +66,14 @@ export async function POST(request: Request) {
     if (charged) return charged;
     // The shelf product the photo belongs to names the product for the writer, and its store goes with the board while the caller may still pick it.
     await tx.query(
-      `insert into storyboards (id, image_batch, user_id, team_id, store_id, workspace_id, product_asset_id, product_name, idea, aspect, model_id, duration_s)
-       select $1, $2, $3, u.team_id, p.store_id, $4, $5, p.name, $6, $7, $8, $9
+      `insert into storyboards (id, image_batch, user_id, team_id, store_id, workspace_id, product_asset_id, product_name, idea, aspect, model_id, duration_s, api_token_id)
+       select $1, $2, $3, u.team_id, p.store_id, $4, $5, p.name, $6, $7, $8, $9, $10
          from users u left join lateral (
            select p.name, case when p.store_id is null or exists (select 1 from stores s where s.id = p.store_id and ${storeAllowed('s', '$3')}) then p.store_id end as store_id
              from products p where p.user_id = $3 and p.workspace_id = $4 and $5 = any(p.asset_ids) order by p.created_at desc limit 1
          ) p on true
         where u.id = $3`,
-      [id, randomUUID(), userId, g.workspaceId, b.productAssetId, idea, b.aspect, model.id, model.durationSec],
+      [id, randomUUID(), userId, g.workspaceId, b.productAssetId, idea, b.aspect, model.id, model.durationSec, g.session.agent?.tokenId ?? null],
     );
     return false;
   });

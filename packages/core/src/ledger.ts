@@ -247,7 +247,7 @@ export async function bookLlm(
         ? [`select created_at, workspace_id, user_id, team_id, store_id, null::text as job_id, true as is_final, api_token_id from analyses where id = $4`, source.analysis, `llm:analysis:${source.analysis}${source.step ? `:${source.step}` : ''}`]
         : 'remake' in source
           ? [`select created_at, workspace_id, user_id, team_id, store_id, null::text as job_id, true as is_final, api_token_id from remakes where id = $4`, source.remake, `llm:remake:${source.remake}:${source.step}`]
-          : [`select created_at, workspace_id, user_id, team_id, store_id, null::text as job_id, true as is_final, null::text as api_token_id from storyboards where id = $4`, source.storyboard, `llm:storyboard:${source.storyboard}:${source.step}`];
+          : [`select created_at, workspace_id, user_id, team_id, store_id, null::text as job_id, true as is_final, api_token_id from storyboards where id = $4`, source.storyboard, `llm:storyboard:${source.storyboard}:${source.step}`];
   const { rowCount } = await db.query(
     `insert into cost_entries (kind, usd, month, day, user_id, team_id, store_id, job_id, provider, model, is_final, ref, workspace_id, api_token_id)
      select 'llm', $1, to_char(s.created_at at time zone 'Asia/Ho_Chi_Minh', 'YYYY-MM'), (s.created_at at time zone 'Asia/Ho_Chi_Minh')::date,
