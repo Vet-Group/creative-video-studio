@@ -1,7 +1,7 @@
 import { type Queryable, withTransaction } from '@cvs/core/ledger';
 import { checkCaps, dailyClips } from '@cvs/core/limits';
 import { seamlessPrompt, STORYBOARD_MAX_SCENES, STORYBOARD_MIN_SCENES, STORYBOARD_SEAMLESS_SCENE_SEC } from '@cvs/core/storyboard';
-import { agentCharge, agentPrecheck } from '@/lib/agent-access';
+import { agentCharge, agentPrecheck, agentReplayed } from '@/lib/agent-access';
 import { type RouteContext, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { CAP_MESSAGES } from '@/lib/caps';
@@ -109,7 +109,8 @@ export async function POST(request: Request, { params }: RouteContext) {
       claimed = capped ? await back(b, capped) : { b, p: p as Claimed['p'] };
     }
   }
-  if (claimed instanceof Response) return claimed;
+  // A refusal under the lock may be a concurrent send of the same confirm that won it: that send's answer, replayed (agentReplayed).
+  if (claimed instanceof Response) return (await agentReplayed(pool, agent)) ?? claimed;
   const { b, p } = claimed;
   const { n, images, model } = p;
 

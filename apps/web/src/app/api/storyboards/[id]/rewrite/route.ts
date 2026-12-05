@@ -1,7 +1,7 @@
 import { withTransaction } from '@cvs/core/ledger';
 import { STORYBOARD_QUEUE, storyboardSendOptions } from '@cvs/core/queue';
 import { STORYBOARD_WRITES_PER_DAY } from '@cvs/core/storyboard';
-import { agentCharge, agentPrecheck } from '@/lib/agent-access';
+import { agentCharge, agentPrecheck, agentReplayed } from '@/lib/agent-access';
 import { type RouteContext, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { boss } from '@/lib/queue';
@@ -39,7 +39,8 @@ export async function POST(request: Request, { params }: RouteContext) {
     await tx.query(`update storyboards set status = 'writing', writing_scene = $2, error = null, rev = rev + 1, status_at = now() where id = $1`, [id, scene ?? null]);
     return null;
   });
-  if (answer) return answer;
+  // A refusal under the lock may be a concurrent send of the same confirm that won it: that send's answer, replayed (agentReplayed).
+  if (answer) return (await agentReplayed(pool, agent)) ?? answer;
   try {
     await (await boss()).send(STORYBOARD_QUEUE, { id, step: 'write' }, storyboardSendOptions({ id, step: 'write' }));
   } catch (e) {

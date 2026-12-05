@@ -1,6 +1,6 @@
 import { withTransaction } from '@cvs/core/ledger';
 import { STORYBOARD_MAX_REDOS, type StoryboardScene, storyboardImagePrompt } from '@cvs/core/storyboard';
-import { agentCharge, agentPrecheck } from '@/lib/agent-access';
+import { agentCharge, agentPrecheck, agentReplayed } from '@/lib/agent-access';
 import { MAX_BATCH } from '@/lib/apps';
 import { type RouteContext, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
@@ -94,7 +94,8 @@ export async function POST(request: Request, { params }: RouteContext) {
     for (const s of targets) await patchScene(tx, id, s.key, { submitting: at }, ['waiting']);
     return { targets, model, aspect: b.aspect, product: b.product_asset_id, batch: b.image_batch, storeId: b.store_id, first: first.key, anchor };
   });
-  if (claim instanceof Response) return claim;
+  // A refusal under the lock may be a concurrent send of the same confirm that won it: that send's answer, replayed (agentReplayed).
+  if (claim instanceof Response) return (await agentReplayed(pool, agent)) ?? claim;
 
   let made = 0;
   let refused: Response | undefined;

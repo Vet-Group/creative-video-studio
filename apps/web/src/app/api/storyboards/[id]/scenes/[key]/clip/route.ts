@@ -1,7 +1,7 @@
 import { withTransaction } from '@cvs/core/ledger';
 import { estimateUsd, usdPerSecondFor } from '@cvs/core/models';
 import { effectiveClips, type StoryboardScene } from '@cvs/core/storyboard';
-import { agentCharge, agentPrecheck } from '@/lib/agent-access';
+import { agentCharge, agentPrecheck, agentReplayed } from '@/lib/agent-access';
 import { readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { copyResult, runJob } from '@/lib/in-process';
@@ -82,7 +82,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     // The clip it replaces stays on the scene's cost.
     return { plan, aspect: b.aspect, batch: b.id, motion: scene.motion, storeId: b.store_id, pastJobIds: [...(scene.pastJobIds ?? []), ...(scene.clipJobId ? [scene.clipJobId] : [])], chargedUsd };
   });
-  if (claim instanceof Response) return claim;
+  // A refusal under the lock may be a concurrent send of the same confirm that won it: that send's answer, replayed (agentReplayed).
+  if (claim instanceof Response) return (await agentReplayed(pool, agent)) ?? claim;
 
   const { plan } = claim;
   let res: Response;

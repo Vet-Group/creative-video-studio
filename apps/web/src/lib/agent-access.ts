@@ -438,6 +438,17 @@ async function replay(q: Queryable, nonce: string, tokenId: string): Promise<Res
 }
 
 /**
+ * For a paid storyboard route about to refuse a confirmed call (its board changed, a cap filled) before its own agentCharge: the stored first answer when a
+ * concurrent send of the same confirm spent it meanwhile, a 409 confirm_used for one a guard confirm spent, else null (the refusal stands). Read on `q` after
+ * the route's lock was taken, so the winner, which spent the nonce in the transaction that held that lock, has committed it.
+ */
+export async function agentReplayed(q: Queryable, call: AgentCall | null): Promise<Response | null> {
+  if (!call?.confirm) return null;
+  const done = await replay(q, call.confirm.nonce, call.tokenId);
+  return done === 'confirm_used' ? fail(done, 409) : done;
+}
+
+/**
  * The first step of a paid create (POST /api/jobs, /api/remakes, /api/analyses, /api/suggestions, the paid storyboard routes), before any estimate work: null
  * for a cookie session or a chargedRequests job; a 409 for a confirm token that does not match this request or has expired; the stored first answer when its
  * nonce was already spent (no new work); else the call to hand to agentCharge.

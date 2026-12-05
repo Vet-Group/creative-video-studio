@@ -1151,4 +1151,32 @@ describe('an agent connection (Connect AI, owner decision 2026-12-05)', () => {
       expect(await jobsOf(id)).toHaveLength(3);
     }
   });
+
+  /** Two sends of one confirm at once: one makes the work, the other (refused under the lock as stale) answers with the winner's replay. */
+  const both = async (send: () => Promise<Response>, id: string) => {
+    const answers = await Promise.all([send(), send()]);
+    const replayed = answers.filter((r) => r.headers.get('x-cvs-replay') === '1');
+    expect(answers.map((r) => r.status)).toEqual([201, 201]);
+    expect(replayed).toHaveLength(1);
+    expect(await replayed[0]!.json()).toEqual({ id });
+  };
+
+  test('render: two sends of one confirm at once give one render and one replay, with one set of clips', async () => {
+    const a = await pat();
+    const { id } = await board();
+    const send = (confirm?: string) => render.POST(bearer(`/api/storyboards/${id}/render`, { rev: 0, maxUsd: 10 }, a.token, confirm), ctx(id));
+    const { confirmToken } = (await (await send()).json()) as Dry;
+    await both(() => send(confirmToken), id);
+    expect(await jobsOf(id)).toHaveLength(3);
+  });
+
+  test('clip: two sends of one retry confirm at once give one retry and one replay', async () => {
+    const a = await pat();
+    const { id, keys } = await rendered(['succeeded', 'failed', 'succeeded']);
+    const rev = (await boardOf(id)).rev;
+    const send = (confirm?: string) => clip.POST(bearer(`/api/storyboards/${id}/scenes/${keys[1]}/clip`, { rev }, a.token, confirm), { params: Promise.resolve({ id, key: keys[1]! }) });
+    const { confirmToken } = (await (await send()).json()) as Dry;
+    await both(() => send(confirmToken), id);
+    expect(await jobsOf(id)).toHaveLength(4);
+  });
 });
