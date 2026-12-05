@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
-import '@fontsource-variable/inter'; // Inter, self-hosted (SIL OFL 1.1), as the font family "Inter Variable"
 import './globals.css';
 import { THEME_SCRIPT } from '@/lib/theme';
 
@@ -18,12 +17,17 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: 'Video Studio' },
 };
 export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
+const FONTS = ['latin', 'latin-ext', 'vietnamese'].map((s) => `/fonts/inter-${s}-wght-5.3.0.woff2`);
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="vi" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        {/* Inter's three subsets a Vietnamese page uses (globals.css), fetched with the page rather than after its styles, so they are in by the first paint. */}
+        {FONTS.map((f) => (
+          <link key={f} rel="preload" href={f} as="font" type="font/woff2" crossOrigin="" />
+        ))}
       </head>
       <body>{children}</body>
     </html>
