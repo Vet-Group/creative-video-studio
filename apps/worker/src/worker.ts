@@ -313,7 +313,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
             return { send: await areaRef.prepare(request, job.input_asset_ids) };
           }
           // A mockup pack product printed from the design file (no blank photo): the model draws the scene only, and the design is printed in at status (print-true.ts).
-          if (job.feature === 'mockup_pack' && imageUrls.length === 1 && PRINT_TRUE_PRODUCTS[job.params.product] && !job.is_mock) {
+          if (job.feature === 'mockup_pack' && imageUrls.length === 1 && Object.hasOwn(PRINT_TRUE_PRODUCTS, job.params.product) && !job.is_mock) {
             return { send: await printTrue[job.provider]!.prepare(request, job.input_asset_ids[0], job.params.product) };
           }
           return { send: () => (job.feature === 'seamless_pattern' && !job.is_mock ? seamless.submit(provider, request) : provider.submit(request)) };

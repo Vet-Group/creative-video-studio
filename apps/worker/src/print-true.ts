@@ -107,6 +107,11 @@ const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export function areaMapping(mask: Uint8Array, width: number, shape: PrintShape): { map: (x: number, y: number) => Pt; aspect: number } {
   if (shape === 'quad') {
     const q = quadCorners(mask, width);
+    // The corners must span the area: a rotated area (a diamond) gives repeated corners and a homography of NaNs.
+    let count = 0;
+    for (let i = 0; i < mask.length; i++) count += mask[i]!;
+    const quadArea = Math.abs(q.reduce((s, p, k) => s + p[0] * q[(k + 1) % 4]![1] - q[(k + 1) % 4]![0] * p[1], 0)) / 2;
+    if (quadArea < 0.8 * count) throw new Error('the green print area has no clear four corners');
     const inv = invert(squareToQuad(q));
     const aspect = (dist(q[0], q[1]) + dist(q[3], q[2])) / (dist(q[0], q[3]) + dist(q[1], q[2]));
     return {
@@ -154,7 +159,7 @@ export function containUv([u, v]: Pt, areaAspect: number, designAspect: number):
 }
 
 function sample(d: Raw & { channels: number }, u: number, v: number, out: number[]): boolean {
-  if (u < 0 || u > 1 || v < 0 || v > 1) return false;
+  if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return false; // also refuses NaN
   const fx = u * (d.width - 1), fy = v * (d.height - 1);
   const x = Math.floor(fx), y = Math.floor(fy), ax = fx - x, ay = fy - y;
   const x2 = Math.min(x + 1, d.width - 1), y2 = Math.min(y + 1, d.height - 1);
@@ -177,7 +182,15 @@ export async function printTrue(scene: Buffer, design: Buffer, { shape, displace
   if (area < MIN_AREA * n) throw new Error('the scene has no green print area');
   const dd = await sharp(design).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const d = { data: dd.data, width: dd.info.width, height: dd.info.height, channels: 4 };
-  const { map, aspect } = areaMapping(mask, width, shape);
+  const { map, aspect: measured } = areaMapping(mask, width, shape);
+  const designAspect = d.width / d.height;
+  // The scene was asked for a print area in the design's proportions: a quad measured within 20% of them is that area seen in some perspective, so the design fills it.
+  const aspect = shape === 'quad' && Math.abs(Math.log(measured / designAspect)) < Math.log(1.2) ? designAspect : measured;
+  const nearMask = (x: number, y: number) => {
+    for (let yy = Math.max(0, y - 2); yy <= Math.min(height - 1, y + 2); yy++)
+      for (let xx = Math.max(0, x - 2); xx <= Math.min(width - 1, x + 2); xx++) if (mask[yy * width + xx]) return true;
+    return false;
+  };
 
   // Shading from the green channel, normalized to the area's bright end so a mid green reads as a lit white surface.
   const greens: number[] = [];
@@ -203,19 +216,19 @@ export async function printTrue(scene: Buffer, design: Buffer, { shape, displace
   for (let i = 0; i < n; i++) {
     const r = raw.data[i * 3]!, g = raw.data[i * 3 + 1]!, b = raw.data[i * 3 + 2]!;
     const a = alpha[i]!;
+    const x = i % width, y = (i - x) / width;
     if (a === 0) {
-      // Green spill on the edge just outside the area.
-      if (g > Math.max(r, b)) out[i * 3 + 1] = Math.max(r, b);
+      // Green spill on the rim just outside the area (2 px); green elsewhere in the scene stays.
+      if (g > Math.max(r, b) && nearMask(x, y)) out[i * 3 + 1] = Math.max(r, b);
       continue;
     }
-    const x = i % width, y = (i - x) / width;
     let sx = x, sy = y;
     if (blur) {
       const at = (xx: number, yy: number) => blur[Math.min(height - 1, Math.max(0, yy)) * width + Math.min(width - 1, Math.max(0, xx))]!;
       sx += ((at(x + 1, y) - at(x - 1, y)) / 255) * displace * 4;
       sy += ((at(x, y + 1) - at(x, y - 1)) / 255) * displace * 4;
     }
-    const [du, dv] = containUv(map(sx, sy), aspect, d.width / d.height);
+    const [du, dv] = containUv(map(sx, sy), aspect, designAspect);
     // The base under a transparent or missing design is the white product.
     let pr = 255, pg = 255, pb = 255;
     if (sample(d, du, dv, px)) {
@@ -287,7 +300,7 @@ export function createPrintTrue(provider: ImageProvider, readAsset: (id: string)
   return {
     /** Reads the design (a failure is a clean release: nothing was sent) and returns the one billed call. */
     async prepare(req: ImageSubmitRequest, designId: string, product: string): Promise<() => Promise<{ providerJobId: string }>> {
-      const p = PRINT_TRUE_PRODUCTS[product];
+      const p = Object.hasOwn(PRINT_TRUE_PRODUCTS, product) ? PRINT_TRUE_PRODUCTS[product] : undefined;
       if (!p) throw new Error(`${product} is not printed from the design file`);
       const { width, height } = await sharp(await readAsset(designId)).metadata();
       if (!width || !height) throw new Error('the design is not an image');

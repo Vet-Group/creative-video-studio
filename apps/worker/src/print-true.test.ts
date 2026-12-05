@@ -67,6 +67,21 @@ describe('printTrue', () => {
     near(await pixel(out, 130, 115), [0, 0, 0]);
   });
 
+  test('leaves green away from the print area as it is, and only despills its rim', async () => {
+    const out = await printTrue(await scene((x, y) => (inSquare(x, y) ? GREEN : x >= 5 && x < 15 && y >= 5 && y < 15 ? [30, 100, 40] : undefined)), await quadrants(), { shape: 'quad' });
+    near(await pixel(out, 10, 10), [30, 100, 40], 0);
+  });
+
+  test('fills an area within 20% of the design’s proportions edge to edge, as that area seen in perspective', async () => {
+    const out = await printTrue(await scene((x, y) => (x >= 50 && x < 150 && y >= 55 && y < 145 ? GREEN : undefined)), await quadrants(), { shape: 'quad' });
+    near(await pixel(out, 70, 58), [220, 0, 0]); // no white band along the top
+  });
+
+  test('refuses a rotated area whose corners repeat, rather than printing NaNs', async () => {
+    const diamond = await scene((x, y) => (Math.abs(x - 100) + Math.abs(y - 100) <= 50 ? GREEN : undefined));
+    await expect(printTrue(diamond, await quadrants(), { shape: 'quad' })).rejects.toThrow('no clear four corners');
+  });
+
   test('refuses a scene with no green print area', async () => {
     await expect(printTrue(await scene(() => undefined), await quadrants(), { shape: 'quad' })).rejects.toThrow('no green print area');
   });
@@ -124,6 +139,7 @@ describe('createPrintTrue', () => {
   test('refuses a product it does not print, or an unreadable design, before any call', async () => {
     const { pt, sent } = await setup({ state: 'queued' });
     await expect(pt.prepare(req, 'd', 'mug')).rejects.toThrow('not printed from the design file');
+    await expect(pt.prepare(req, 'd', 'constructor')).rejects.toThrow('not printed from the design file');
     await expect(pt.prepare(req, 'missing', 'canvas')).rejects.toThrow();
     expect(sent).toHaveLength(0);
   });
