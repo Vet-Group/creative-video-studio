@@ -1034,7 +1034,8 @@ export const APP_ABOUT: Record<string, AboutPage> = {
         title: 'Mockup hàng loạt là gì?',
         blocks: [
           'Từ một thiết kế, ứng dụng tạo ảnh mockup sản phẩm cho từng loại bạn chọn: thảm tròn 3D trên sàn nhà, ornament kính tròn trên cây thông, áo thun cổ tròn trải phẳng, cốc sứ 11 oz, chăn lông trên sofa và tranh canvas trên tường. Mỗi sản phẩm là một ảnh riêng.',
-          `AI giữ nguyên thiết kế: màu, chữ, chính tả và bố cục, và giữ đúng hình dáng thật của sản phẩm. Có sẵn ảnh sản phẩm trơn của mình thì thêm vào ô thứ hai: AI in thiết kế lên đúng sản phẩm đó, giữ nguyên góc chụp, nền và ánh sáng. ${APP_COST}`,
+          'Thảm tròn, áo thun và tranh canvas được in đúng y file thiết kế của bạn: AI chỉ vẽ cảnh và sản phẩm, rồi file của bạn được in thẳng lên vùng in, theo nếp vải và ánh sáng của cảnh. Chữ, màu và từng chi tiết giữ nguyên, không bị vẽ lại; riêng thảm tròn chỉ in phần hình tròn của thiết kế, như khi in thật. Áo thun luôn là áo trắng, và nền thiết kế không trong suốt hiện ra như một tấm in.',
+          `Với cốc, ornament và chăn, AI vẽ thiết kế lên sản phẩm và cố giữ nguyên màu, chữ, chính tả và bố cục. Có sẵn ảnh sản phẩm trơn của mình thì thêm vào ô thứ hai: AI in thiết kế lên đúng sản phẩm đó, giữ nguyên góc chụp, nền và ánh sáng. ${APP_COST}`,
         ],
       },
       {
@@ -1053,7 +1054,7 @@ export const APP_ABOUT: Record<string, AboutPage> = {
       {
         title: 'Giới hạn',
         blocks: [
-          'Chữ nhỏ trong thiết kế đôi khi bị vẽ lại khác đi một chút, nhất là trên cốc và ornament vì mặt cong. Nên chọn Nano Banana Pro nếu Admin đã bật, vì mô hình này giữ chữ và chi tiết thiết kế tốt hơn. Hãy xem lại từng ảnh trước khi đăng bán.',
+          'Trên cốc, ornament, chăn và khi dùng ảnh sản phẩm trơn, chữ nhỏ và chi tiết trong thiết kế đôi khi bị vẽ lại khác đi một chút, nhất là trên mặt cong. Nên chọn Nano Banana Pro nếu Admin đã bật, vì mô hình này giữ chữ và chi tiết thiết kế tốt hơn. Hãy xem lại từng ảnh trước khi đăng bán.',
         ],
       },
       {
