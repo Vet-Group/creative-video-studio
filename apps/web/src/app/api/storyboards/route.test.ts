@@ -187,7 +187,7 @@ describe('POST /api/storyboards', () => {
 });
 
 describe('who may see and change a board', () => {
-  test('another member gets 404 on read, edit, render and images; an agent token gets 403', async () => {
+  test("another member gets 404 on read, edit, render and images; an agent token reads its owner's board and no one else's", async () => {
     const { id } = await board();
     expect((await one.GET(call(`/api/storyboards/${id}`, 'GET', undefined, otherCookie), ctx(id))).status).toBe(404);
     expect((await doPatch(id, { rev: 0, modelId: 'sb-clip' }, otherCookie)).status).toBe(404);
@@ -201,8 +201,9 @@ describe('who may see and change a board', () => {
     expect((await one.GET(call(`/api/storyboards/${theirs.id}`, 'GET', undefined, otherCookie), ctx(theirs.id))).status).toBe(404);
     const { id: tokenId, hash, token } = newPat();
     await pool.query(`insert into api_tokens (id, user_id, workspace_id, kind, name, secret_hash, expires_at) values ($1, $2, 'ws_vet', 'pat', 'test', $3, now() + interval '1 day')`, [tokenId, userId, hash]);
-    const agent = await one.GET(new Request(`http://localhost/api/storyboards/${id}`, { headers: { authorization: `Bearer ${token}` } }), ctx(id));
-    expect(agent.status).toBe(403);
+    const agentGet = (board: string) => one.GET(new Request(`http://localhost/api/storyboards/${board}`, { headers: { authorization: `Bearer ${token}` } }), ctx(board));
+    expect((await agentGet(id)).status).toBe(200);
+    expect((await agentGet((await board({ owner: otherId })).id)).status).toBe(404);
   });
 
   test('reads the board with its scene states, prices, redos left and today’s clips', async () => {
@@ -907,5 +908,131 @@ describe('what a board cost so far', () => {
     expect(await listed()).toMatchObject({ aspect: '9:16', stillAssetId: asset });
     await pool.query('update jobs set deleted_at = now() where id = $1', [first]);
     expect((await listed())!.stillAssetId).toBeNull();
+  });
+});
+
+describe('an agent connection (Connect AI, owner decision 2026-12-05)', () => {
+  type Dry = { error: string; estimateUsd: string | null; confirmToken: string };
+  /** A personal access token of the member in ws_vet, read-only with `readOnly`. */
+  async function pat(readOnly = false): Promise<{ id: string; token: string }> {
+    const { id, hash, token } = newPat();
+    await pool.query(`insert into api_tokens (id, user_id, workspace_id, kind, name, secret_hash, expires_at, read_only) values ($1, $2, 'ws_vet', 'pat', 'test', $3, now() + interval '1 day', $4)`, [
+      id,
+      userId,
+      hash,
+      readOnly,
+    ]);
+    return { id, token };
+  }
+  const bearer = (path: string, body: unknown, token: string, confirm?: string, method = 'POST') =>
+    new Request(`http://localhost${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(confirm && { 'x-cvs-confirm': confirm }) }, body: JSON.stringify(body) });
+  const confirms = async () => (await pool.query('select count(*)::int as n from agent_confirms')).rows[0].n as number;
+
+  test('render: a dry run is 428 with the total and leaves the board as it was; the confirmed resend makes every clip with no confirm per job, and a resend replays', async () => {
+    const a = await pat();
+    const { id } = await board();
+    const send = (confirm?: string) => render.POST(bearer(`/api/storyboards/${id}/render`, { rev: 0, maxUsd: 10 }, a.token, confirm), ctx(id));
+    const before = [await boardOf(id), await inputs(), await confirms()];
+    const dry = await send();
+    expect(dry.status).toBe(428);
+    const d = (await dry.json()) as Dry;
+    // Three clips of 5 s on sb-clip at $0.025/s.
+    expect(d).toMatchObject({ error: 'confirm_required', estimateUsd: '0.3750' });
+    expect([await boardOf(id), await inputs(), await confirms()]).toEqual(before);
+    expect(await jobsOf(id)).toEqual([]);
+
+    const made = await send(d.confirmToken);
+    expect(made.status).toBe(201);
+    expect((await boardOf(id)).status).toBe('rendering');
+    expect((await pool.query(`select api_token_id from jobs where params->>'batch' = $1`, [id])).rows).toEqual(Array(3).fill({ api_token_id: a.id }));
+    // One confirm for the render, none per clip.
+    expect(await confirms()).toBe((before[2] as number) + 1);
+    const again = await send(d.confirmToken);
+    expect([again.status, again.headers.get('x-cvs-replay'), await again.json()]).toEqual([201, '1', { id }]);
+    expect(await jobsOf(id)).toHaveLength(3);
+  });
+
+  test('render: a confirm for another price is 409 confirm_stale with the new price, and the board stays as it was', async () => {
+    const a = await pat();
+    const { id } = await board();
+    const send = (confirm?: string) => render.POST(bearer(`/api/storyboards/${id}/render`, { rev: 0, maxUsd: 10 }, a.token, confirm), ctx(id));
+    const { confirmToken } = (await (await send()).json()) as Dry;
+    const before = [await boardOf(id), await inputs(), await confirms()];
+    await pool.query(`update model_configs set usd_per_second = 0.03 where id = 'sb-clip'`);
+    try {
+      const stale = await send(confirmToken);
+      expect([stale.status, ((await stale.json()) as Dry).estimateUsd]).toEqual([409, '0.4500']);
+      expect([await boardOf(id), await inputs(), await confirms()]).toEqual(before);
+      expect(await jobsOf(id)).toEqual([]);
+    } finally {
+      await pool.query(`update model_configs set usd_per_second = 0.025 where id = 'sb-clip'`);
+    }
+  });
+
+  test('clip: a retry is confirmed at the failed clip model’s price before the scene is claimed, then made as its one retry', async () => {
+    const a = await pat();
+    const { id, keys, clips } = await rendered(['succeeded', 'failed', 'succeeded']);
+    const rev = (await boardOf(id)).rev;
+    const send = (confirm?: string) => clip.POST(bearer(`/api/storyboards/${id}/scenes/${keys[1]}/clip`, { rev }, a.token, confirm), { params: Promise.resolve({ id, key: keys[1]! }) });
+    const before = await boardOf(id);
+    const dry = await send();
+    expect(dry.status).toBe(428);
+    const d = (await dry.json()) as Dry;
+    expect(d.estimateUsd).toBe('0.1250');
+    expect(await boardOf(id)).toEqual(before);
+    const made = await send(d.confirmToken);
+    expect(made.status).toBe(201);
+    const jobs = await jobsOf(id);
+    expect(jobs).toHaveLength(4);
+    expect(jobs.at(-1)!.retry_of).toBe(clips[1]);
+  });
+
+  test('images: a dry run is 428 with the scene 1 image price and claims nothing; the confirmed resend makes the image', async () => {
+    const a = await pat();
+    const b = await board({ stills: false });
+    const send = (confirm?: string) => images.POST(bearer(`/api/storyboards/${b.id}/images`, { rev: 0 }, a.token, confirm), ctx(b.id));
+    const before = await boardOf(b.id);
+    const dry = await send();
+    expect(dry.status).toBe(428);
+    const d = (await dry.json()) as Dry;
+    expect(d.estimateUsd).toBe((await sceneImageModel(pool, '9:16', await falBalance()))!.estimateUsd);
+    expect(await boardOf(b.id)).toEqual(before);
+    expect((await send(d.confirmToken)).status).toBe(201);
+    expect(await jobsOf(b.imageBatch)).toHaveLength(1);
+  });
+
+  test('a new board is confirmed with no upfront price (its AI write), as an analysis is, and replays its id', async () => {
+    const a = await pat();
+    const body = { idea: 'a hoodie for an agent', productAssetId: 'prod', aspect: '9:16' };
+    const boards = async () => (await pool.query('select count(*)::int as n from storyboards')).rows[0].n as number;
+    const n = await boards();
+    const dry = await list.POST(bearer('/api/storyboards', body, a.token));
+    const d = (await dry.json()) as Dry;
+    expect([dry.status, d.estimateUsd, await boards()]).toEqual([428, null, n]);
+    const made = await list.POST(bearer('/api/storyboards', body, a.token, d.confirmToken));
+    expect(made.status).toBe(201);
+    const { id } = (await made.json()) as { id: string };
+    const again = await list.POST(bearer('/api/storyboards', body, a.token, d.confirmToken));
+    expect([again.status, await again.json(), await boards()]).toEqual([201, { id }, n + 1]);
+  });
+
+  test('a read-only connection reads a board and is refused every storyboard write', async () => {
+    const a = await pat(true);
+    const { id, keys } = await board();
+    expect((await one.GET(new Request(`http://localhost/api/storyboards/${id}`, { headers: { authorization: `Bearer ${a.token}` } }), ctx(id))).status).toBe(200);
+    const writes = [
+      list.POST(bearer('/api/storyboards', { idea: 'x', productAssetId: 'prod', aspect: '9:16' }, a.token)),
+      one.PATCH(bearer(`/api/storyboards/${id}`, { rev: 0, modelId: 'sb-clip' }, a.token, undefined, 'PATCH'), ctx(id)),
+      one.DELETE(bearer(`/api/storyboards/${id}`, {}, a.token, undefined, 'DELETE'), ctx(id)),
+      rewrite.POST(bearer(`/api/storyboards/${id}/rewrite`, { rev: 0 }, a.token), ctx(id)),
+      images.POST(bearer(`/api/storyboards/${id}/images`, { rev: 0 }, a.token), ctx(id)),
+      render.POST(bearer(`/api/storyboards/${id}/render`, { rev: 0, maxUsd: 10 }, a.token), ctx(id)),
+      seamless.POST(bearer(`/api/storyboards/${id}/seamless`, { rev: 0, maxUsd: 10 }, a.token), ctx(id)),
+      clip.POST(bearer(`/api/storyboards/${id}/scenes/${keys[0]}/clip`, { rev: 0 }, a.token), { params: Promise.resolve({ id, key: keys[0]! }) }),
+      join.POST(bearer(`/api/storyboards/${id}/join`, {}, a.token), ctx(id)),
+    ];
+    for (const res of await Promise.all(writes)) expect([res.status, await errorOf(res)]).toEqual([403, 'read_only']);
+    expect((await boardOf(id)).rev).toBe(0);
+    expect(await jobsOf(id)).toEqual([]);
   });
 });

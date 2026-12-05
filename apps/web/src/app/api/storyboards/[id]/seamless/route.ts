@@ -1,6 +1,7 @@
-import { withTransaction } from '@cvs/core/ledger';
+import { type Queryable, withTransaction } from '@cvs/core/ledger';
 import { checkCaps, dailyClips } from '@cvs/core/limits';
 import { seamlessPrompt, STORYBOARD_MAX_SCENES, STORYBOARD_MIN_SCENES, STORYBOARD_SEAMLESS_SCENE_SEC } from '@cvs/core/storyboard';
+import { agentCharge, agentPrecheck } from '@/lib/agent-access';
 import { type RouteContext, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { CAP_MESSAGES } from '@/lib/caps';
@@ -17,6 +18,7 @@ import { BOARD_COLUMNS, type BoardRow, boardView, clearSubmitting, clipsShort, M
  * scene (the job counts as that many, core limits.ts) and the monthly caps (429 with `clipsToday`). The job is a normal one (POST /api/jobs) of the board's clip batch on
  * copies of the stills, so its price is booked once on it and a failure refunded like any job's; its id is kept on the board, and the worker makes its clip the board's
  * video (apps/worker/src/storyboard.ts settleSeamless). A refusal of the jobs route puts the board back to draft and is returned as it is.
+ * An agent confirms the price once, before the claim, as on the make-video button (render route); the job then asks no confirm of its own (runJob `charged`).
  */
 export async function POST(request: Request, { params }: RouteContext) {
   const g = await guard(request, 'member');
@@ -24,8 +26,52 @@ export async function POST(request: Request, { params }: RouteContext) {
   const id = (await params).id;
   const body = (await readJson(request)) as { rev?: unknown; maxUsd?: unknown } | null;
   if (!Number.isInteger(body?.rev) || typeof body!.maxUsd !== 'number' || !Number.isFinite(body!.maxUsd) || body!.maxUsd < 0) return refuse('Gửi rev và maxUsd (tổng giá bạn đã thấy).', 400);
+  const maxUsd = body!.maxUsd; // narrowed here, read in the closures below
+  const agent = await agentPrecheck(g, request, body);
+  if (agent instanceof Response) return agent;
   const userId = g.session.user.id;
   const fal = await falBalance();
+
+  // The checks after the claim, up to the price; `usd` is what the caps and an agent's confirm count (a mock job books 0 USD, see the ledger).
+  const priced = async (b: BoardRow) => {
+    const n = b.scenes.length;
+    if (n < STORYBOARD_MIN_SCENES || n > STORYBOARD_MAX_SCENES) return refuse(`Kịch bản cần từ ${STORYBOARD_MIN_SCENES} đến ${STORYBOARD_MAX_SCENES} cảnh.`, 400);
+    const { images, refusal } = await sceneStills(pool, b.scenes);
+    if (refusal) return refusal;
+    const model = await seamlessModel(pool, b.aspect, n, fal);
+    if (!model) return refuse(MODEL_OFF);
+    if (Number(model.estimateUsd) > maxUsd + 1e-9) {
+      return refuse(`Giá đã thay đổi: video này bây giờ khoảng $${Number(model.estimateUsd).toFixed(2)}. Hãy kiểm tra lại giá.`, 409, { estimateUsd: model.estimateUsd });
+    }
+    return { n, images, model, usd: model.provider === 'mock' ? '0' : model.estimateUsd };
+  };
+  const overCaps = async (tx: Queryable, n: number, usd: string): Promise<Response | null> => {
+    // Up front, for the refusal that names the scenes; the job's own Run checks the same N slots again under the lock with its insert (api/jobs), so a parallel Run cannot slip in between.
+    await tx.query(`select pg_advisory_xact_lock(hashtext('caps'))`);
+    const clips = await dailyClips(tx, userId);
+    const clipsToday = { used: clips.today, cap: clips.cap };
+    if (clips.today + n > clips.cap) return refuse(clipsShort(n, clips.today, clips.cap), 429, { clipsToday });
+    const cap = await checkCaps(tx, userId, usd, undefined, 'video');
+    return cap ? refuse(CAP_MESSAGES[cap], 429, { clipsToday }) : null;
+  };
+  // Why a board cannot be claimed: a scene whose still another request is still making, else it changed elsewhere.
+  const unclaimable = (cur: BoardRow) => {
+    const i = cur.status === 'draft' && cur.rev === body!.rev ? cur.scenes.findIndex((s) => submittingNow(s)) : -1;
+    return refuse(i >= 0 ? `Ảnh cảnh ${i + 1} đang được tạo. Hãy đợi xong rồi làm video.` : STALE);
+  };
+
+  if (agent) {
+    // Priced and charged before the claim, with nothing written on a dry run or a stale price (render route). A confirmed send whose claim or job is then refused has
+    // still spent its confirm: a resend replays 201 with `{ id }`, the board's id, and the agent reads the board to see what was made.
+    const cur = await ownBoard(pool, id, userId, g.workspaceId);
+    if (!cur) return notFound();
+    if (cur.status !== 'draft' || cur.rev !== body!.rev || cur.scenes.some((s) => submittingNow(s))) return unclaimable(cur);
+    const p = await priced(cur);
+    if (p instanceof Response) return p;
+    const refused = await withTransaction(pool, async (tx) => (await overCaps(tx, p.n, p.usd)) ?? (await agentCharge(tx, agent, p.usd, { status: 201, body: { id } })));
+    if (refused) return refused;
+  }
+
   // As on the make-video button, every scene is marked as being submitted until the job's id is stored, so a scene retry from another tab is refused meanwhile (clip
   // route) and the board never reads as partial; a scene whose still another request is still making (its fresh mark) holds the claim in the same statement.
   const b = (
@@ -39,9 +85,7 @@ export async function POST(request: Request, { params }: RouteContext) {
   ).rows[0] as BoardRow | undefined;
   if (!b) {
     const cur = await ownBoard(pool, id, userId, g.workspaceId);
-    if (!cur) return notFound();
-    const i = cur.status === 'draft' && cur.rev === body!.rev ? cur.scenes.findIndex((s) => submittingNow(s)) : -1;
-    return refuse(i >= 0 ? `Ảnh cảnh ${i + 1} đang được tạo. Hãy đợi xong rồi làm video.` : STALE);
+    return cur ? unclaimable(cur) : notFound();
   }
   const back = async (res: Response) => {
     await pool.query(`update storyboards set status = 'draft', rendered_at = null, status_at = now() where id = $1 and status = 'rendering' and rev = $2`, [id, b.rev]);
@@ -49,24 +93,10 @@ export async function POST(request: Request, { params }: RouteContext) {
     return res;
   };
 
-  const n = b.scenes.length;
-  if (n < STORYBOARD_MIN_SCENES || n > STORYBOARD_MAX_SCENES) return back(refuse(`Kịch bản cần từ ${STORYBOARD_MIN_SCENES} đến ${STORYBOARD_MAX_SCENES} cảnh.`, 400));
-  const { images, refusal } = await sceneStills(pool, b.scenes);
-  if (refusal) return back(refusal);
-  const model = await seamlessModel(pool, b.aspect, n, fal);
-  if (!model) return back(refuse(MODEL_OFF));
-  if (Number(model.estimateUsd) > body!.maxUsd + 1e-9) {
-    return back(refuse(`Giá đã thay đổi: video này bây giờ khoảng $${Number(model.estimateUsd).toFixed(2)}. Hãy kiểm tra lại giá.`, 409, { estimateUsd: model.estimateUsd }));
-  }
-  const capped = await withTransaction(pool, async (tx): Promise<Response | null> => {
-    // Up front, for the refusal that names the scenes; the job's own Run checks the same N slots again under the lock with its insert (api/jobs), so a parallel Run cannot slip in between.
-    await tx.query(`select pg_advisory_xact_lock(hashtext('caps'))`);
-    const clips = await dailyClips(tx, userId);
-    const clipsToday = { used: clips.today, cap: clips.cap };
-    if (clips.today + n > clips.cap) return refuse(clipsShort(n, clips.today, clips.cap), 429, { clipsToday });
-    const cap = await checkCaps(tx, userId, model.provider === 'mock' ? '0' : model.estimateUsd, undefined, 'video');
-    return cap ? refuse(CAP_MESSAGES[cap], 429, { clipsToday }) : null;
-  });
+  const p = await priced(b);
+  if (p instanceof Response) return back(p);
+  const { n, images, model } = p;
+  const capped = await withTransaction(pool, (tx) => overCaps(tx, n, p.usd));
   if (capped) return back(capped);
 
   let res: Response;
@@ -80,7 +110,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     res = await runJob(request, {
       feature: 'video', modelId: model.id, prompt: seamlessPrompt(b.scenes.map((s) => s.motion)), ratio: b.aspect, durationSec: STORYBOARD_SEAMLESS_SCENE_SEC * n, assetIds, storeId: b.store_id,
       params: { batch: b.id },
-    });
+    }, { charged: true });
   } catch (e) {
     await back(new Response(null));
     throw e;

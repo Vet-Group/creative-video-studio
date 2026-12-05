@@ -75,6 +75,16 @@ The 428 `summary` shows the body's top-level fields so a human can check what wi
 `/api/jobs`) check their own confirm. Their 428 also carries `estimateUsd` (null for analyses and suggestions, which have no upfront price) and
 `tokenMonth: { usedUsd }`, the connection's spend this month. Nothing is written by a dry run.
 
+**The storyboard app** (`/api/storyboards/**`, REST only, no MCP tools; owner decision 2026-12-05). Its paid writes confirm themselves the
+same way: `POST /api/storyboards/<id>/render` (`estimateUsd` is the total of every clip), `/seamless`, `/images` (every image it makes) and
+`/scenes/<key>/clip` (a retry at the failed clip's model price now), plus the two AI script writes, `POST /api/storyboards` and
+`/api/storyboards/<id>/rewrite` (`estimateUsd` null, as an analysis). The price is read and confirmed before the board changes, so a dry run or a
+`confirm_stale` leaves the board's `status` and `rev` as they were and the confirmed resend is the same body. The jobs such a write makes go through
+`/api/jobs` (caps, ledger, audit) without a confirm of their own. A resend replays the first answer's status with `{ id }`, the board's id: read
+the board (`GET /api/storyboards/<id>`) for what was made, also when the confirmed send itself was refused (the board changed meanwhile). The
+other writes (`PATCH`/`DELETE /api/storyboards/<id>`, `/join`) take the generic confirm. The clips and images are the connection's spend; the AI
+script writes are booked to the member, not to the connection (a board has no connection column).
+
 Writes that need no confirm: `POST /api/assets`, `/api/assets/presign-video`, `/api/assets/finalize-video` (uploads cost nothing),
 `POST /api/jobs/<id>/cancel`, and `POST /api/library/zip`, `/api/library/lookbook` (reads sent as POST). Matched by exact method and route,
 never by prefix.

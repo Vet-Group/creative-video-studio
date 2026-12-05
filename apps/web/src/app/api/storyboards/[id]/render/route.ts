@@ -1,6 +1,7 @@
-import { withTransaction } from '@cvs/core/ledger';
+import { type Queryable, withTransaction } from '@cvs/core/ledger';
 import { checkCaps, dailyClips } from '@cvs/core/limits';
 import { STORYBOARD_MAX_SCENES, STORYBOARD_MIN_SCENES } from '@cvs/core/storyboard';
+import { agentCharge, agentPrecheck } from '@/lib/agent-access';
 import { type RouteContext, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { CAP_MESSAGES } from '@/lib/caps';
@@ -17,6 +18,7 @@ import { BOARD_COLUMNS, type BoardRow, boardView, clearSubmitting, clipAudio, cl
  * `clipsToday`). Each clip is then a normal job (POST /api/jobs) of the board's clip batch (`params.batch` = the board id) on a copy of its still, ending on the next
  * scene's copy as its end frame where the model takes one (endsOnNextStill; the last scene has none); a clip the jobs route
  * refuses leaves its scene without one (the scene retry button), and a render that made no clip at all goes back to draft with that refusal.
+ * An agent confirms the total once, before the claim (below); its clips then ask no confirm of their own (runJob `charged`).
  */
 export async function POST(request: Request, { params }: RouteContext) {
   const g = await guard(request, 'member');
@@ -24,8 +26,55 @@ export async function POST(request: Request, { params }: RouteContext) {
   const id = (await params).id;
   const body = (await readJson(request)) as { rev?: unknown; maxUsd?: unknown } | null;
   if (!Number.isInteger(body?.rev) || typeof body!.maxUsd !== 'number' || !Number.isFinite(body!.maxUsd) || body!.maxUsd < 0) return refuse('Gửi rev và maxUsd (tổng giá bạn đã thấy).', 400);
+  const maxUsd = body!.maxUsd; // narrowed here, read in the closures below
+  const agent = await agentPrecheck(g, request, body);
+  if (agent instanceof Response) return agent;
   const userId = g.session.user.id;
   const fal = await falBalance();
+
+  // The checks after the claim, up to the price; `usd` is what the caps and an agent's confirm count (a mock clip books 0 USD, see the ledger).
+  const priced = async (b: BoardRow) => {
+    const n = b.scenes.length;
+    if (n < STORYBOARD_MIN_SCENES || n > STORYBOARD_MAX_SCENES) return refuse(`Kịch bản cần từ ${STORYBOARD_MIN_SCENES} đến ${STORYBOARD_MAX_SCENES} cảnh.`, 400);
+    const { images, refusal } = await sceneStills(pool, b.scenes);
+    if (refusal) return refusal;
+    // The board's model, or the twin offered in its place (a disabled row moves to its enabled twin, as a custom app's Run does).
+    const twins = (await pool.query('select id from model_configs where id = $1 or twin_of = $1 or id = (select twin_of from model_configs where id = $1)', [b.model_id])).rows.map((r) => r.id as string);
+    const { models } = await clipModels(pool, b.aspect, fal);
+    const model = models.find((m) => m.id === b.model_id) ?? models.find((m) => twins.includes(m.id));
+    if (!model) return refuse(MODEL_OFF);
+    const total = (Number(model.estimateUsd) * n).toFixed(4);
+    if (Number(total) > maxUsd + 1e-9) return refuse(`Giá đã thay đổi: video này bây giờ khoảng $${Number(total).toFixed(2)}. Hãy kiểm tra lại giá.`, 409, { estimateUsd: total });
+    return { n, images, model, usd: model.provider === 'mock' ? '0' : total };
+  };
+  const overCaps = async (tx: Queryable, n: number, usd: string): Promise<Response | null> => {
+    // Under the lock a Run takes, so the slots counted here are not taken by another Run meanwhile; each clip's own Run takes it again (a parallel Run may still take a slot between).
+    await tx.query(`select pg_advisory_xact_lock(hashtext('caps'))`);
+    const clips = await dailyClips(tx, userId);
+    const clipsToday = { used: clips.today, cap: clips.cap };
+    if (clips.today + n > clips.cap) return refuse(clipsShort(n, clips.today, clips.cap), 429, { clipsToday });
+    const cap = await checkCaps(tx, userId, usd, undefined, 'video');
+    return cap ? refuse(CAP_MESSAGES[cap], 429, { clipsToday }) : null;
+  };
+  // Why a board cannot be claimed: a scene whose still another request is still making, else it changed elsewhere.
+  const unclaimable = (cur: BoardRow) => {
+    const i = cur.status === 'draft' && cur.rev === body!.rev ? cur.scenes.findIndex((s) => submittingNow(s)) : -1;
+    return refuse(i >= 0 ? `Ảnh cảnh ${i + 1} đang được tạo. Hãy đợi xong rồi làm video.` : STALE);
+  };
+
+  if (agent) {
+    // An agent is priced and charged before the claim, with nothing written on a dry run or a stale price, so the board keeps its status and rev for the confirmed resend
+    // of the same body. A confirmed send whose claim or every clip is then refused (the board changed meanwhile) has still spent its confirm: a resend replays 201 with
+    // `{ id }`, the board's id, and the agent reads the board (GET) to see what was made.
+    const cur = await ownBoard(pool, id, userId, g.workspaceId);
+    if (!cur) return notFound();
+    if (cur.status !== 'draft' || cur.rev !== body!.rev || cur.scenes.some((s) => submittingNow(s))) return unclaimable(cur);
+    const p = await priced(cur);
+    if (p instanceof Response) return p;
+    const refused = await withTransaction(pool, async (tx) => (await overCaps(tx, p.n, p.usd)) ?? (await agentCharge(tx, agent, p.usd, { status: 201, body: { id } })));
+    if (refused) return refused;
+  }
+
   // Every scene is marked as being submitted until its clip's id is stored, so a retry from another tab waits for this render (clip route); a scene whose still another
   // request is still making (its fresh mark) holds the claim in the same statement, so no clip is made from the still it replaces.
   const b = (
@@ -39,9 +88,7 @@ export async function POST(request: Request, { params }: RouteContext) {
   ).rows[0] as BoardRow | undefined;
   if (!b) {
     const cur = await ownBoard(pool, id, userId, g.workspaceId);
-    if (!cur) return notFound();
-    const i = cur.status === 'draft' && cur.rev === body!.rev ? cur.scenes.findIndex((s) => submittingNow(s)) : -1;
-    return refuse(i >= 0 ? `Ảnh cảnh ${i + 1} đang được tạo. Hãy đợi xong rồi làm video.` : STALE);
+    return cur ? unclaimable(cur) : notFound();
   }
   const back = async (res: Response) => {
     await pool.query(`update storyboards set status = 'draft', rendered_at = null, status_at = now() where id = $1 and status = 'rendering' and rev = $2`, [id, b.rev]);
@@ -49,26 +96,10 @@ export async function POST(request: Request, { params }: RouteContext) {
     return res;
   };
 
-  const n = b.scenes.length;
-  if (n < STORYBOARD_MIN_SCENES || n > STORYBOARD_MAX_SCENES) return back(refuse(`Kịch bản cần từ ${STORYBOARD_MIN_SCENES} đến ${STORYBOARD_MAX_SCENES} cảnh.`, 400));
-  const { images, refusal } = await sceneStills(pool, b.scenes);
-  if (refusal) return back(refusal);
-  // The board's model, or the twin offered in its place (a disabled row moves to its enabled twin, as a custom app's Run does).
-  const twins = (await pool.query('select id from model_configs where id = $1 or twin_of = $1 or id = (select twin_of from model_configs where id = $1)', [b.model_id])).rows.map((r) => r.id as string);
-  const { models } = await clipModels(pool, b.aspect, fal);
-  const model = models.find((m) => m.id === b.model_id) ?? models.find((m) => twins.includes(m.id));
-  if (!model) return back(refuse(MODEL_OFF));
-  const total = (Number(model.estimateUsd) * n).toFixed(4);
-  if (Number(total) > body!.maxUsd + 1e-9) return back(refuse(`Giá đã thay đổi: video này bây giờ khoảng $${Number(total).toFixed(2)}. Hãy kiểm tra lại giá.`, 409, { estimateUsd: total }));
-  const capped = await withTransaction(pool, async (tx): Promise<Response | null> => {
-    // Under the lock a Run takes, so the slots counted here are not taken by another Run meanwhile; each clip's own Run takes it again (a parallel Run may still take a slot between).
-    await tx.query(`select pg_advisory_xact_lock(hashtext('caps'))`);
-    const clips = await dailyClips(tx, userId);
-    const clipsToday = { used: clips.today, cap: clips.cap };
-    if (clips.today + n > clips.cap) return refuse(clipsShort(n, clips.today, clips.cap), 429, { clipsToday });
-    const cap = await checkCaps(tx, userId, model.provider === 'mock' ? '0' : total, undefined, 'video');
-    return cap ? refuse(CAP_MESSAGES[cap], 429, { clipsToday }) : null;
-  });
+  const p = await priced(b);
+  if (p instanceof Response) return back(p);
+  const { n, images, model } = p;
+  const capped = await withTransaction(pool, (tx) => overCaps(tx, n, p.usd));
   if (capped) return back(capped);
 
   // Each clip's id is stored on its scene as soon as the job exists, so a copy or a job that throws later never leaves a made (billable) clip without its scene.
@@ -87,7 +118,7 @@ export async function POST(request: Request, { params }: RouteContext) {
         : await runJob(request, {
             feature: 'video', modelId: model.id, prompt: s.motion, ratio: b.aspect, durationSec: model.durationSec, assetIds: [copy.asset.id], storeId: b.store_id,
             params: { batch: b.id, ...(next && { endAssetId: next.id }), ...(clipAudio(model.endpoint) && { audio: clipAudio(model.endpoint) }) },
-          });
+          }, { charged: true });
       if (res.status === 201) {
         await patchScene(pool, id, s.key, { clipJobId: ((await res.json()) as { id: string }).id }, ['submitting']);
         made++;

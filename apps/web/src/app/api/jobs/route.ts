@@ -633,9 +633,10 @@ export async function POST(request: Request) {
     await tx.query(
       // A retry keeps the original's brief, so it is not rewritten (and paid for) again.
       // A retry or rerun is of a job of this workspace (it is not found in another), so it keeps the original's workspace.
+      // The session's connection, not `agent`: a paid storyboard route's job (chargedRequests) has no confirm of its own but is still that connection's spend.
       `insert into jobs (id, user_id, team_id, store_id, retry_of, feature, model, provider, preset_id, prompt, aspect, duration_s, params, input_asset_ids, is_mock, enhance, enhanced_prompt, workspace_id, api_token_id)
        values ($1, $2, coalesce($3, (select team_id from users where id = $2)), $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, $15, $16, $17, $18, $19)`,
-      [id, userId, (rerunOf === null && original?.team_id) || null, storeId, retryOf, feature, modelId, provider, presetId, prompt, ratio, durationSec, JSON.stringify(params), assetIds, provider === 'mock', enhance, original?.enhanced_prompt ?? null, g.workspaceId, agent?.tokenId ?? null],
+      [id, userId, (rerunOf === null && original?.team_id) || null, storeId, retryOf, feature, modelId, provider, presetId, prompt, ratio, durationSec, JSON.stringify(params), assetIds, provider === 'mock', enhance, original?.enhanced_prompt ?? null, g.workspaceId, g.session.agent?.tokenId ?? null],
     );
     // Remember this as the caller's most recently used store, so it leads their picker next time and is the default choice.
     if (storeId !== null)

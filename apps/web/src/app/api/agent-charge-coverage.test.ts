@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { agentDenied, CONFIRM_EXEMPT } from '@/lib/agent-access';
+import { agentDenied, CONFIRM_EXEMPT, confirmExempt } from '@/lib/agent-access';
 
 const API = fileURLToPath(new URL('.', import.meta.url));
 const routes = (readdirSync(API, { recursive: true }) as string[]).filter((f) => f.endsWith(`${sep}route.ts`) || f === 'route.ts');
@@ -36,11 +36,27 @@ test('every spending route calls agentPrecheck and agentCharge, unless the guard
   }
 });
 
-test('no agent may call any storyboard route (DENY_ALL), including the ones that spend through the worker (the AI script writes)', () => {
+test('an agent may call every storyboard route; the ones that spend or queue an AI script write confirm and charge themselves, the rest take the guard confirm', () => {
   const boards = routes.map(patternOf).filter((p) => p.startsWith('/api/storyboards'));
   expect(boards.length).toBeGreaterThanOrEqual(7);
-  for (const p of boards)
-    for (const [, method] of source(p).matchAll(/export async function (GET|POST|PATCH|PUT|DELETE)\b/g)) expect([p, method, agentDenied(method!, p.replace(/\[[^\]]+\]/g, 'x'))]).toEqual([p, method, true]);
+  const paid = boards.filter((p) => SPENDS.test(source(p)) || /step: 'write'/.test(source(p)));
+  expect(paid.sort()).toEqual([
+    '/api/storyboards',
+    '/api/storyboards/[id]/images',
+    '/api/storyboards/[id]/render',
+    '/api/storyboards/[id]/rewrite',
+    '/api/storyboards/[id]/scenes/[key]/clip',
+    '/api/storyboards/[id]/seamless',
+  ]);
+  for (const p of boards) {
+    const path = p.replace(/\[[^\]]+\]/g, 'x');
+    for (const [, method] of source(p).matchAll(/export async function (GET|POST|PATCH|PUT|DELETE)\b/g)) {
+      expect([p, method, agentDenied(method!, path)]).toEqual([p, method, false]);
+      // A write skips the guard's confirm exactly when it is a paid one, which confirms and charges itself.
+      if (method !== 'GET') expect([p, method, confirmExempt(method!, path)]).toEqual([p, method, method === 'POST' && paid.includes(p)]);
+    }
+    if (paid.includes(p)) expect([p, charges(source(p))]).toEqual([p, true]);
+  }
 });
 
 test('every confirm exemption is a paid route, the delegating custom app Run, or a named non-money write', () => {
@@ -65,5 +81,11 @@ test('every confirm exemption is a paid route, the delegating custom app Run, or
     'POST /api/analyses paid',
     'POST /api/suggestions paid',
     'POST /api/custom-apps/[id]/run delegates',
+    'POST /api/storyboards paid',
+    'POST /api/storyboards/[id]/rewrite paid',
+    'POST /api/storyboards/[id]/images paid',
+    'POST /api/storyboards/[id]/render paid',
+    'POST /api/storyboards/[id]/scenes/[key]/clip paid',
+    'POST /api/storyboards/[id]/seamless paid',
   ]);
 });

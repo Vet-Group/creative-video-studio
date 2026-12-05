@@ -1,5 +1,6 @@
 import { withTransaction } from '@cvs/core/ledger';
 import { STORYBOARD_MAX_REDOS, type StoryboardScene, storyboardImagePrompt } from '@cvs/core/storyboard';
+import { agentCharge, agentPrecheck } from '@/lib/agent-access';
 import { MAX_BATCH } from '@/lib/apps';
 import { type RouteContext, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
@@ -18,6 +19,7 @@ import { boardView, clearSubmitting, IMAGES_FULL, imagesSent, isFailed, notFound
  * Same person and setting across scenes: without `scene`, scene 1 goes first and alone while it has no image, the rest marked `waiting` (the page asks for them once
  * it succeeded, after a reload too). Any image of scenes 2..N is refused while scene 1's still is being made, and while it failed or is gone with a redo left. Any image of scenes 2..N is sent with scene 1's still, when it has succeeded and the image model takes 2 inputs, copied into an
  * input (copyResult, as a render copies each still) as the second image after the product photo, with STORYBOARD_ANCHOR in its prompt.
+ * An agent confirms the images' price in the claim, before the scenes are marked (below); the jobs then ask no confirm of their own (runJob `charged`).
  */
 const FIRST_BROKEN = 'Ảnh cảnh 1 bị lỗi hoặc đã bị xoá. Hãy tạo lại ảnh cảnh 1 trước, các cảnh còn lại sẽ theo ảnh đó.';
 
@@ -27,6 +29,8 @@ export async function POST(request: Request, { params }: RouteContext) {
   const id = (await params).id;
   const body = (await readJson(request)) as { rev?: unknown; scene?: unknown } | null;
   if (!Number.isInteger(body?.rev) || (body!.scene !== undefined && typeof body!.scene !== 'string')) return refuse('Gửi rev và, nếu chỉ tạo lại một cảnh, khoá của cảnh đó.', 400);
+  const agent = await agentPrecheck(g, request, body);
+  if (agent instanceof Response) return agent;
   const userId = g.session.user.id;
   const fal = await falBalance();
   const claim = await withTransaction(pool, async (tx): Promise<Response | { targets: StoryboardScene[]; model: { id: string; resolution: string }; aspect: string; product: string; batch: string; storeId: string | null; first: string; anchor: string | null }> => {
@@ -71,13 +75,22 @@ export async function POST(request: Request, { params }: RouteContext) {
     if ((await imagesSent(tx, b)) + targets.length > MAX_BATCH) return refuse(IMAGES_FULL);
     const model = await sceneImageModel(tx, b.aspect, fal);
     if (!model) return refuse('Chưa có mô hình ảnh nào làm được tỉ lệ này.');
+    // A stale scene 1 still (its prompt rewritten since) still anchors: it shows the person and setting the seller kept, and a redo of scene 1 replaces it.
+    const anchor = model.maxImages >= 2 && firstJob?.status === 'succeeded' && !firstJob.gone ? firstJob.output_asset_id : null;
+    if (agent) {
+      // An agent confirms the images' price before the scenes are claimed, so a dry run or a stale price leaves the board as it was (same rev, no mark): each image at
+      // the model's price, with scene 1's still as a second input where it anchors (0 for a mock model, as api/jobs books it). A confirmed send whose jobs are then
+      // refused has still spent its confirm: a resend replays 201 with `{ id }`, the board's id.
+      const mock = (await tx.query('select provider from model_configs where id = $1', [model.id])).rows[0]?.provider === 'mock';
+      const usd = mock ? 0 : targets.reduce((sum, s) => sum + Number(anchor && s.key !== first.key ? model.anchoredUsd : model.estimateUsd), 0);
+      const charged = await agentCharge(tx, agent, usd, { status: 201, body: { id } });
+      if (charged) return charged;
+    }
     await tx.query('update storyboards set rev = rev + 1 where id = $1', [id]);
     const at = new Date().toISOString();
     for (const s of waiting) await patchScene(tx, id, s.key, { waiting: true });
     // A claimed scene waits no more, so a job the jobs route refuses is not asked for again by itself.
     for (const s of targets) await patchScene(tx, id, s.key, { submitting: at }, ['waiting']);
-    // A stale scene 1 still (its prompt rewritten since) still anchors: it shows the person and setting the seller kept, and a redo of scene 1 replaces it.
-    const anchor = model.maxImages >= 2 && firstJob?.status === 'succeeded' && !firstJob.gone ? firstJob.output_asset_id : null;
     return { targets, model, aspect: b.aspect, product: b.product_asset_id, batch: b.image_batch, storeId: b.store_id, first: first.key, anchor };
   });
   if (claim instanceof Response) return claim;
@@ -99,7 +112,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       const res = await runJob(request, {
         feature: 'image', modelId: claim.model.id, prompt: storyboardImagePrompt(s, anchored), ratio: claim.aspect, assetIds: anchored ? [claim.product, anchorInput] : [claim.product],
         storeId: claim.storeId, enhance: false, params: { resolution: claim.model.resolution, batch: claim.batch },
-      });
+      }, { charged: true });
       if (res.status !== 201) {
         const error = ((await res.clone().json().catch(() => ({}))) as { error?: string }).error ?? '';
         refused = error.startsWith('a Run (params.batch) takes at most') ? refuse(IMAGES_FULL) : res;
