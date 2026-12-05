@@ -227,8 +227,8 @@ export async function bookShared(
  * The cost of one LLM call, with the provider and model that answered it, once per source: a job's Enhance or product check (on the job, its user, team, store and Run day; not final, as it never closes the
  * job), a suggestion or translation run (no job; the run's user, that user's team now and the run's ICT day; final), a reference-video analysis (no job; the analysis' user, team, store and
  * ICT day; final; a later call on it, such as the scene prompts backfill, names itself with `step`), or one paid call of a Smart Remake (`step` names it, e.g. '3:edit'; like an analysis, on the remake's own row, booked as the call returns so a stopped worker
- * leaves at most one call unbooked), or one scene write of a storyboard (`step` names it, e.g. 'write:2'; on the board's user, team, store and ICT day; final; no connection, as
- * agents cannot make boards). False when the cost is null or rounds to 0 USD, or the source was booked before.
+ * leaves at most one call unbooked), or one scene write of a storyboard (`step` names it, e.g. 'write:2'; on the board's user, team, store, ICT day and the agent
+ * connection that started it, if any; final). False when the cost is null or rounds to 0 USD, or the source was booked before.
  */
 export async function bookLlm(
   db: Queryable,
