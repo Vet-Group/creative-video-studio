@@ -129,6 +129,11 @@ interface VideoBody {
   end?: string;
   /** The longest clip, in seconds, that takes an end frame (Gemini Omni Flash 1.2: "At most 10 seconds when an end image is provided", schema read 2026-11-06). */
   endMaxSec?: number;
+  /**
+   * The images go as references (`image_urls`, `reference_image_urls`), not as the clip's first frame, so a clip need not start on its image (startsOnImage).
+   * Set on the endpoints with an `end` only, where it matters: a storyboard chains clips by their end frames only where each starts on its image.
+   */
+  references?: true;
   /** The most images a request with an end frame takes (Kling O3 Pro: fal answered a prod Run of 2026-11-17 with 422 "Setting end image is not supported when there are more than 2 images"; 2 images and an end frame ran). */
   endMaxImages?: number;
   /**
@@ -169,7 +174,7 @@ const first = (images: string[]) => ({ image_url: images[0] });
 const words = (req: SubmitRequest, duration: string | number, rest: Record<string, unknown> = {}) => ({ prompt: req.prompt, aspect_ratio: req.ratio, duration, ...rest });
 export const VIDEO_BODIES: Record<string, VideoBody> = {
   // Audio is on only for a job that asks for it (params.audio 'on'), priced by AUDIO_USD_PER_SECOND.
-  'fal-ai/kling-video/o3/pro/reference-to-video': { end: 'end_image_url', endMaxImages: 2, text: 'fal-ai/kling-video/o3/pro/text-to-video', videoTwin: 'fal-ai/kling-video/o3/pro/video-to-video/reference', build: (req, images) => ({ prompt: imageTokens(req.prompt, atImage), ...ref(images), aspect_ratio: req.ratio, duration: seconds(req), generate_audio: req.audio === true }) },
+  'fal-ai/kling-video/o3/pro/reference-to-video': { end: 'end_image_url', endMaxImages: 2, references: true, text: 'fal-ai/kling-video/o3/pro/text-to-video', videoTwin: 'fal-ai/kling-video/o3/pro/video-to-video/reference', build: (req, images) => ({ prompt: imageTokens(req.prompt, atImage), ...ref(images), aspect_ratio: req.ratio, duration: seconds(req), generate_audio: req.audio === true }) },
   // Reference video (schema read 2026-11-06): one .mp4/.mov of 3 to 15 s and at most 200 MB, at most 4 images and elements in all, ratios auto, 16:9, 9:16 and 1:1.
   // The schema has no audio switch, only keep_audio for the reference's own sound, which the app drops as it does everywhere (audio is the job's own switch).
   'fal-ai/kling-video/o3/pro/video-to-video/reference': { video: { field: 'video_url', single: true, minSec: 3, maxSec: 15, maxMb: 200, maxImages: 4, dims: { minSide: 720, maxSide: 3840 }, silent: true, name: atVideo }, build: (req, images) => ({ prompt: imageTokens(req.prompt, atImage), ...(images.length > 0 && ref(images)), aspect_ratio: req.ratio, duration: seconds(req), keep_audio: false }) },
@@ -205,7 +210,7 @@ export const VIDEO_BODIES: Record<string, VideoBody> = {
   'fal-ai/wan/v2.7/image-to-video': { crop: true, end: 'end_image_url', text: 'fal-ai/wan/v2.7/text-to-video', build: (req, images) => ({ prompt: imageTokens(req.prompt, plainImage), ...first(images), duration: req.durationSec, resolution: '720p' }) },
   // Minimax names references "Image 1" and requires prompt_expansion_mode (the schema default, 'balanced'); its resolutions (480P, 768P, 1080P) end
   // in a capital P, and each row's output resolution picks one, at that row's price.
-  'minimax/h3-max/reference-to-video': { end: 'end_image_url', text: 'minimax/h3-max/text-to-video', audio: { field: 'reference_audio_urls', max: 3, seconds: 15 }, build: (req, images) => ({ prompt: imageTokens(req.prompt, (n) => `Image ${n}`), reference_image_urls: images, aspect_ratio: req.ratio, duration: req.durationSec, resolution: (req.model.outputResolution ?? '768p').toUpperCase(), prompt_expansion_mode: 'balanced' }) },
+  'minimax/h3-max/reference-to-video': { end: 'end_image_url', references: true, text: 'minimax/h3-max/text-to-video', audio: { field: 'reference_audio_urls', max: 3, seconds: 15 }, build: (req, images) => ({ prompt: imageTokens(req.prompt, (n) => `Image ${n}`), reference_image_urls: images, aspect_ratio: req.ratio, duration: req.durationSec, resolution: (req.model.outputResolution ?? '768p').toUpperCase(), prompt_expansion_mode: 'balanced' }) },
   'minimax/h3-max/image-to-video': { crop: true, end: 'end_image_url', text: 'minimax/h3-max/text-to-video', build: (req, images) => ({ prompt: imageTokens(req.prompt, plainImage), ...first(images), duration: req.durationSec, resolution: (req.model.outputResolution ?? '768p').toUpperCase(), prompt_expansion_mode: 'balanced' }) },
   // H3 Max Turbo: the same schema as H3 Max image-to-video (no ratio field, so the crop; no audio switch), read 2026-11-26; each row's output resolution picks 480P, 768P or 1080P.
   'minimax/h3-max-turbo/image-to-video': { crop: true, end: 'end_image_url', text: 'minimax/h3-max-turbo/text-to-video', build: (req, images) => ({ prompt: imageTokens(req.prompt, plainImage), ...first(images), duration: req.durationSec, resolution: (req.model.outputResolution ?? '768p').toUpperCase(), prompt_expansion_mode: 'balanced' }) },
@@ -244,6 +249,10 @@ export const VIDEO_BODIES: Record<string, VideoBody> = {
  * `maxMb` where the schema caps the size; null when none): a model with a `videoTwin` takes the twin's, and `videoRefs.endFrame` says whether that request takes an end frame
  * with a video and `silent` that it makes no sound. With `withVideo` the other flags are those of the request a Run with a video makes, the twin's where there is one.
  */
+/** Whether a one-image Run with an end frame starts on its image: Vertex Omni takes it as the first frame (vertex-omni.ts), a fal endpoint unless its images are `references`. */
+export const startsOnImage = (endpoint: string): boolean =>
+  endpoint === VERTEX_OMNI_MODEL || (Object.hasOwn(VIDEO_BODIES, endpoint) && VIDEO_BODIES[endpoint]!.references !== true);
+
 export function videoInputs(endpoint: string, withVideo = false) {
   const plain: VideoBody | undefined = Object.hasOwn(VIDEO_BODIES, endpoint) ? VIDEO_BODIES[endpoint] : undefined;
   const twin = plain?.videoTwin ? VIDEO_BODIES[plain.videoTwin] : undefined;

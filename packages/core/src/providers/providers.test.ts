@@ -2,10 +2,11 @@
 import { describe, expect, test } from 'vitest';
 import { ALWAYS_AUDIO, AUDIO_USD_PER_SECOND, BAKEOFF_MODELS, usdPerSecondFor } from '../models';
 import { seamlessPrompt, STORYBOARD_SEAMLESS_SCENE_SEC } from '../storyboard';
-import { createFalProvider, VIDEO_BODIES, videoInputs, videoRefProblem } from './fal';
+import { createFalProvider, startsOnImage, VIDEO_BODIES, videoInputs, videoRefProblem } from './fal';
 import { estimate, ImageReadError, isFundingRefusal, MAX_INLINE_CHARS, ProviderHttpError, resolveImages, unpackJobId } from './http';
 import { createMockVideoProvider, MOCK_FAIL } from './mock';
 import type { ProviderJob, SubmitRequest } from './types';
+import { VERTEX_OMNI_MODEL } from './vertex-omni';
 
 const [kling] = BAKEOFF_MODELS as [(typeof BAKEOFF_MODELS)[0]];
 const base: Omit<SubmitRequest, 'model'> = { prompt: 'a bottle on a table', imageUrls: ['https://img/1.jpg', 'https://img/2.jpg'], ratio: '9:16', durationSec: 5 };
@@ -191,6 +192,14 @@ describe('fal', () => {
       await createFalProvider({ apiKey: 'k', fetch: fn, readImage: read }).submit({ ...req, imageUrls: ['asset://model', 'asset://product'], endImageUrl: 'asset://end', model: { ...kling, endpoint } });
       expect(calls[0]!.body).toMatchObject({ [images]: [DATA_URL, DATA_URL], end_image_url: 'data:image/png;base64,CQk=' });
     }
+  });
+
+  test('startsOnImage is true exactly for the end-frame endpoints whose builder sends the one image as the first frame, and for Vertex Omni', () => {
+    for (const [endpoint, spec] of Object.entries(VIDEO_BODIES).filter(([, s]) => s.end)) {
+      const body = spec.build({ ...req, imageUrls: ['IMG'], model: { ...kling, endpoint } }, ['IMG']);
+      expect([endpoint, startsOnImage(endpoint)]).toEqual([endpoint, body.image_url === 'IMG' || body.start_image_url === 'IMG']);
+    }
+    expect([startsOnImage('fal-ai/bytedance/seedance/v1.5/pro/image-to-video'), startsOnImage('minimax/h3-max/reference-to-video'), startsOnImage(VERTEX_OMNI_MODEL), startsOnImage('x-unknown')]).toEqual([true, false, true, false]);
   });
 
   test('an endpoint without a request builder is refused before any call', async () => {

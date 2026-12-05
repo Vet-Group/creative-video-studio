@@ -403,7 +403,7 @@ describe('POST /api/storyboards/:id/render', () => {
     const res = await doRender(id, { rev: 0, maxUsd: 0.375 });
     expect(res.status).toBe(201);
     const jobs = await jobsOf(id);
-    expect(jobs.map((j) => [j.feature, j.model, j.params.batch])).toEqual(Array(3).fill(['video', 'sb-clip', id]));
+    expect(jobs.map((j) => [j.feature, j.model, j.params.batch, j.params.endAssetId])).toEqual(Array(3).fill(['video', 'sb-clip', id, undefined])); // takes no end frame: crossfades as before
     expect((await ledgerOf(id)).map((c) => [c.kind, c.usd])).toEqual(Array(3).fill(['estimate', '0.1250']));
     const row = await boardOf(id);
     expect([row.status, row.rev, row.scenes.every((s: { clipJobId?: string }) => jobs.some((j) => j.id === s.clipJobId))]).toEqual(['rendering', 2, true]);
@@ -461,6 +461,40 @@ describe('POST /api/storyboards/:id/render', () => {
       expect([(await boardOf(id)).model_id, (await boardOf(id)).duration_s]).toEqual(['sb-dear', 6]);
     } finally {
       await pool.query(`update model_configs set enabled = true where id = 'sb-cheap'`);
+    }
+  });
+
+  test('on a model that starts on the still and takes an end frame each clip but the last ends on the copy the next clip starts from; a retry keeps it, a fresh clip ends on a new copy of the next still', async () => {
+    await pool.query(
+      `insert into model_configs (id, provider, endpoint, label, ratios, durations_sec, max_images, output_resolution, usd_per_second, sources, enabled) values
+         ('sb-end', 'fal', 'fal-ai/bytedance/seedance/v1.5/pro/image-to-video', 'Ends', '{9:16}', '{5}', 1, '720p', 0.05, '{}', true),
+         ('sb-ref', 'fal', 'minimax/h3-max/reference-to-video', 'Ref', '{9:16}', '{5}', 1, '720p', 0.05, '{}', true)
+       on conflict (id) do update set enabled = true`,
+    );
+    try {
+      const { id, keys } = await board({ model: 'sb-end' });
+      expect((await doRender(id, { rev: 0, maxUsd: 10 })).status).toBe(201);
+      const jobs = await jobsOf(id);
+      const starts = await Promise.all(jobs.map(async (j) => (await sent(j.id)).input_asset_ids[0]));
+      expect(jobs.map((j) => j.params.endAssetId ?? null)).toEqual([starts[1], starts[2], null]);
+
+      await pool.query(`update jobs set status = 'failed' where id = $1`, [jobs[1].id]);
+      expect((await doClip(id, keys[1]!, { rev: (await boardOf(id)).rev })).status).toBe(201);
+      const retry = (await jobsOf(id)).at(-1)!;
+      expect([retry.retry_of, retry.params.endAssetId]).toEqual([jobs[1].id, starts[2]]);
+
+      await pool.query(`update jobs set status = 'failed', deleted_at = now() where id = $1`, [jobs[0].id]); // deleted: a fresh clip, not a retry
+      expect((await doClip(id, keys[0]!, { rev: (await boardOf(id)).rev })).status).toBe(201);
+      const fresh = (await jobsOf(id)).at(-1)!;
+      const end = (await pool.query(`select owner_id, kind, mime from assets where id = $1`, [fresh.params.endAssetId])).rows[0];
+      expect([fresh.retry_of, end, fresh.params.endAssetId === starts[1]]).toEqual([null, { owner_id: userId, kind: 'input', mime: 'image/png' }, false]);
+
+      // A reference model takes an end frame but not its still as the first frame: its clips keep the crossfade.
+      const ref = await board({ model: 'sb-ref' });
+      expect((await doRender(ref.id, { rev: 0, maxUsd: 10 })).status).toBe(201);
+      expect((await jobsOf(ref.id)).map((j) => [j.model, j.params.endAssetId])).toEqual(Array(3).fill(['sb-ref', undefined]));
+    } finally {
+      await pool.query(`update model_configs set enabled = false where id in ('sb-end', 'sb-ref')`);
     }
   });
 });

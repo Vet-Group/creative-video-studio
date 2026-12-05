@@ -189,6 +189,8 @@ export interface EffectiveClip {
   outputAssetId: string | null;
   /** Deleted or purged. */
   gone: boolean;
+  /** Sent with an end frame (`params.endAssetId`): it ends on the next scene's still, so the join after it is a cut (apps/worker/src/storyboard.ts). */
+  endFrame: boolean;
 }
 
 /** Each scene's effective clip, in scene order; undefined for a scene with no clip job. */
@@ -200,12 +202,13 @@ export async function effectiveClips(q: Queryable, id: string): Promise<{ scenes
        union all
        select c.key, j.id from chain c join jobs j on j.retry_of = c.id and j.params->>'batch' = $1
      )
-     select distinct on (c.key) c.key, j.id as job_id, j.status, j.output_asset_id, (j.deleted_at is not null or j.purged_at is not null) as gone
+     select distinct on (c.key) c.key, j.id as job_id, j.status, j.output_asset_id, (j.deleted_at is not null or j.purged_at is not null) as gone,
+            j.params ? 'endAssetId' as end_frame
        from chain c join jobs j on j.id = c.id
       order by c.key, j.created_at desc, j.id`,
     [id, JSON.stringify(scenes)],
   );
-  const byKey = new Map(rows.map((r) => [r.key as string, { key: r.key, jobId: r.job_id, status: r.status, outputAssetId: r.output_asset_id, gone: r.gone } as EffectiveClip]));
+  const byKey = new Map(rows.map((r) => [r.key as string, { key: r.key, jobId: r.job_id, status: r.status, outputAssetId: r.output_asset_id, gone: r.gone, endFrame: r.end_frame } as EffectiveClip]));
   return { scenes, clips: scenes.map((s) => byKey.get(s.key)) };
 }
 

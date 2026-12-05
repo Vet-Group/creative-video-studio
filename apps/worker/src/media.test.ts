@@ -151,6 +151,26 @@ describe('Smart Remake cuts and joins', () => {
       await concatClips([a, brief], cut, { fade: 0.3 });
       expect(Math.abs((await lengths(cut)).video - 2.2)).toBeLessThanOrEqual(0.1);
     });
+
+    test('a join marked as a cut is a hard cut, picture and sound, while the other joins still crossfade; every join a cut is a plain concat', async () => {
+      const red = await clip('cut-red.mp4', 'red', '180x320', 24, 2, true);
+      const blue = await clip('cut-blue.mp4', 'blue', '180x320', 24, 2); // silent
+      const green = await clip('cut-green.mp4', 'green', '180x320', 24, 2, true);
+      const mixed = join(dir, 'cut-mixed.mp4');
+      await concatClips([red, blue, green], mixed, { audio: true, fade: 0.3, cuts: [true, false], timeoutMs: 60_000 });
+      const l = await lengths(mixed);
+      expect(Math.abs(l.video - 5.7)).toBeLessThanOrEqual(0.1); // 3 * 2 - one 0.3 s crossfade
+      expect(Math.abs(l.audio - l.video)).toBeLessThanOrEqual(0.1);
+      const [before, after, fading] = await Promise.all([frame(mixed, 1.9), frame(mixed, 2.1), frame(mixed, 3.85)]);
+      expect(meanDiff(before, await frame(red, 1))).toBeLessThan(10); // still red right before the cut
+      expect(meanDiff(after, await frame(blue, 1))).toBeLessThan(10); // and blue right after it, with no blend
+      expect(meanDiff(fading, await frame(blue, 1))).toBeGreaterThan(10); // the second join is a blend of blue and green
+      expect(meanDiff(fading, await frame(green, 1))).toBeGreaterThan(10);
+
+      const allCuts = join(dir, 'cut-all.mp4');
+      await concatClips([red, blue, green], allCuts, { audio: true, fade: 0.3, cuts: [true, true], timeoutMs: 60_000 });
+      expect(Math.abs((await lengths(allCuts)).video - 6)).toBeLessThanOrEqual(0.1);
+    }, 30_000); // three clips made, two joins and five frame reads
   });
 
   test('kills the join at its timeout', async () => {
