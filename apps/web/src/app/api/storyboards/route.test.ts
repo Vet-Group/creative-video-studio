@@ -468,7 +468,8 @@ describe('POST /api/storyboards/:id/render', () => {
     await pool.query(
       `insert into model_configs (id, provider, endpoint, label, ratios, durations_sec, max_images, output_resolution, usd_per_second, sources, enabled) values
          ('sb-end', 'fal', 'fal-ai/bytedance/seedance/v1.5/pro/image-to-video', 'Ends', '{9:16}', '{5}', 1, '720p', 0.05, '{}', true),
-         ('sb-ref', 'fal', 'minimax/h3-max/reference-to-video', 'Ref', '{9:16}', '{5}', 1, '720p', 0.05, '{}', true)`,
+         ('sb-ref', 'fal', 'minimax/h3-max/reference-to-video', 'Ref', '{9:16}', '{5}', 1, '720p', 0.05, '{}', true)
+       on conflict (id) do update set enabled = true`,
     );
     try {
       const { id, keys } = await board({ model: 'sb-end' });

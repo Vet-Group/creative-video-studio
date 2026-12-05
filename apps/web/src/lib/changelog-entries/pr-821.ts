@@ -1,7 +1,7 @@
 import type { ChangeEntry } from '../changelog';
 
 export default {
-  at: '2026-12-05T07:50:00+07:00',
+  at: '2026-12-05T09:10:00+07:00',
   kind: 'improved',
   title: 'Các cảnh của video kịch bản nối liền vào nhau',
   details: [

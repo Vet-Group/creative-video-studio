@@ -68,15 +68,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if ('retryOf' in plan) res = await runJob(request, { retryOf: plan.retryOf });
     else {
       const copy = await copyResult(userId, g.workspaceId, plan.image);
-      const end = copy.asset && plan.end ? await copyResult(userId, g.workspaceId, plan.end) : undefined;
+      // As at the render, a next still that cannot be copied (the hourly copy limit) only loses the end frame: the clip is made and the join is a crossfade.
+      const endId = copy.asset && plan.end ? (await copyResult(userId, g.workspaceId, plan.end)).asset?.id : undefined;
       res = copy.error
         ? copy.error
-        : end?.error
-          ? end.error
-          : await runJob(request, {
-              feature: 'video', modelId: plan.model.id, prompt: claim.motion, ratio: claim.aspect, durationSec: plan.model.durationSec, assetIds: [copy.asset.id], storeId: claim.storeId,
-              params: { batch: claim.batch, ...(end && { endAssetId: end.asset.id }), ...(clipAudio(plan.model.endpoint) && { audio: clipAudio(plan.model.endpoint) }) },
-            });
+        : await runJob(request, {
+            feature: 'video', modelId: plan.model.id, prompt: claim.motion, ratio: claim.aspect, durationSec: plan.model.durationSec, assetIds: [copy.asset.id], storeId: claim.storeId,
+            params: { batch: claim.batch, ...(endId && { endAssetId: endId }), ...(clipAudio(plan.model.endpoint) && { audio: clipAudio(plan.model.endpoint) }) },
+          });
     }
     if (res.status === 201) {
       const clipJobId = ((await res.clone().json()) as { id: string }).id;
