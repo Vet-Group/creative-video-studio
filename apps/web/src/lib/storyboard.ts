@@ -147,16 +147,16 @@ export async function sceneStills(q: Queryable, scenes: StoryboardScene[]): Prom
  * The model a scene still is made on: STORYBOARD_IMAGE_MODEL at 1K while it is offered and offers `aspect`, else the cheapest offered Image Generation model that takes an
  * image and offers it, at its cheapest resolution. Offered is what a Run may name now: one row of each pair of duplicates (onePerPair: a Vertex row with no usable
  * account gives way to its fal twin), without a fal row its balance cannot pay for. The price is one job's, with the product photo as its one input; `maxImages` says
- * whether it also takes scene 1's still (images route), and `anchoredUsd` is a job's price with that second image. Undefined when none offers the shape.
+ * whether it also takes scene 1's still (images route), and `anchoredUsd` is a job's price with that second image; `isMock` a mock row's (it books 0 USD). Undefined when none offers the shape.
  */
-export async function sceneImageModel(q: Queryable, aspect: string, fal: FalBalance): Promise<{ id: string; resolution: string; estimateUsd: string; maxImages: number; anchoredUsd: string } | undefined> {
+export async function sceneImageModel(q: Queryable, aspect: string, fal: FalBalance): Promise<{ id: string; resolution: string; estimateUsd: string; maxImages: number; anchoredUsd: string; isMock: boolean } | undefined> {
   const credit = await falCreditUsd(q, fal);
   const { rows } = await q.query(
     `select id, provider, twin_of, endpoint, max_images, image_prices, thinking_levels, thinking_prices from model_configs
       where enabled and kind = 'image' and 'image' = any(features) and max_images >= 1 and $1 = any(ratios) order by id`,
     [aspect],
   );
-  type Option = { id: string; resolution: string; estimateUsd: string; maxImages: number; anchoredUsd: string };
+  type Option = { id: string; resolution: string; estimateUsd: string; maxImages: number; anchoredUsd: string; isMock: boolean };
   const priced: { id: string; provider: string; twin_of: string | null; options: Option[] }[] = rows.map((r) => ({
     ...r,
     options: Object.entries(imagePricesFor(r)).map(([resolution, price]) => ({
@@ -165,6 +165,7 @@ export async function sceneImageModel(q: Queryable, aspect: string, fal: FalBala
       estimateUsd: (Number(price) + extraInputUsd(r.endpoint, 1)).toFixed(4),
       maxImages: r.max_images as number,
       anchoredUsd: (Number(price) + extraInputUsd(r.endpoint, Math.min(2, r.max_images))).toFixed(4),
+      isMock: r.provider === 'mock',
     })),
   }));
   // A row is locked when fal cannot pay even its cheapest resolution, with scene 1's still as a second input (the dearer job a board sends), so every scene can run on it.

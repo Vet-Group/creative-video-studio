@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { withTransaction } from '@cvs/core/ledger';
 import { STORYBOARD_QUEUE, storyboardSendOptions } from '@cvs/core/queue';
 import { STORYBOARD_IDEA_MAX, STORYBOARD_WRITES_PER_DAY } from '@cvs/core/storyboard';
+import { agentCharge, agentPrecheck, agentReplayed } from '@/lib/agent-access';
 import { readableAsset, readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { storeAllowed } from '@/lib/billing';
@@ -34,11 +35,14 @@ export async function GET(request: Request) {
  * Starts a board: `{ idea, productAssetId, aspect, modelId? }`, the seller's idea (1 to STORYBOARD_IDEA_MAX characters), one of their own product photos, the shape and an
  * optional clip model (default: the cheapest with sound for the shape, lib/storyboard.ts clipModels). The board takes the photo's shelf product name and store (while the
  * caller may still pick that store, lib/billing.ts) and is written on the worker (`writing`, then `draft`). 201 with its id; 429 beyond STORYBOARD_WRITES_PER_DAY writes today.
+ * The write is a paid LLM call with no upfront price, so an agent confirms it as an analysis (api/analyses): estimate null, and a resend replays the board's id.
  */
 export async function POST(request: Request) {
   const g = await guard(request, 'member');
   if (g.error) return g.error;
   const b = (await readJson(request)) as { idea?: unknown; productAssetId?: unknown; aspect?: unknown; modelId?: unknown } | null;
+  const agent = await agentPrecheck(g, request, b);
+  if (agent instanceof Response) return agent;
   const idea = typeof b?.idea === 'string' ? b.idea.trim() : '';
   if (idea.length < 1 || idea.length > STORYBOARD_IDEA_MAX) return refuse(`Hãy viết ý tưởng từ 1 đến ${STORYBOARD_IDEA_MAX} ký tự.`, 400);
   if (typeof b?.productAssetId !== 'string') return refuse('Hãy chọn một ảnh sản phẩm.', 400);
@@ -54,10 +58,12 @@ export async function POST(request: Request) {
   if (!model) return refuse(b.modelId === undefined ? 'Chưa có mô hình video nào làm được tỉ lệ này.' : 'Mô hình đang tắt.');
   if (!(await sceneImageModel(pool, b.aspect, fal))) return refuse('Chưa có mô hình ảnh nào làm được tỉ lệ này.');
   const id = randomUUID();
-  const full = await withTransaction(pool, async (tx) => {
+  const full = await withTransaction(pool, async (tx): Promise<boolean | Response> => {
     // One write at a time per member, so two boards started together cannot both take the day's last write.
     await tx.query(`select pg_advisory_xact_lock(hashtext('storyboard-write:' || $1))`, [userId]);
     if ((await writesToday(tx, userId)) >= STORYBOARD_WRITES_PER_DAY) return true;
+    const charged = await agentCharge(tx, agent, null, { status: 201, body: { id } });
+    if (charged) return charged;
     // The shelf product the photo belongs to names the product for the writer, and its store goes with the board while the caller may still pick it.
     await tx.query(
       `insert into storyboards (id, image_batch, user_id, team_id, store_id, workspace_id, product_asset_id, product_name, idea, aspect, model_id, duration_s)
@@ -71,13 +77,16 @@ export async function POST(request: Request) {
     );
     return false;
   });
-  if (full) return refuse(writesFull(STORYBOARD_WRITES_PER_DAY), 429);
+  if (full instanceof Response) return full;
+  // The day's last write taken under the lock may be a concurrent send of the same confirm that won it: that send's answer, replayed (agentReplayed).
+  if (full) return (await agentReplayed(pool, agent)) ?? refuse(writesFull(STORYBOARD_WRITES_PER_DAY), 429);
   try {
     await (await boss()).send(STORYBOARD_QUEUE, { id, step: 'write' }, storyboardSendOptions({ id, step: 'write' }));
   } catch (e) {
     // A failed send must not leave the board 'writing' for the reconcile loop to close ten minutes later: fail it so the caller tries again now.
     console.error(`Could not send storyboard ${id} to the queue:`, e);
     await pool.query(`update storyboards set status = 'failed', error = 'could not queue the write', rev = rev + 1, status_at = now() where id = $1 and status = 'writing'`, [id]);
+    if (agent?.confirm) await pool.query('delete from agent_confirms where nonce = $1', [agent.confirm.nonce]); // the same confirm may be sent again, as for an analysis
     return refuse('Chưa gửi được yêu cầu viết kịch bản. Hãy thử lại.', 503);
   }
   return Response.json({ id }, { status: 201 });

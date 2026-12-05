@@ -16,6 +16,12 @@ export type AgentInfo = { tokenId: string; kind: 'pat' | 'oauth'; clientId: stri
 export const agentContext = new AsyncLocalStorage<RequestSession>();
 /** The requests an MCP tool built in-process (lib/mcp/context.ts, and the custom-app run it delegates): the only ones agentContext's session applies to. */
 export const inProcessRequests = new WeakSet<Request>();
+/**
+ * The /api/jobs requests a paid storyboard route built in-process (lib/in-process.ts runJob `chargedUsd`) after the agent confirmed and was charged the route's
+ * total, each mapped to its share of that total in USD: agentPrecheck and agentSession's per-connection request limit let them through, and /api/jobs refuses
+ * one whose price rose above its share (409 confirm_stale). Server-built Request objects only, so no HTTP request can be in it.
+ */
+export const chargedRequests = new WeakMap<Request, string>();
 
 export const CONFIRM_HEADER = 'x-cvs-confirm';
 /** Active (unrevoked, unexpired) connections a user may hold. */
@@ -85,8 +91,8 @@ export async function tokenUser(request: Request) {
 export const tokenScope = (session: RequestSession) => (session.user.role === 'admin' ? null : session.user.id);
 
 // The identity set an agent never touches (users, credentials, sessions, impersonation, tokens), every method; and the writes that change a name or email or create accounts.
-// The storyboard app has no MCP tools and no agent confirm in v1 (owner plan 2026-11-30), so an agent reads and runs none of it.
-const DENY_ALL = ['/api/admin/users', '/api/auth', '/api/me/stop-impersonating', '/api/me/sessions', '/api/agent-access', '/api/oauth', '/api/storyboards'];
+// The storyboard app is open to agents over REST since 2026-12-05 (owner decision): its paid writes confirm themselves (CONFIRM_EXEMPT), the others take the guard's confirm.
+const DENY_ALL = ['/api/admin/users', '/api/auth', '/api/me/stop-impersonating', '/api/me/sessions', '/api/agent-access', '/api/oauth'];
 const DENY_WRITES = ['/api/me/profile', '/api/admin/workspaces'];
 const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
 
@@ -131,6 +137,12 @@ export const CONFIRM_EXEMPT = [
   { method: 'POST', route: '/api/analyses', reason: 'paid' },
   { method: 'POST', route: '/api/suggestions', reason: 'paid' },
   { method: 'POST', route: '/api/custom-apps/[id]/run', reason: 'delegates' },
+  { method: 'POST', route: '/api/storyboards', reason: 'paid' },
+  { method: 'POST', route: '/api/storyboards/[id]/rewrite', reason: 'paid' },
+  { method: 'POST', route: '/api/storyboards/[id]/images', reason: 'paid' },
+  { method: 'POST', route: '/api/storyboards/[id]/render', reason: 'paid' },
+  { method: 'POST', route: '/api/storyboards/[id]/scenes/[key]/clip', reason: 'paid' },
+  { method: 'POST', route: '/api/storyboards/[id]/seamless', reason: 'paid' },
 ] as const;
 const EXEMPT = CONFIRM_EXEMPT.map((e) => ({ method: e.method, reason: e.reason, pattern: new RegExp(`^${e.route.replace(/\[[^\]]+\]/g, '[^/]+')}$`) }));
 const exempt = (method: string, path: string) => EXEMPT.find((e) => e.method === method && e.pattern.test(path));
@@ -270,7 +282,8 @@ export async function agentSession(request: Request): Promise<Resolved> {
     console.warn(`agent.auth_fail ${JSON.stringify({ reason: found, ip })}`);
     return { error: fail('unauthenticated', 401) };
   }
-  const wait = limited(`req:${found.agent.tokenId}`, 120);
+  // A paid storyboard route's own jobs (at most 5 per step) are not new requests of the agent: a confirmed render must not lose clips to this limit.
+  const wait = chargedRequests.has(request) ? 0 : limited(`req:${found.agent.tokenId}`, 120);
   if (wait) return { error: tooMany(wait) };
   await pool.query(`update api_tokens set last_used_at = now(), last_used_ip = $2 where id = $1 and (last_used_at is null or last_used_at < now() - interval '1 minute')`, [
     found.agent.tokenId,
@@ -425,13 +438,24 @@ async function replay(q: Queryable, nonce: string, tokenId: string): Promise<Res
 }
 
 /**
- * The first step of a paid create (POST /api/jobs, /api/remakes, /api/analyses, /api/suggestions), before any estimate work: null for a cookie
- * session; a 409 for a confirm token that does not match this request or has expired; the stored first answer when its nonce was already spent (no new
- * work); else the call to hand to agentCharge.
+ * For a paid storyboard route about to refuse a confirmed call (its board changed, a cap filled) before its own agentCharge: the stored first answer when a
+ * concurrent send of the same confirm spent it meanwhile, a 409 confirm_used for one a guard confirm spent, else null (the refusal stands). Read on `q` after
+ * the route's lock was taken, so the winner, which spent the nonce in the transaction that held that lock, has committed it.
+ */
+export async function agentReplayed(q: Queryable, call: AgentCall | null): Promise<Response | null> {
+  if (!call?.confirm) return null;
+  const done = await replay(q, call.confirm.nonce, call.tokenId);
+  return done === 'confirm_used' ? fail(done, 409) : done;
+}
+
+/**
+ * The first step of a paid create (POST /api/jobs, /api/remakes, /api/analyses, /api/suggestions, the paid storyboard routes), before any estimate work: null
+ * for a cookie session or a chargedRequests job; a 409 for a confirm token that does not match this request or has expired; the stored first answer when its
+ * nonce was already spent (no new work); else the call to hand to agentCharge.
  */
 export async function agentPrecheck(g: { session: RequestSession }, request: Request, body: unknown): Promise<AgentCall | Response | null> {
   const agent = g.session.agent;
-  if (!agent) return null;
+  if (!agent || chargedRequests.has(request)) return null;
   const url = new URL(request.url);
   const bound = { tokenId: agent.tokenId, method: request.method, path: url.pathname + url.search, hash: sha256(canonicalJSON(body)).toString('hex') };
   const header = request.headers.get(CONFIRM_HEADER);

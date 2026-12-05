@@ -75,6 +75,23 @@ The 428 `summary` shows the body's top-level fields so a human can check what wi
 `/api/jobs`) check their own confirm. Their 428 also carries `estimateUsd` (null for analyses and suggestions, which have no upfront price) and
 `tokenMonth: { usedUsd }`, the connection's spend this month. Nothing is written by a dry run.
 
+**The storyboard app** (`/api/storyboards/**`, REST only, no MCP tools; owner decision 2026-12-05). Its paid writes confirm themselves the
+same way: `POST /api/storyboards/<id>/render` (`estimateUsd` is the total of every clip), `/seamless`, `/images` (every image it makes) and
+`/scenes/<key>/clip` (a retry at the failed clip's model price now), plus the two AI script writes, `POST /api/storyboards` and
+`/api/storyboards/<id>/rewrite` (`estimateUsd` null, as an analysis). The price is read and confirmed before the board changes, so a dry run or a
+`confirm_stale` leaves the board's `status` and `rev` as they were and the confirmed resend is the same body. On render and seamless the caps,
+the claim of the board and the confirm are one transaction: a send refused there (the board changed, a still is being made, a cap is full, the
+price changed) does not spend the confirm. On create and rewrite a 503 because the AI script could not be queued releases the confirm, as
+`/api/analyses` does (after a failed rewrite, read the board for its new `rev` first). The first `/images` call on a new board makes scene 1's image only (the other scenes wait, so they
+match its person and setting); once it is done, the agent reads the board and calls `/images` again with the new `rev` and a new dry run.
+
+The jobs such a write makes go through `/api/jobs` (caps, ledger, audit) without a confirm of their own and without counting against the
+connection's 120 requests a minute, but each job is held to its share of the confirmed price: a job whose model price rose after the confirm is
+refused with 409 `confirm_stale` and its `estimateUsd`, with nothing reserved, and the route returns that refusal when no job was made. A resend of
+a confirm that was spent replays the first answer's status with `{ id }`, the board's id: read the board (`GET /api/storyboards/<id>`) for what was
+made, also when no job was made. The other writes (`PATCH`/`DELETE /api/storyboards/<id>`, `/join`) take the generic confirm. The clips and
+images are the connection's spend; the AI script writes are booked to the member, not to the connection (a board has no connection column).
+
 Writes that need no confirm: `POST /api/assets`, `/api/assets/presign-video`, `/api/assets/finalize-video` (uploads cost nothing),
 `POST /api/jobs/<id>/cancel`, and `POST /api/library/zip`, `/api/library/lookbook` (reads sent as POST). Matched by exact method and route,
 never by prefix.
