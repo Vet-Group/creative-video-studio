@@ -227,27 +227,42 @@ async function hasAudio(file: string, o: { signal?: AbortSignal; timeout?: numbe
  * Clips joined end to end into one H.264 MP4 at the first clip's size, each fitted inside it, so clips of another size or rate still join. Silent unless
  * `audio` is set and a clip has sound: then each clip's sound (or silence for a silent clip) is cut or padded to its own video length, so the sound stays
  * in step clip after clip. With `fade` (seconds) each join is a crossfade of that length, picture and sound, so the result is `fade` shorter per join; one
- * clip is never faded. Smart Remake passes no options and keeps its silent, untimed hard cut; `timeoutMs` and `signal` kill ffmpeg.
+ * clip is never faded. `cuts[k]` makes the join after clip k a hard cut all the same (a storyboard clip that ends on the next scene's first frame). Smart
+ * Remake passes no options and keeps its silent, untimed hard cut; `timeoutMs` and `signal` kill ffmpeg.
  */
-export async function concatClips(clips: string[], out: string, { audio = false, fade = 0, signal, timeoutMs }: { audio?: boolean; fade?: number; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<void> {
+export async function concatClips(
+  clips: string[],
+  out: string,
+  { audio = false, fade = 0, cuts = [], signal, timeoutMs }: { audio?: boolean; fade?: number; cuts?: readonly boolean[]; signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<void> {
   const o = { signal, timeout: timeoutMs };
   const { width, height } = await probeSize(clips[0]!);
   const fit = clips.map((_, i) => `[${i}:v:0]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24[v${i}]`);
   const sound = audio ? await Promise.all(clips.map((c) => hasAudio(c, o))) : [];
-  const fading = fade > 0 && clips.length > 1;
+  // Clips joined by a cut play as one part; the parts crossfade into each other.
+  const parts: number[][] = [];
+  clips.forEach((_, i) => (i > 0 && cuts[i - 1] ? parts.at(-1)!.push(i) : parts.push([i])));
+  const fading = fade > 0 && parts.length > 1;
   const seconds = fading || sound.some(Boolean) ? await Promise.all(clips.map((c) => probeVideoSeconds(c))) : [];
-  // A crossfade is at most half the shortest clip. Each step joins the next clip onto the picture so far, which ends at `end`.
-  const f = fading ? Math.min(fade, ...seconds.map((s) => s / 2)) : 0;
+  const partSeconds = parts.map((p) => p.reduce((sum, i) => sum + seconds[i]!, 0));
+  // A crossfade is at most half the shortest part. Each step joins the next part onto the picture so far, which ends at `end`.
+  const f = fading ? Math.min(fade, ...partSeconds.map((s) => s / 2)) : 0;
   const chain = (kind: 'v' | 'a', to: string) => {
-    let from = `${kind}0`;
-    let end = seconds[0]!;
-    return clips.slice(1).map((_, k) => {
-      const label = k === clips.length - 2 ? to : `${kind}x${k}`;
-      const step = `[${from}][${kind}${k + 1}]${kind === 'v' ? `xfade=transition=fade:duration=${f.toFixed(3)}:offset=${(end - f).toFixed(3)}` : `acrossfade=d=${f.toFixed(3)}`}[${label}]`;
-      from = label;
-      end += seconds[k + 1]! - f;
-      return step;
-    });
+    const labels = parts.map((p, j) => (p.length === 1 ? `${kind}${p[0]}` : `${kind}p${j}`));
+    // concat's picture leaves on a microsecond timebase; xfade needs both inputs on the clips' 1/24.
+    const merge = parts.flatMap((p, j) => (p.length === 1 ? [] : [`${p.map((i) => `[${kind}${i}]`).join('')}concat=n=${p.length}:${kind === 'v' ? 'v=1:a=0,settb=1/24' : 'v=0:a=1'}[${labels[j]}]`]));
+    let from = labels[0]!;
+    let end = partSeconds[0]!;
+    return [
+      ...merge,
+      ...labels.slice(1).map((next, k) => {
+        const label = k === labels.length - 2 ? to : `${kind}x${k}`;
+        const step = `[${from}][${next}]${kind === 'v' ? `xfade=transition=fade:duration=${f.toFixed(3)}:offset=${(end - f).toFixed(3)}` : `acrossfade=d=${f.toFixed(3)}`}[${label}]`;
+        from = label;
+        end += partSeconds[k + 1]! - f;
+        return step;
+      }),
+    ];
   };
   if (!sound.some(Boolean)) {
     const join = fading ? chain('v', 'out') : [`${clips.map((_, i) => `[v${i}]`).join('')}concat=n=${clips.length}:v=1:a=0[out]`];

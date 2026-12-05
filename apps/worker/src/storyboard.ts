@@ -31,7 +31,7 @@ export interface StoryboardSeams {
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 1000);
 
-/** The crossfade at each join of a board's clips, in seconds (an owner decision, with no option for the user). */
+/** The crossfade at each join of a board's clips, in seconds (an owner decision, with no option for the user); a clip sent with an end frame joins with a cut. */
 const JOIN_FADE_S = 0.3;
 
 /** A write or a join older than this is taken for lost: the queue's expiry, which covers the longest one. */
@@ -184,7 +184,8 @@ export async function runStoryboardJoin(pool: Pool, id: string, signal?: AbortSi
       else await downloadObject(key, files[i]!, signal);
     }
     const out = join(dir, 'storyboard.mp4');
-    await stillSlot(() => concatClips(files, out, { audio: true, fade: JOIN_FADE_S, signal, timeoutMs }));
+    // A clip that ends on the next scene's still already flows into it: that join is a cut, not a crossfade.
+    await stillSlot(() => concatClips(files, out, { audio: true, fade: JOIN_FADE_S, cuts: clips.map((c) => c!.endFrame), signal, timeoutMs }));
     outputId = await storeVideo(pool, seams.write ?? putObject, b, out, `storyboard-${id.slice(0, 8)}.mp4`);
     const done = await pool.query(
       `update storyboards set status = 'succeeded', output_asset_id = $2, output_clip_ids = $3, error = null, status_at = now(), finished_at = now() where id = $1 and status = 'joining'`,

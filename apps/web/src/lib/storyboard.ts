@@ -3,6 +3,7 @@
 import type { Queryable } from '@cvs/core/ledger';
 import { dailyClips } from '@cvs/core/limits';
 import { ALWAYS_AUDIO, AUDIO_USD_PER_SECOND, estimateUsd, extraInputUsd, imagePricesFor, usdPerSecondFor } from '@cvs/core/models';
+import { videoInputs } from '@cvs/core/providers/fal';
 import { clipReady, defaultVideoModel, type EffectiveClip, effectiveClips, nearestDuration, STORYBOARD_MAX_REDOS, STORYBOARD_SEAMLESS_SCENE_SEC, type StoryboardScene } from '@cvs/core/storyboard';
 import { MAX_BATCH } from '@/lib/apps';
 import { providerRefusal } from '@/lib/job-failure';
@@ -74,6 +75,15 @@ export interface ClipModel {
   durationSec: number;
   estimateUsd: string;
   audio: boolean;
+}
+
+/**
+ * Whether a board's clips on `model` end on the next scene's still, so the scenes flow into each other: the model takes an end frame (videoInputs) with one image
+ * at the clip's length, as the jobs API checks it (spike 2026-12-02 on Seedance 1.5 Pro). The worker then joins such a clip to the next with a cut.
+ */
+export function endsOnNextStill(model: Pick<ClipModel, 'endpoint' | 'durationSec'>): boolean {
+  const takes = videoInputs(model.endpoint);
+  return takes.endFrame && (takes.endMaxSec === null || model.durationSec <= takes.endMaxSec) && (takes.endMaxImages === null || takes.endMaxImages >= 1);
 }
 
 /**

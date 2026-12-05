@@ -7,14 +7,15 @@ import { CAP_MESSAGES } from '@/lib/caps';
 import { copyResult, runJob } from '@/lib/in-process';
 import { guard } from '@/lib/session';
 import { falBalance } from '@/lib/provider-credit';
-import { BOARD_COLUMNS, type BoardRow, boardView, clearSubmitting, clipAudio, clipModels, clipsShort, MODEL_OFF, notFound, ownBoard, patchScene, refuse, STALE, SUBMIT_MS, sceneStills, submittingNow } from '@/lib/storyboard';
+import { BOARD_COLUMNS, type BoardRow, boardView, clearSubmitting, clipAudio, clipModels, clipsShort, endsOnNextStill, MODEL_OFF, notFound, ownBoard, patchScene, refuse, STALE, SUBMIT_MS, sceneStills, submittingNow } from '@/lib/storyboard';
 
 /**
  * The make-video button: one clip per scene of a draft at `rev`, from that scene's still, then the worker joins them. `{ rev, maxUsd }`, `maxUsd` the total the seller was shown.
  * The board is claimed first (draft at `rev` -> `rendering`), so a second render of it is 409 and makes nothing; a check that fails after the claim puts it back to
  * draft. Checks, in order: 3 to 5 scenes; every scene's still made and not deleted or purged; the board's model or its enabled twin (lib/storyboard.ts clipModels);
  * the total not above `maxUsd` (409 with `estimateUsd`); then, under the caps lock, the daily clip cap for every clip at once and the monthly caps (429 with
- * `clipsToday`). Each clip is then a normal job (POST /api/jobs) of the board's clip batch (`params.batch` = the board id) on a copy of its still; a clip the jobs route
+ * `clipsToday`). Each clip is then a normal job (POST /api/jobs) of the board's clip batch (`params.batch` = the board id) on a copy of its still, ending on the next
+ * scene's copy as its end frame where the model takes one (endsOnNextStill; the last scene has none); a clip the jobs route
  * refuses leaves its scene without one (the scene retry button), and a render that made no clip at all goes back to draft with that refusal.
  */
 export async function POST(request: Request, { params }: RouteContext) {
@@ -73,14 +74,19 @@ export async function POST(request: Request, { params }: RouteContext) {
   // Each clip's id is stored on its scene as soon as the job exists, so a copy or a job that throws later never leaves a made (billable) clip without its scene.
   let made = 0;
   let firstRefusal: Response | undefined;
+  // One copy of each still, made once: a clip on a model that takes an end frame ends on the next scene's copy, the one that clip starts from.
+  const copies: ReturnType<typeof copyResult>[] = [];
+  const copyOf = (i: number) => (copies[i] ??= copyResult(userId, g.workspaceId, images.get(b.scenes[i]!.imageJobId!)!.output_asset_id!));
+  const ends = endsOnNextStill(model);
   try {
-    for (const s of b.scenes) {
-      const copy = await copyResult(userId, g.workspaceId, images.get(s.imageJobId!)!.output_asset_id!);
+    for (const [i, s] of b.scenes.entries()) {
+      const copy = await copyOf(i);
+      const next = ends && i + 1 < n ? (await copyOf(i + 1)).asset : undefined;
       const res = copy.error
         ? copy.error
         : await runJob(request, {
             feature: 'video', modelId: model.id, prompt: s.motion, ratio: b.aspect, durationSec: model.durationSec, assetIds: [copy.asset.id], storeId: b.store_id,
-            params: { batch: b.id, ...(clipAudio(model.endpoint) && { audio: clipAudio(model.endpoint) }) },
+            params: { batch: b.id, ...(next && { endAssetId: next.id }), ...(clipAudio(model.endpoint) && { audio: clipAudio(model.endpoint) }) },
           });
       if (res.status === 201) {
         await patchScene(pool, id, s.key, { clipJobId: ((await res.json()) as { id: string }).id }, ['submitting']);

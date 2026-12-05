@@ -49,7 +49,7 @@ async function board(o: { status?: string; scenes?: StoryboardScene[]; writingSc
 }
 
 /** A clip job of the board's batch, with a stored clip when it succeeded. */
-async function clip(boardId: string, o: { status?: string; retryOf?: string; batch?: string; createdAt?: string; model?: string } = {}): Promise<string> {
+async function clip(boardId: string, o: { status?: string; retryOf?: string; batch?: string; createdAt?: string; model?: string; end?: string } = {}): Promise<string> {
   const id = randomUUID();
   const status = o.status ?? 'succeeded';
   let output: string | null = null;
@@ -61,7 +61,7 @@ async function clip(boardId: string, o: { status?: string; retryOf?: string; bat
   await pool.query(
     `insert into jobs (id, user_id, team_id, model, provider, prompt, aspect, duration_s, params, input_asset_ids, status, retry_of, output_asset_id, workspace_id, created_at)
      values ($1, 'u1', 'team-unassigned', $2, 'mock', 'p', '9:16', 5, $3, '{}', $4, $5, $6, 'ws_vet', coalesce($7::timestamptz, now()))`,
-    [id, o.model ?? model, JSON.stringify({ batch: o.batch ?? boardId }), status, o.retryOf ?? null, output, o.createdAt ?? null],
+    [id, o.model ?? model, JSON.stringify({ batch: o.batch ?? boardId, ...(o.end && { endAssetId: o.end }) }), status, o.retryOf ?? null, output, o.createdAt ?? null],
   );
   return id;
 }
@@ -144,6 +144,18 @@ describe('join', () => {
     expect(await outputs(id)).toBe(1);
     await runStoryboardJoin(pool, id, undefined, seams);
     expect((await row(id)).output_asset_id).toBe(b.output_asset_id);
+  });
+
+  test('a clip that ends on the next scene’s still joins it with a cut; the other joins still crossfade', async () => {
+    const { id } = await rendering(async (b) => [await clip(b, { end: 'still-2' }), await clip(b), await clip(b)]);
+    expect((await effectiveClips(pool, id)).clips.map((c) => c?.endFrame)).toEqual([true, false, false]);
+    expect(await claimJoin(pool, id)).toBe(true);
+    await runStoryboardJoin(pool, id, undefined, seams);
+    const b = await row(id);
+    expect(b.status).toBe('succeeded');
+    const joined = join(dir, 'joined-cut.mp4');
+    await writeFile(joined, store.get(`assets/${b.output_asset_id}`)!);
+    expect(Math.abs((await probeSeconds(joined)) - 2.7)).toBeLessThanOrEqual(0.15); // three 1 s clips: a cut, then one 0.3 s crossfade
   });
 
   test('a join sent again for a board already joined from the same clips keeps its output', async () => {
