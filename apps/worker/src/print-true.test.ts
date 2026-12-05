@@ -168,9 +168,10 @@ describe('createPrintTrue', () => {
 
   test('asks for the scene alone, its print area green and in the design’s proportions, and keeps the design and product in its id', async () => {
     const { pt, sent } = await setup({ state: 'queued' });
-    const send = await pt.prepare(req, 'd', 'canvas');
+    const { prompt, send } = await pt.prepare(req, 'd', 'canvas');
     expect(sent).toHaveLength(0);
     const { providerJobId } = await send();
+    expect(sent[0]!.prompt).toBe(prompt); // the prompt the job keeps as the one sent
     expect(providerJobId).toBe(`${PRINT_TRUE_JOB}d:canvas:acct:a|op-1`);
     expect(parsePrintTrueId(providerJobId)).toEqual({ design: 'd', product: 'canvas', inner: 'acct:a|op-1' });
     expect(sent[0]!.imageUrls).toEqual([]); // the model never sees the design, so it cannot redraw it

@@ -184,8 +184,8 @@ export async function runStoryboardJoin(pool: Pool, id: string, signal?: AbortSi
       else await downloadObject(key, files[i]!, signal);
     }
     const out = join(dir, 'storyboard.mp4');
-    // A clip that ends on the next scene's still already flows into it: that join is a cut, not a crossfade.
-    await stillSlot(() => concatClips(files, out, { audio: true, fade: JOIN_FADE_S, cuts: clips.map((c) => c!.endFrame), signal, timeoutMs }));
+    // A clip that ends on the next scene's still flows into the next clip when that one starts on the still (a retry may run on a reference twin): that join is a cut.
+    await stillSlot(() => concatClips(files, out, { audio: true, fade: JOIN_FADE_S, cuts: clips.map((c, k) => c!.endFrame && !!clips[k + 1]?.startsOnImage), signal, timeoutMs }));
     outputId = await storeVideo(pool, seams.write ?? putObject, b, out, `storyboard-${id.slice(0, 8)}.mp4`);
     const done = await pool.query(
       `update storyboards set status = 'succeeded', output_asset_id = $2, output_clip_ids = $3, error = null, status_at = now(), finished_at = now() where id = $1 and status = 'joining'`,

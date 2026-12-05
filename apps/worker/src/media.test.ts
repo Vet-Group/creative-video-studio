@@ -170,7 +170,15 @@ describe('Smart Remake cuts and joins', () => {
       const allCuts = join(dir, 'cut-all.mp4');
       await concatClips([red, blue, green], allCuts, { audio: true, fade: 0.3, cuts: [true, true], timeoutMs: 60_000 });
       expect(Math.abs((await lengths(allCuts)).video - 6)).toBeLessThanOrEqual(0.1);
-    }, 30_000); // three clips made, two joins and five frame reads
+
+      // Two tones cut together dip at the cut (a short fade out and in), so the jump does not click, and keep their length.
+      const tones = join(dir, 'cut-tones.mp4');
+      await concatClips([red, green], tones, { audio: true, fade: 0.3, cuts: [true], timeoutMs: 60_000 });
+      const volume = async (at: number) =>
+        Number(/mean_volume: (-?[\d.]+) dB/.exec((await run(requireFfmpeg(), ['-v', 'info', '-ss', String(at), '-t', '0.02', '-i', tones, '-af', 'volumedetect', '-f', 'null', '-'])).stderr)![1]);
+      expect(await volume(1.99)).toBeLessThan((await volume(1)) - 6);
+      expect(Math.abs((await lengths(tones)).audio - 4)).toBeLessThanOrEqual(0.1);
+    }, 30_000); // three clips made, three joins, five frame reads and two volume reads
   });
 
   test('kills the join at its timeout', async () => {

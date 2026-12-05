@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { startsOnImage } from '@cvs/core/providers/fal';
 import { effectiveClips, type StoryboardScene } from '@cvs/core/storyboard';
 import { createPool } from '@cvs/db/client';
 import { createTestDatabase } from '@cvs/db/testing';
@@ -146,16 +147,26 @@ describe('join', () => {
     expect((await row(id)).output_asset_id).toBe(b.output_asset_id);
   });
 
-  test('a clip that ends on the next scene’s still joins it with a cut; the other joins still crossfade', async () => {
-    const { id } = await rendering(async (b) => [await clip(b, { end: 'still-2' }), await clip(b), await clip(b)]);
+  test('a clip that ends on the next scene’s still joins it with a cut when the next clip starts on that still; the other joins still crossfade', async () => {
+    const models = (await pool.query(`select id, endpoint from model_configs where kind = 'video'`)).rows as { id: string; endpoint: string }[];
+    const onImage = models.find((m) => startsOnImage(m.endpoint))!.id;
+    const reference = models.find((m) => !startsOnImage(m.endpoint))!.id; // a BytePlus twin a retry may land on
+    const seconds = async (id: string) => {
+      expect(await claimJoin(pool, id)).toBe(true);
+      await runStoryboardJoin(pool, id, undefined, seams);
+      const b = await row(id);
+      expect(b.status).toBe('succeeded');
+      const joined = join(dir, `joined-${id}.mp4`);
+      await writeFile(joined, store.get(`assets/${b.output_asset_id}`)!);
+      return probeSeconds(joined);
+    };
+    const { id } = await rendering(async (b) => [await clip(b, { end: 'still-2' }), await clip(b, { model: onImage }), await clip(b)]);
     expect((await effectiveClips(pool, id)).clips.map((c) => c?.endFrame)).toEqual([true, false, false]);
-    expect(await claimJoin(pool, id)).toBe(true);
-    await runStoryboardJoin(pool, id, undefined, seams);
-    const b = await row(id);
-    expect(b.status).toBe('succeeded');
-    const joined = join(dir, 'joined-cut.mp4');
-    await writeFile(joined, store.get(`assets/${b.output_asset_id}`)!);
-    expect(Math.abs((await probeSeconds(joined)) - 2.7)).toBeLessThanOrEqual(0.15); // three 1 s clips: a cut, then one 0.3 s crossfade
+    expect((await effectiveClips(pool, id)).clips[1]?.startsOnImage).toBe(true);
+    expect(Math.abs((await seconds(id)) - 2.7)).toBeLessThanOrEqual(0.15); // three 1 s clips: a cut, then one 0.3 s crossfade
+    // the next clip on a reference model does not start on the still: both joins crossfade
+    const twin = await rendering(async (b) => [await clip(b, { end: 'still-2' }), await clip(b, { model: reference }), await clip(b)]);
+    expect(Math.abs((await seconds(twin.id)) - 2.4)).toBeLessThanOrEqual(0.15);
   });
 
   test('a join sent again for a board already joined from the same clips keeps its output', async () => {

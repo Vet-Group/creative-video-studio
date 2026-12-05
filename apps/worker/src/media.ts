@@ -217,6 +217,9 @@ export async function sideBySide(left: string, right: string, out: string): Prom
   await run(requireFfmpeg(), ['-y', '-v', 'error', '-i', left, '-i', right, '-filter_complex', `${fit(0)};${fit(1)};[v0][v1]hstack=inputs=2:shortest=1[out]`, '-map', '[out]', ...H264, out]);
 }
 
+/** The sound's fade out and in at a hard cut of concatClips, in seconds. */
+const CUT_FADE_S = 0.025;
+
 /** Whether a file has an audio stream. */
 async function hasAudio(file: string, o: { signal?: AbortSignal; timeout?: number }): Promise<boolean> {
   const { stdout } = await run(ffprobe.path, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', file], o);
@@ -227,7 +230,8 @@ async function hasAudio(file: string, o: { signal?: AbortSignal; timeout?: numbe
  * Clips joined end to end into one H.264 MP4 at the first clip's size, each fitted inside it, so clips of another size or rate still join. Silent unless
  * `audio` is set and a clip has sound: then each clip's sound (or silence for a silent clip) is cut or padded to its own video length, so the sound stays
  * in step clip after clip. With `fade` (seconds) each join is a crossfade of that length, picture and sound, so the result is `fade` shorter per join; one
- * clip is never faded. `cuts[k]` makes the join after clip k a hard cut all the same (a storyboard clip that ends on the next scene's first frame). Smart
+ * clip is never faded. `cuts[k]` makes the join after clip k a hard cut all the same (a storyboard clip that ends on the next scene's first frame), its sound
+ * faded out and in over CUT_FADE_S. Smart
  * Remake passes no options and keeps its silent, untimed hard cut; `timeoutMs` and `signal` kill ffmpeg.
  */
 export async function concatClips(
@@ -269,9 +273,12 @@ export async function concatClips(
     await run(requireFfmpeg(), ['-y', '-v', 'error', ...clips.flatMap((c) => ['-i', c]), '-filter_complex', [...fit, ...join].join(';'), '-map', '[out]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], o);
     return;
   }
+  // At a hard cut the sound fades out and in over a few milliseconds, so the jump between two clips' sound does not click; the length stays the same.
+  const edge = (i: number) =>
+    (i > 0 && cuts[i - 1] ? `,afade=t=in:d=${CUT_FADE_S}` : '') + (i < clips.length - 1 && cuts[i] ? `,afade=t=out:st=${(seconds[i]! - CUT_FADE_S).toFixed(3)}:d=${CUT_FADE_S}` : '');
   const tracks = clips.map((_, i) =>
     sound[i]
-      ? `[${i}:a:0]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:${seconds[i]!.toFixed(3)},asetpts=PTS-STARTPTS[a${i}]`
+      ? `[${i}:a:0]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:${seconds[i]!.toFixed(3)},asetpts=PTS-STARTPTS${edge(i)}[a${i}]`
       : `anullsrc=r=48000:cl=stereo,atrim=0:${seconds[i]!.toFixed(3)}[a${i}]`,
   );
   const join = fading ? [...chain('v', 'out'), ...chain('a', 'aout')] : [`${clips.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${clips.length}:v=1:a=1[out][aout]`];

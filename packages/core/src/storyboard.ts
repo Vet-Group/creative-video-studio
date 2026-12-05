@@ -4,6 +4,7 @@
 import { type Chat, CJK, unfence } from './analysis/translate';
 import type { Queryable } from './ledger';
 import { ALWAYS_AUDIO, AUDIO_USD_PER_SECOND, type ModelConfig, PROMPT_CEILING, type Ratio, usdPerSecondFor } from './models';
+import { startsOnImage } from './providers/fal';
 
 export const STORYBOARD_MIN_SCENES = 3;
 export const STORYBOARD_MAX_SCENES = 5;
@@ -191,6 +192,8 @@ export interface EffectiveClip {
   gone: boolean;
   /** Sent with an end frame (`params.endAssetId`): it ends on the next scene's still, so the join after it is a cut (apps/worker/src/storyboard.ts). */
   endFrame: boolean;
+  /** Its model starts the clip on the scene's still (startsOnImage; a reference model such as a BytePlus twin does not): only then is the join before it a cut. */
+  startsOnImage: boolean;
 }
 
 /** Each scene's effective clip, in scene order; undefined for a scene with no clip job. */
@@ -203,12 +206,17 @@ export async function effectiveClips(q: Queryable, id: string): Promise<{ scenes
        select c.key, j.id from chain c join jobs j on j.retry_of = c.id and j.params->>'batch' = $1
      )
      select distinct on (c.key) c.key, j.id as job_id, j.status, j.output_asset_id, (j.deleted_at is not null or j.purged_at is not null) as gone,
-            j.params ? 'endAssetId' as end_frame
-       from chain c join jobs j on j.id = c.id
+            j.params ? 'endAssetId' as end_frame, m.endpoint
+       from chain c join jobs j on j.id = c.id join model_configs m on m.id = j.model
       order by c.key, j.created_at desc, j.id`,
     [id, JSON.stringify(scenes)],
   );
-  const byKey = new Map(rows.map((r) => [r.key as string, { key: r.key, jobId: r.job_id, status: r.status, outputAssetId: r.output_asset_id, gone: r.gone, endFrame: r.end_frame } as EffectiveClip]));
+  const byKey = new Map(
+    rows.map((r) => [
+      r.key as string,
+      { key: r.key, jobId: r.job_id, status: r.status, outputAssetId: r.output_asset_id, gone: r.gone, endFrame: r.end_frame, startsOnImage: startsOnImage(r.endpoint) } as EffectiveClip,
+    ]),
+  );
   return { scenes, clips: scenes.map((s) => byKey.get(s.key)) };
 }
 
