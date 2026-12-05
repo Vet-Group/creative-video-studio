@@ -25,7 +25,9 @@ that changed since the last approval before it records them.
 - It grants no provider spend. That is the owner's word, not something `guard-check` can enforce: the app's own spend
   goes through its model settings and the monthly cap.
 - Like `run:approve` it records the guard file hashes, and the files that decide the permission (`cli.ts`, `manifest.ts`,
-  `preapproval.ts`) are guards too, so any change to a guard file halts every verb until the owner types it again.
+  `preapproval.ts`) are guards too. Since 2026-12-05 (owner decision) a changed guard file no longer halts the four standing
+  verbs: they run whatever `main` holds, and the gate deploys only `origin/main`, so CI and the merge queue are their check.
+  It still halts every other verb and the one-off key scripts until the owner types an approval again.
 - `pnpm run:ops-revoke` (or `node scripts/run/cli.ts ops-revoke`) drops it at once.
 
 The server gate deploys only a commit that is already on `origin/main`: it fetches, refuses any other commit, and only then

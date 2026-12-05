@@ -98,7 +98,7 @@ describe('owner-closed steps', () => {
     return spawnSync(process.execPath, [join(import.meta.dirname, 'cli.ts'), ...args], { encoding: 'utf8', env });
   };
 
-  test('ops-approve takes only the exact sentence from the owner terminal; guard-check then lets a routine verb through, not another, and still halts on a changed guard', { timeout: 30_000 }, () => {
+  test('ops-approve takes only the exact sentence from the owner terminal; guard-check then lets a routine verb through, not another, and a changed guard halts only the others', { timeout: 30_000 }, () => {
     const dir = tmp();
     const m = fresh();
     approve(m, 'x', new Date('2026-10-01T00:00:00Z')); // long expired
@@ -127,9 +127,13 @@ describe('owner-closed steps', () => {
     const saved = readManifest(join(dir, 'manifest.json'));
     saved.guardHashes['scripts/run/vet.sh'] = '0'.repeat(64);
     writeManifest(join(dir, 'manifest.json'), saved);
-    const halted = cli(dir, 'guard-check', '--verb', 'status');
+    // A changed guard file no longer halts the standing verbs (owner, 2026-12-05); it still halts the rest, which need the run's approval.
+    expect(cli(dir, 'guard-check', '--verb', 'status').status).toBe(0);
+    expect(cli(dir, 'guard-check', '--verb', 'deploy').status).toBe(0);
+    const halted = cli(dir, 'guard-check', '--verb', 'fetch-inputs');
     expect(halted.status).toBe(3);
     expect(halted.stderr).toMatch(/HARD STOP 2/);
+    expect(cli(dir, 'guard-check').status).toBe(3);
 
     expect(owner(dir, 'ops-approve', OPS_SENTENCE).status).toBe(0);
     expect(cli(dir, 'ops-revoke').status).toBe(0); // revoking needs no owner terminal
