@@ -134,6 +134,12 @@ describe('owner-closed steps', () => {
     expect(halted.status).toBe(3);
     expect(halted.stderr).toMatch(/HARD STOP 2/);
     expect(cli(dir, 'guard-check').status).toBe(3);
+    // A change to what defines the permission (here the verb list) halts even the standing verbs, so an agent cannot widen it and run.
+    saved.guardHashes['scripts/run/preapproval.ts'] = '0'.repeat(64);
+    writeManifest(join(dir, 'manifest.json'), saved);
+    const widened = cli(dir, 'guard-check', '--verb', 'status');
+    expect(widened.status).toBe(3);
+    expect(widened.stderr).toMatch(/HARD STOP 2: guard files changed: scripts\/run\/preapproval\.ts$/m);
 
     expect(owner(dir, 'ops-approve', OPS_SENTENCE).status).toBe(0);
     expect(cli(dir, 'ops-revoke').status).toBe(0); // revoking needs no owner terminal

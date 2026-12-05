@@ -198,6 +198,8 @@ export const GUARD_FILES = [
   'scripts/run/manifest.ts',
   'scripts/run/preapproval.ts',
 ];
+/** The guards that decide the permission itself: a change to one halts even the standing operations verbs, which run past the other guards. */
+export const PERMISSION_FILES = [LOCAL_GUARD_LIST, 'scripts/run/cli.ts', 'scripts/run/manifest.ts', 'scripts/run/preapproval.ts'];
 
 /** Committed guards plus the local list's entries, skipping files that do not exist. */
 export function guardFiles(root: string): string[] {

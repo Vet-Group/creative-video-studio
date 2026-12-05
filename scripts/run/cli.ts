@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readLease, shouldRelaunch, writeLease } from './lease.ts';
 import {
-  approve, changedGuards, expireSteps, GUARD_FILES, guardFiles, initManifest, parseCriteria, readManifest, readySteps, recordFailure, vetAllowed,
+  approve, changedGuards, expireSteps, GUARD_FILES, guardFiles, initManifest, parseCriteria, PERMISSION_FILES, readManifest, readySteps, recordFailure, vetAllowed,
   renderEvidence, renewManifest, renderLark, renderProgress, renderRunLog, sha256, writeManifest, type Evidence, type Manifest,
 } from './manifest.ts';
 import { sendLark, updateRunLog, type Run } from './notify.ts';
@@ -67,8 +67,8 @@ function save(m: Manifest): void {
   render(m);
 }
 
-function haltOnGuardChange(m: Manifest): void {
-  const changed = changedGuards(m, ROOT);
+function haltOnGuardChange(m: Manifest, only?: string[]): void {
+  const changed = changedGuards(m, ROOT).filter((f) => !only || only.includes(f));
   if (changed.length) {
     console.error(`HARD STOP 2: guard files changed: ${changed.join(', ')}`);
     process.exit(3);
@@ -240,9 +240,10 @@ ${OPS_SENTENCE}`);
     }
     const m = readManifest(MANIFEST);
     // Owner decision 2026-12-05: under the standing permission the operations verbs run whatever main holds (the gate deploys only origin/main, after
-    // CI and the merge queue), so a changed guard file no longer halts them; every other verb and the one-off key scripts still halt.
+    // CI and the merge queue), so a changed guard file no longer halts them, except the files that define the permission (else an agent could add a
+    // verb and run it); every other verb and the one-off key scripts still halt on any guard.
     const standing = m.ops?.sentence === OPS_SENTENCE && !!values.verb && OPS_VERBS.includes(values.verb);
-    if (!standing) haltOnGuardChange(m);
+    haltOnGuardChange(m, standing ? PERMISSION_FILES : undefined);
     if (!vetAllowed(m, now, values.verb)) {
       console.error(`pre-approval missing or expired${values.verb ? ` and '${values.verb}' is not a standing operations verb` : ''}: spend, deploy and VET steps are blocked`);
       process.exit(4);
