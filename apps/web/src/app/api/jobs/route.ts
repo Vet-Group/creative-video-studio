@@ -99,6 +99,10 @@ export async function GET(request: Request) {
   if (g.error) return g.error;
   const q = new URL(request.url).searchParams;
   if (!q.has('mine')) return bad('only ?mine is supported');
+  const since = q.get('since');
+  // Postgres gets the time as JS read it, so a day JS rolls over (Feb 30) is not a 500.
+  const sinceAt = since === null ? null : new Date(since);
+  if (sinceAt !== null && (!/^\d{4}-\d{2}-\d{2}T/.test(since!) || Number.isNaN(sinceAt.getTime()) || sinceAt.getUTCFullYear() < 2000)) return bad('since must be an ISO date and time');
   const [jobs, worker, clips, queue] = await Promise.all([
     pool.query(
       `select j.id, j.status, j.error, j.is_mock, j.feature, j.aspect, j.duration_s, j.params, j.model, j.retry_of, j.output_asset_id, j.poster_asset_id, j.created_at, j.started_at, j.finished_at, j.provider_queue_position, j.face_match, j.qc,
@@ -110,8 +114,9 @@ export async function GET(request: Request) {
          from jobs j where j.user_id = $1 and j.workspace_id = $2 and j.deleted_at is null
           and ($3::text is null or (j.created_at, j.id) < (select b.created_at, b.id from jobs b where b.id = $3 and b.user_id = $1))
           and ($4::text is null or j.status = $4) and ($5::text is null or j.feature = $5)
+          and ($6::timestamptz is null or greatest(j.created_at, j.started_at, j.finished_at) > $6)
         order by j.created_at desc, j.id desc limit 20`,
-      [g.session.user.id, g.workspaceId, q.get('before'), q.get('status'), q.get('feature')],
+      [g.session.user.id, g.workspaceId, q.get('before'), q.get('status'), q.get('feature'), sinceAt?.toISOString() ?? null],
     ),
     pool.query(`select not exists (select 1 from worker_heartbeat where beat_at > now() - interval '60 seconds') as offline`),
     dailyClips(pool, g.session.user.id),
@@ -225,7 +230,8 @@ export async function POST(request: Request) {
     // Image Generation, Create video, the Fashion Model Generator and the seamless pattern may have no image (text to image or video, on a model that offers it: checked with the model below).
     const fewest = feature === 'image' || feature === 'video' || feature === 'fashion_model' || feature === 'seamless_pattern' ? 0 : 1;
     if (!Array.isArray(assetIds) || assetIds.length < fewest || assetIds.length > maxInputs || !assetIds.every((a) => typeof a === 'string') || new Set(assetIds).size !== assetIds.length) {
-      return bad(`assetIds must list ${fewest} to ${maxInputs} different asset ids`);
+      const repeated = Array.isArray(assetIds) ? assetIds.find((a, i) => assetIds.indexOf(a) !== i) : undefined;
+      return bad(`assetIds must list ${fewest} to ${maxInputs} different asset ids${typeof repeated === 'string' ? `: ${repeated} is listed twice` : ''}`);
     }
     if (feature === 'fashion_model' && assetIds.length !== 0) return bad('the Fashion Model Generator takes no input images');
     if (feature === 'try_on' && assetIds.length < 2) return bad('Try On needs the person image and at least one garment image');

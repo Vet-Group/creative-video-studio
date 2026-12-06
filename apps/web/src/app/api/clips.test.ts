@@ -342,6 +342,21 @@ describe('GET /api/library', () => {
     expect((await GET_LIBRARY(req(`/api/library?q=${'x'.repeat(200)}`, bob.cookie))).status).toBe(200);
   });
 
+  test('since lists only results finished after it, a result with no finish time by when it was made', async () => {
+    await pool.query(`insert into model_configs (id, provider, endpoint, label, ratios, durations_sec, max_images, output_resolution, usd_per_second, sources, enabled) values ('since-model', 'fal', 'x', 'Since', '{9:16}', '{8}', 2, '720p', 0.1, '{}', false)`);
+    const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+    const old = await clip(alice.id, { id: 'since-old', model: 'since-model', createdAt: new Date(Date.now() - 7200_000).toISOString() });
+    const late = await clip(alice.id, { id: 'since-late', model: 'since-model', createdAt: new Date(Date.now() - 7200_000).toISOString() });
+    await pool.query(`update jobs set finished_at = created_at + interval '1 minute' where id = $1`, [old]);
+    await pool.query(`update jobs set finished_at = now() where id = $1`, [late]);
+    const fresh = await clip(alice.id, { id: 'since-fresh', model: 'since-model' }); // no finished_at
+    const ids = (await libraryIds(bob.cookie, `?since=${encodeURIComponent(hourAgo)}`)).filter((id) => id.startsWith('since-'));
+    expect(ids).toEqual([fresh, late]);
+    expect((await GET_LIBRARY(req('/api/library?since=yesterday', bob.cookie))).status).toBe(400);
+    expect((await GET_LIBRARY(req('/api/library?since=0000-01-01T00:00:00Z', bob.cookie))).status).toBe(400);
+    expect((await GET_LIBRARY(req('/api/library?since=2026-02-30T00:00:00Z', bob.cookie))).status).toBe(200); // JS rolls it to 2 March
+  });
+
   test('searches a brief and the store name, ignoring case and Vietnamese diacritics', async () => {
     await pool.query(
       `insert into model_configs (id, provider, endpoint, label, ratios, durations_sec, max_images, output_resolution, usd_per_second, sources, enabled) values ('diac-model', 'fal', 'x', 'Diacritics', '{9:16}', '{8}', 2, '720p', 0.1, '{}', false)`,
