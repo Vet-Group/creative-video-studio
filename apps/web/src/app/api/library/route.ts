@@ -65,6 +65,7 @@ export async function GET(request: Request) {
   const sort = q.get('sort') ?? 'newest';
   const text = q.get('q')?.trim() || null;
   const id = q.get('id');
+  const since = q.get('since');
   const offset = Number(q.get('offset') ?? 0);
   const day = date === null ? null : new Date(`${date}T00:00:00Z`);
   if (date !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(day!.getTime()) || day!.toISOString().slice(0, 10) !== date)) return bad('date must be a valid YYYY-MM-DD');
@@ -80,6 +81,7 @@ export async function GET(request: Request) {
   if (sort !== 'newest' && sort !== 'oldest') return bad('sort must be newest or oldest');
   if (text !== null && text.length > 200) return bad('q must be at most 200 characters');
   if (id !== null && (id === '' || id.length > 100)) return bad('id must be a job id');
+  if (since !== null && (!/^\d{4}-\d{2}-\d{2}T/.test(since) || Number.isNaN(Date.parse(since)))) return bad('since must be an ISO date and time');
   const me = g.session.user;
   const company = g.workspaceId === COMPANY_WORKSPACE_ID;
   // A member who sends system=1 still gets the list everyone gets.
@@ -115,10 +117,11 @@ export async function GET(request: Request) {
           and ($10::boolean is not true or e.job_id is not null)
           and ($13::boolean is not true or (e.job_id is null and v.featured is true and j.feature = any($14::text[])))
           and ($18::text is null or j.id = $18)
+          and ($19::timestamptz is null or coalesce(j.finished_at, j.created_at) > $19)
           and ($8::text is null or ${SEARCHED.map((c) => `unaccent(${c}) ilike unaccent($8)`).join(' or ')})
         order by ${example === '1' && sort === 'newest' && Object.hasOwn(GALLERY_SAMPLES, kind) ? EXAMPLE_ORDER : `j.created_at ${sort === 'oldest' ? 'asc' : 'desc'}, j.id ${sort === 'oldest' ? 'asc' : 'desc'}`} limit $4 offset $5`,
       // The words match literally: LIKE's own wildcards and escape are escaped.
-      [creator, date, ratio, PAGE + 1, offset, me.id, favorites === '1', text === null ? null : `%${text.replace(/[\\%_]/g, '\\$&')}%`, days === null ? null : Number(days), example === '1', store, me.role === 'admin', suggested === '1', Object.keys(GALLERY_SAMPLES), g.workspaceId, showSystem, board, id],
+      [creator, date, ratio, PAGE + 1, offset, me.id, favorites === '1', text === null ? null : `%${text.replace(/[\\%_]/g, '\\$&')}%`, days === null ? null : Number(days), example === '1', store, me.role === 'admin', suggested === '1', Object.keys(GALLERY_SAMPLES), g.workspaceId, showSystem, board, id, since],
     ),
     pool.query(`select distinct u.id, u.name from jobs j join users u on u.id = j.user_id where j.workspace_id = $1 and ${LIVE_CLIP} and ${listed('$2')} order by u.name, u.id`, [g.workspaceId, showSystem]),
     // A closed store is the Admin's to see, as in the store picker.

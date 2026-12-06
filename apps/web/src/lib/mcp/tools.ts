@@ -45,6 +45,9 @@ const obj = (props: Json, required: string[] = []): Json => ({ type: 'object', p
 const str = (description: string, extra: Json = {}): Json => ({ type: 'string', description, ...extra });
 const CURSOR = str('The nextCursor of the previous page; omit for the first page.');
 const LIMIT = { type: 'integer', minimum: 1, maximum: 20, description: 'Items per page (default 20).' };
+const SINCE = str('An ISO date and time, e.g. the syncedAt of the last answer; omit for everything. Keep it while paging with the cursor.');
+/** A minute before now: a job that finishes while a list runs is listed again next time rather than missed; the caller drops repeats by id. */
+const syncedNow = () => new Date(Date.now() - 60_000).toISOString();
 const CONFIRM = {
   dryRun: { type: 'boolean', description: 'Default true without confirmToken: price the run and get a confirmToken; nothing is created or charged. true with a confirmToken is refused.' },
   confirmToken: str('The confirmToken of the dry run of these exact arguments, sent only after the user agreed to the estimate.'),
@@ -222,7 +225,7 @@ export const TOOLS: Tool[] = [
       modelId: str('See models_list.'),
       presetId: str('A motion preset (video), instead of prompt.'),
       prompt: str('The free prompt.'),
-      assetIds: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'Input assets from asset_upload, in slot order.' },
+      assetIds: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'Input assets from asset_upload, in slot order; a repeated id is sent once (except to a one-tap app).' },
       ratio: str('E.g. 9:16, 1:1, 16:9.'),
       durationSec: { type: 'integer', minimum: 1, maximum: 60 },
       storeId: str('See stores_list.'),
@@ -243,7 +246,8 @@ export const TOOLS: Tool[] = [
             : callRoute(jobs.POST, {
                 method: 'POST',
                 path: '/api/jobs',
-                body: pick(a, ['feature', 'modelId', 'presetId', 'prompt', 'assetIds', 'ratio', 'durationSec', 'storeId', 'enhance', 'params', 'retryOf', 'rerunOf']),
+                // The route refuses a repeated asset id; an agent that sent one meant that photo once.
+                body: { ...pick(a, ['feature', 'modelId', 'presetId', 'prompt', 'assetIds', 'ratio', 'durationSec', 'storeId', 'enhance', 'params', 'retryOf', 'rerunOf']), ...(Array.isArray(a.assetIds) && { assetIds: [...new Set(a.assetIds)] }) },
                 confirm,
               }),
         (b) => ({ jobId: b.id, status: b.status, url: jobUrl({ id: b.id, status: b.status, feature: a.feature ?? 'video' }) }),
@@ -252,18 +256,20 @@ export const TOOLS: Tool[] = [
   {
     name: 'jobs_list',
     title: 'List my jobs',
-    description: "The user's own jobs, newest first, 20 at most per page.",
-    input: obj({ status: str('queued, submitting, running, succeeded, failed, ...'), feature: str('A feature, e.g. video or image.'), cursor: CURSOR, limit: LIMIT }),
+    description: "The user's own jobs, newest first, 20 at most per page. To sync, pass the last answer's syncedAt as since: only jobs made, started or finished after it are listed.",
+    input: obj({ status: str('queued, submitting, running, succeeded, failed, ...'), feature: str('A feature, e.g. video or image.'), since: SINCE, cursor: CURSOR, limit: LIMIT }),
     annotations: READ,
     run: async (a) => {
       const limit = a.limit ?? 20;
-      const q = new URLSearchParams({ mine: '1', ...pick(a, ['status', 'feature']), ...(a.cursor && { before: a.cursor }) } as Record<string, string>);
+      const syncedAt = syncedNow();
+      const q = new URLSearchParams({ mine: '1', ...pick(a, ['status', 'feature', 'since']), ...(a.cursor && { before: a.cursor }) } as Record<string, string>);
       return answer(await callRoute(jobs.GET, { path: `/api/jobs?${q}` }), (b) => {
         const rows = b.jobs as Json[];
         const page = rows.slice(0, limit);
         return {
           jobs: page.map((j) => ({ id: j.id, feature: j.feature, status: j.status, modelId: j.modelId, createdAt: j.createdAt, url: jobUrl(j) })),
           nextCursor: page.length === limit && rows.length >= limit ? (page.at(-1)!.id as string) : null,
+          syncedAt,
         };
       });
     },
@@ -368,15 +374,16 @@ export const TOOLS: Tool[] = [
   {
     name: 'library_list',
     title: 'List the Library',
-    description: "The workspace Library (everyone's live results), newest first, 20 at most per page.",
-    input: obj({ kind: str('all (default), images, videos, or a feature.'), cursor: CURSOR, limit: LIMIT }),
+    description: "The workspace Library (everyone's live results), newest first, 20 at most per page. To sync, pass the last answer's syncedAt as since: only results finished after it are listed.",
+    input: obj({ kind: str('all (default), images, videos, or a feature.'), since: SINCE, cursor: CURSOR, limit: LIMIT }),
     annotations: READ,
     run: async (a) => {
       const limit = a.limit ?? 20;
+      const syncedAt = syncedNow();
       const offset = Number(a.cursor ?? 0);
       // /api/library takes any offset; a deep one makes Postgres walk and drop every row before it.
       if (!Number.isInteger(offset) || offset < 0 || offset > MAX_LIBRARY_OFFSET) return { error: 'bad_cursor', data: { error: 'bad_cursor', next: `Use a nextCursor from library_list; the Library lists its newest ${MAX_LIBRARY_OFFSET} items here.` } };
-      const q = new URLSearchParams({ offset: String(offset), ...(a.kind && { kind: a.kind }) });
+      const q = new URLSearchParams({ offset: String(offset), ...(a.kind && { kind: a.kind }), ...(a.since && { since: a.since }) });
       return answer(await callRoute(library.GET, { path: `/api/library?${q}` }), (b) => {
         const rows = b.clips as Json[];
         const next = offset + Math.min(limit, rows.length);
@@ -391,6 +398,7 @@ export const TOOLS: Tool[] = [
             url: appUrl(`/library?item=${encodeURIComponent(String(c.id))}`),
           })),
           nextCursor: (rows.length > limit || b.hasMore) && next <= MAX_LIBRARY_OFFSET ? String(next) : null,
+          syncedAt,
         };
       });
     },

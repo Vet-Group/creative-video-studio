@@ -312,4 +312,33 @@ describe('/api/mcp', () => {
     const rest = (await out(legacyCall(a.token, 'jobs_list', { cursor: page.nextCursor }))).structuredContent as { jobs: { id: string }[] };
     expect(rest.jobs.map((j) => j.id)).toEqual([20, 21, 22, 23, 24].map((i) => `job-${a.userId}-${i}`));
   });
+
+  test('jobs_list with since lists only jobs made, started or finished after it, and answers the syncedAt to pass next time', async () => {
+    const a = await agent();
+    const job = (name: string, created: number, started: number | null, finished: number | null) =>
+      pool.query(
+        `insert into jobs (id, user_id, team_id, model, provider, prompt, aspect, duration_s, input_asset_ids, status, workspace_id, created_at, started_at, finished_at)
+           values ($1, $2, 'team-unassigned', 'fal-mcp', 'fal', 'p', '9:16', 5, '{}', 'succeeded', 'ws_vet', now() - $3 * interval '1 minute', now() - $4 * interval '1 minute', now() - $5 * interval '1 minute')`,
+        [`sync-${a.userId}-${name}`, a.userId, created, started, finished],
+      );
+    await job('old', 120, 119, 118);
+    await job('finished', 120, 119, 5);
+    await job('started', 120, 5, null);
+    await job('new', 1, null, null);
+    const before = Date.now();
+    const first = (await out(legacyCall(a.token, 'jobs_list'))).structuredContent as { jobs: { id: string }[]; syncedAt: string };
+    expect(first.jobs).toHaveLength(4);
+    expect(before - Date.parse(first.syncedAt)).toBeGreaterThanOrEqual(59_000);
+    const since = new Date(Date.now() - 30 * 60_000).toISOString();
+    const synced = (await out(legacyCall(a.token, 'jobs_list', { since }))).structuredContent as { jobs: { id: string }[] };
+    expect(synced.jobs.map((j) => j.id)).toEqual(['new', 'started', 'finished'].map((n) => `sync-${a.userId}-${n}`));
+    expect((await out(legacyCall(a.token, 'jobs_list', { since: 'yesterday' }))).isError).toBe(true);
+  });
+
+  test('job_create sends a repeated asset id once', async () => {
+    const a = await agent();
+    const dry = await out(legacyCall(a.token, 'job_create', runArgs(a.userId, { assetIds: [`img-${a.userId}`, `img-${a.userId}`] })));
+    expect(dry.isError).toBeFalsy();
+    expect(dry.structuredContent).toMatchObject({ dryRun: true });
+  });
 });

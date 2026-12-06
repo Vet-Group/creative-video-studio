@@ -245,14 +245,18 @@ Check either one by asking the AI to call the `whoami` tool of `cvs`.
 | `stores_list` | stores the user may bill | read |
 | `asset_upload` | an image as base64 (at most 5 MB), or a video by presign, PUT, finalize | write, free |
 | `job_create` | a video, image or app job, or a one-tap app run | paid, confirm |
-| `jobs_list` | the user's jobs, newest first, 20 a page with `nextCursor` | read |
+| `jobs_list` | the user's jobs, newest first, 20 a page with `nextCursor`; `since` lists only jobs made, started or finished after it | read |
 | `job_get` | status, error, output asset and its download path, app url | read |
 | `job_cancel` | cancel a queued job | destructive |
 | `analysis_create` | analyze a video into scenes | paid, confirm |
 | `analysis_get` | status and a short summary of the scenes | read |
 | `remake_create` | Smart Remake of chosen scenes with a product image | paid, confirm |
 | `remake_get` | status, cost, output asset and its download path | read |
-| `library_list` | the workspace Library, 20 a page with `nextCursor` | read |
+| `library_list` | the workspace Library, 20 a page with `nextCursor`; `since` lists only results finished after it | read |
+
+**Sync.** `jobs_list` and `library_list` answer `syncedAt`, a minute before the call: pass it as `since` next time and only what changed
+since comes back, so a sync is one call instead of every page (`GET /api/jobs?mine&since=` and `GET /api/library?since=` take it too).
+The minute of overlap can list an item twice: keep the newest by id. `job_create` sends a repeated asset id once.
 
 Read tools carry `readOnlyHint`; the paid ones `openWorldHint` and not idempotent; `job_cancel` `destructiveHint`.
 
