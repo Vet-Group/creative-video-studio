@@ -45,7 +45,7 @@ const obj = (props: Json, required: string[] = []): Json => ({ type: 'object', p
 const str = (description: string, extra: Json = {}): Json => ({ type: 'string', description, ...extra });
 const CURSOR = str('The nextCursor of the previous page; omit for the first page.');
 const LIMIT = { type: 'integer', minimum: 1, maximum: 20, description: 'Items per page (default 20).' };
-const SINCE = str('An ISO date and time, e.g. the syncedAt of the last answer; omit for everything. Keep it while paging with the cursor.');
+const SINCE = str('An ISO date and time, e.g. the syncedAt from the first page of the last sync; omit for everything. Keep it while paging with the cursor.');
 /** A minute before now: a job that finishes while a list runs is listed again next time rather than missed; the caller drops repeats by id. */
 const syncedNow = () => new Date(Date.now() - 60_000).toISOString();
 const CONFIRM = {
@@ -256,12 +256,12 @@ export const TOOLS: Tool[] = [
   {
     name: 'jobs_list',
     title: 'List my jobs',
-    description: "The user's own jobs, newest first, 20 at most per page. To sync, pass the last answer's syncedAt as since: only jobs made, started or finished after it are listed.",
+    description: "The user's own jobs, newest first, 20 at most per page. To sync, keep the first page's syncedAt and, after the last page, pass it as since next time: only jobs made, started or finished after it are listed.",
     input: obj({ status: str('queued, submitting, running, succeeded, failed, ...'), feature: str('A feature, e.g. video or image.'), since: SINCE, cursor: CURSOR, limit: LIMIT }),
     annotations: READ,
     run: async (a) => {
       const limit = a.limit ?? 20;
-      const syncedAt = syncedNow();
+      const syncedAt = a.cursor ? undefined : syncedNow(); // the first page's, for the whole paging: a later one would skip what changed meanwhile
       const q = new URLSearchParams({ mine: '1', ...pick(a, ['status', 'feature', 'since']), ...(a.cursor && { before: a.cursor }) } as Record<string, string>);
       return answer(await callRoute(jobs.GET, { path: `/api/jobs?${q}` }), (b) => {
         const rows = b.jobs as Json[];
@@ -374,12 +374,12 @@ export const TOOLS: Tool[] = [
   {
     name: 'library_list',
     title: 'List the Library',
-    description: "The workspace Library (everyone's live results), newest first, 20 at most per page. To sync, pass the last answer's syncedAt as since: only results finished after it are listed.",
+    description: "The workspace Library (everyone's live results), newest first, 20 at most per page. To sync, keep the first page's syncedAt and, after the last page, pass it as since next time: only results finished after it are listed.",
     input: obj({ kind: str('all (default), images, videos, or a feature.'), since: SINCE, cursor: CURSOR, limit: LIMIT }),
     annotations: READ,
     run: async (a) => {
       const limit = a.limit ?? 20;
-      const syncedAt = syncedNow();
+      const syncedAt = a.cursor ? undefined : syncedNow(); // the first page's, for the whole paging: a later one would skip what changed meanwhile
       const offset = Number(a.cursor ?? 0);
       // /api/library takes any offset; a deep one makes Postgres walk and drop every row before it.
       if (!Number.isInteger(offset) || offset < 0 || offset > MAX_LIBRARY_OFFSET) return { error: 'bad_cursor', data: { error: 'bad_cursor', next: `Use a nextCursor from library_list; the Library lists its newest ${MAX_LIBRARY_OFFSET} items here.` } };

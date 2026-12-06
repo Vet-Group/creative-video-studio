@@ -254,7 +254,7 @@ Check either one by asking the AI to call the `whoami` tool of `cvs`.
 | `remake_get` | status, cost, output asset and its download path | read |
 | `library_list` | the workspace Library, 20 a page with `nextCursor`; `since` lists only results finished after it | read |
 
-**Sync.** `jobs_list` and `library_list` answer `syncedAt`, a minute before the call: pass it as `since` next time and only what changed
+**Sync.** `jobs_list` and `library_list` answer `syncedAt` on the first page, a minute before the call: keep it through the paging, pass it as `since` next time and only what changed
 since comes back, so a sync is one call instead of every page (`GET /api/jobs?mine&since=` and `GET /api/library?since=` take it too).
 The minute of overlap can list an item twice: keep the newest by id. `job_create` sends a repeated asset id once.
 

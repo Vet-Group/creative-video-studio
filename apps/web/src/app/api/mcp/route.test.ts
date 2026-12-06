@@ -332,6 +332,10 @@ describe('/api/mcp', () => {
     const since = new Date(Date.now() - 30 * 60_000).toISOString();
     const synced = (await out(legacyCall(a.token, 'jobs_list', { since }))).structuredContent as { jobs: { id: string }[] };
     expect(synced.jobs.map((j) => j.id)).toEqual(['new', 'started', 'finished'].map((n) => `sync-${a.userId}-${n}`));
+    // Only the first page answers syncedAt, so a long paging keeps the time it started.
+    const later = (await out(legacyCall(a.token, 'jobs_list', { since, cursor: synced.jobs[0]!.id }))).structuredContent as { jobs: { id: string }[]; syncedAt?: string };
+    expect(later.jobs.map((j) => j.id)).toEqual(['started', 'finished'].map((n) => `sync-${a.userId}-${n}`));
+    expect(later.syncedAt).toBeUndefined();
     expect((await out(legacyCall(a.token, 'jobs_list', { since: 'yesterday' }))).isError).toBe(true);
   });
 
