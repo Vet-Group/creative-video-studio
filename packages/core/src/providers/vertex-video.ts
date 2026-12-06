@@ -73,7 +73,8 @@ export function createVertexVideoProvider(opts: {
       if (req.imageUrls.length) {
         if (!opts.readImage) throw new ImageReadError('Vertex Veo requires an image reader');
         let image: Awaited<ReturnType<ReadImage>>;
-        try { image = await opts.readImage(req.imageUrls[0]!); }
+        // Veo letterboxes an image of another shape, black bands over the whole clip (seen 2026-12-06), so it is centre-cropped to the ratio as on the fal endpoints that follow the image; a padded Run pads it.
+        try { image = await opts.readImage(req.imageUrls[0]!, { ratio: req.ratio, ...(req.pad && { pad: true }) }); }
         catch (e) { throw new ImageReadError(`Vertex Veo image: ${e instanceof Error ? e.message : e}`); }
         if (!['image/jpeg', 'image/png'].includes(image.contentType) || !image.bytes.length || image.bytes.length > 20 * 1024 * 1024) throw new ImageReadError('Vertex Veo needs one JPEG or PNG under 20 MiB');
         instance.image = { bytesBase64Encoded: Buffer.from(image.bytes).toString('base64'), mimeType: image.contentType };
