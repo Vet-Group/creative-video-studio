@@ -71,9 +71,14 @@ describe('realProviders', () => {
     }
   });
 
-  test.each(['large alpha PNG', 'small WebP'])('normalizes %s only for Vertex video through the asset reader', async (kind) => {
-    const bytes = kind === 'large alpha PNG' ? await png(2100, 2, false, true) : new Uint8Array(await sharp(small).webp().toBuffer());
-    const mime = kind === 'large alpha PNG' ? 'image/png' : 'image/webp';
+  // The large alpha PNG is already 16:9, so only fitForInline's WebP needs turning back into PNG; the others are cropped to 16:9 as JPEG.
+  test.each([
+    ['large alpha PNG', 'image/png', [2048, 1152]],
+    ['small WebP', 'image/jpeg', [4, 2]],
+    ['portrait PNG', 'image/jpeg', [600, 338]],
+  ] as const)('normalizes %s only for Vertex video through the asset reader, cropped to the ratio', async (kind, sent, size) => {
+    const bytes = kind === 'large alpha PNG' ? await png(2560, 1440, false, true) : kind === 'portrait PNG' ? await png(600, 800) : new Uint8Array(await sharp(small).webp().toBuffer());
+    const mime = kind === 'small WebP' ? 'image/webp' : 'image/png';
     const dir = mkdtempSync(join(tmpdir(), 'cvs-veo-'));
     const file = join(dir, 'key.json');
     const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -88,14 +93,14 @@ describe('realProviders', () => {
       // The same fake row answers the asset lookup and the active account (settings.vertex_active_project).
       const db = pool([{ ...asset, mime, vertex_active_project: 'test' }]);
       const unchanged = await assetReader(db, async () => bytes)('asset://a');
-      expect(unchanged.contentType).toBe('image/webp');
+      expect(unchanged.contentType).toBe(kind === 'portrait PNG' ? 'image/png' : 'image/webp');
       const { providers } = realProviders(db, { GOOGLE_APPLICATION_CREDENTIALS: file }, async () => bytes);
       const { providerJobId } = await providers.vertex!.submit({ model: { ...BAKEOFF_MODELS[0]!, provider: 'vertex', endpoint: 'veo-3.1-generate-001', outputResolution: '720p' }, prompt: 'p', imageUrls: ['asset://a'], ratio: '16:9', durationSec: 4 });
       expect(providerJobId).toMatch(/^acct:test\|vertex-veo-v1:/);
       expect(predictions).toHaveLength(1);
       const image = predictions[0].instances[0].image;
-      expect(image.mimeType).toBe('image/png');
-      expect((await sharp(Buffer.from(image.bytesBase64Encoded, 'base64')).metadata()).format).toBe('png');
+      const meta = await sharp(Buffer.from(image.bytesBase64Encoded, 'base64')).metadata();
+      expect([image.mimeType, `image/${meta.format}`, [meta.width, meta.height]]).toEqual([sent, sent, size]);
     } finally { rmSync(dir, { recursive: true }); }
   });
 

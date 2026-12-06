@@ -85,6 +85,14 @@ describe('Vertex Veo', () => {
     await expect(provider.submit(request())).rejects.not.toBeInstanceOf(ImageReadError);
     expect(calls).toHaveLength(1);
   });
+  test('reads the start image cropped to the ratio, or padded for a padded Run', async () => {
+    const { opts } = setup({ name }, { name });
+    const readImage = vi.fn(async () => ({ bytes: new Uint8Array([1]), contentType: 'image/jpeg' }));
+    const provider = createVertexVideoProvider({ ...opts, readImage });
+    await provider.submit(request({ imageUrls: ['a'], ratio: '9:16' }));
+    await provider.submit(request({ imageUrls: ['a'], pad: true }));
+    expect(readImage.mock.calls).toEqual([['a', { ratio: '9:16' }], ['a', { ratio: '16:9', pad: true }]]);
+  });
   test('rejects WebP before prediction', async () => {
     const { opts, calls } = setup();
     const provider = createVertexVideoProvider({ ...opts, readImage: async () => ({ bytes: new Uint8Array([1]), contentType: 'image/webp' }) });

@@ -144,8 +144,8 @@ export function realProviders(
   const accounts = vertexAccounts(env);
   if (accounts.length) {
     const active = async () => ((await pool.query('select vertex_active_project from settings where id = 1')).rows[0]?.vertex_active_project as string | null) ?? null;
-    const videoReadImage = async (url: string) => {
-      const image = await readImage(url);
+    const videoReadImage: typeof readImage = async (url, opts) => {
+      const image = await readImage(url, opts);
       if (image.contentType !== 'image/webp') return image;
       return { bytes: new Uint8Array(await sharp(image.bytes).png().toBuffer()), contentType: 'image/png' };
     };
