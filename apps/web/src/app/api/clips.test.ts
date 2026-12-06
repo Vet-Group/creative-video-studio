@@ -353,6 +353,8 @@ describe('GET /api/library', () => {
     const ids = (await libraryIds(bob.cookie, `?since=${encodeURIComponent(hourAgo)}`)).filter((id) => id.startsWith('since-'));
     expect(ids).toEqual([fresh, late]);
     expect((await GET_LIBRARY(req('/api/library?since=yesterday', bob.cookie))).status).toBe(400);
+    expect((await GET_LIBRARY(req('/api/library?since=0000-01-01T00:00:00Z', bob.cookie))).status).toBe(400);
+    expect((await GET_LIBRARY(req('/api/library?since=2026-02-30T00:00:00Z', bob.cookie))).status).toBe(200); // JS rolls it to 2 March
   });
 
   test('searches a brief and the store name, ignoring case and Vietnamese diacritics', async () => {

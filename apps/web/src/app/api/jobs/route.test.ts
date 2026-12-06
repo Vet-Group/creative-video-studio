@@ -1088,7 +1088,7 @@ describe('POST /api/jobs for an image feature', () => {
       expect((await send([m.asset, ref], { poseRef: ref, background: 'white' })).error).toBe('the prompt must be the one the pose makes');
       // The second image goes through the same ownership check as the first: another member's photo cannot be used, and nor can the same photo twice.
       expect((await send([m.asset, `${other.id}-theirs`], { poseRef: `${other.id}-theirs` })).error).toBe('one or more assets do not exist or cannot be used');
-      expect((await send([m.asset, m.asset], { poseRef: m.asset })).error).toMatch(/^assetIds must list 1 to \d+ different asset ids$/);
+      expect((await send([m.asset, m.asset], { poseRef: m.asset })).error).toMatch(/^assetIds must list 1 to \d+ different asset ids: \S+ is listed twice$/);
       expect(await jobCount()).toBe(before);
       for (const background of ['keep', 'white', 'lifestyle']) {
         const ok = await send([m.asset, ref], { poseRef: ref, background }, poseRefPrompt(background));

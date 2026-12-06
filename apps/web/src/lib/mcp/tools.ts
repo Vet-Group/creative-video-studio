@@ -225,7 +225,7 @@ export const TOOLS: Tool[] = [
       modelId: str('See models_list.'),
       presetId: str('A motion preset (video), instead of prompt.'),
       prompt: str('The free prompt.'),
-      assetIds: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'Input assets from asset_upload, in slot order; a repeated id is sent once (except to a one-tap app).' },
+      assetIds: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'Input assets from asset_upload, in slot order, each id once.' },
       ratio: str('E.g. 9:16, 1:1, 16:9.'),
       durationSec: { type: 'integer', minimum: 1, maximum: 60 },
       storeId: str('See stores_list.'),
@@ -246,8 +246,7 @@ export const TOOLS: Tool[] = [
             : callRoute(jobs.POST, {
                 method: 'POST',
                 path: '/api/jobs',
-                // The route refuses a repeated asset id; an agent that sent one meant that photo once.
-                body: { ...pick(a, ['feature', 'modelId', 'presetId', 'prompt', 'assetIds', 'ratio', 'durationSec', 'storeId', 'enhance', 'params', 'retryOf', 'rerunOf']), ...(Array.isArray(a.assetIds) && { assetIds: [...new Set(a.assetIds)] }) },
+                body: pick(a, ['feature', 'modelId', 'presetId', 'prompt', 'assetIds', 'ratio', 'durationSec', 'storeId', 'enhance', 'params', 'retryOf', 'rerunOf']),
                 confirm,
               }),
         (b) => ({ jobId: b.id, status: b.status, url: jobUrl({ id: b.id, status: b.status, feature: a.feature ?? 'video' }) }),

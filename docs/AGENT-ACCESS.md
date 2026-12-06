@@ -256,7 +256,9 @@ Check either one by asking the AI to call the `whoami` tool of `cvs`.
 
 **Sync.** `jobs_list` and `library_list` answer `syncedAt` on the first page, a minute before the call: keep it through the paging, pass it as `since` next time and only what changed
 since comes back, so a sync is one call instead of every page (`GET /api/jobs?mine&since=` and `GET /api/library?since=` take it too).
-The minute of overlap can list an item twice: keep the newest by id. `job_create` sends a repeated asset id once.
+The minute of overlap can list an item twice: keep the newest by id. `since` does not report a deletion or a later quality-check
+result, and a Library page shifts if an item leaves it mid-paging, so run a full sync now and then (say daily). A repeated asset id in
+`job_create` is refused with the id named.
 
 Read tools carry `readOnlyHint`; the paid ones `openWorldHint` and not idempotent; `job_cancel` `destructiveHint`.
 

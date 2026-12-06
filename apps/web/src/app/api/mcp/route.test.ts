@@ -339,10 +339,10 @@ describe('/api/mcp', () => {
     expect((await out(legacyCall(a.token, 'jobs_list', { since: 'yesterday' }))).isError).toBe(true);
   });
 
-  test('job_create sends a repeated asset id once', async () => {
+  test('job_create refuses a repeated asset id and names it, so the agent can fix the list', async () => {
     const a = await agent();
     const dry = await out(legacyCall(a.token, 'job_create', runArgs(a.userId, { assetIds: [`img-${a.userId}`, `img-${a.userId}`] })));
-    expect(dry.isError).toBeFalsy();
-    expect(dry.structuredContent).toMatchObject({ dryRun: true });
+    expect(dry.isError).toBe(true);
+    expect(JSON.stringify(dry.structuredContent)).toContain(`img-${a.userId} is listed twice`);
   });
 });

@@ -81,7 +81,9 @@ export async function GET(request: Request) {
   if (sort !== 'newest' && sort !== 'oldest') return bad('sort must be newest or oldest');
   if (text !== null && text.length > 200) return bad('q must be at most 200 characters');
   if (id !== null && (id === '' || id.length > 100)) return bad('id must be a job id');
-  if (since !== null && (!/^\d{4}-\d{2}-\d{2}T/.test(since) || Number.isNaN(Date.parse(since)))) return bad('since must be an ISO date and time');
+  // Postgres gets the time as JS read it, so a day JS rolls over (Feb 30) is not a 500.
+  const sinceAt = since === null ? null : new Date(since);
+  if (sinceAt !== null && (!/^\d{4}-\d{2}-\d{2}T/.test(since!) || Number.isNaN(sinceAt.getTime()) || sinceAt.getUTCFullYear() < 2000)) return bad('since must be an ISO date and time');
   const me = g.session.user;
   const company = g.workspaceId === COMPANY_WORKSPACE_ID;
   // A member who sends system=1 still gets the list everyone gets.
@@ -121,7 +123,7 @@ export async function GET(request: Request) {
           and ($8::text is null or ${SEARCHED.map((c) => `unaccent(${c}) ilike unaccent($8)`).join(' or ')})
         order by ${example === '1' && sort === 'newest' && Object.hasOwn(GALLERY_SAMPLES, kind) ? EXAMPLE_ORDER : `j.created_at ${sort === 'oldest' ? 'asc' : 'desc'}, j.id ${sort === 'oldest' ? 'asc' : 'desc'}`} limit $4 offset $5`,
       // The words match literally: LIKE's own wildcards and escape are escaped.
-      [creator, date, ratio, PAGE + 1, offset, me.id, favorites === '1', text === null ? null : `%${text.replace(/[\\%_]/g, '\\$&')}%`, days === null ? null : Number(days), example === '1', store, me.role === 'admin', suggested === '1', Object.keys(GALLERY_SAMPLES), g.workspaceId, showSystem, board, id, since],
+      [creator, date, ratio, PAGE + 1, offset, me.id, favorites === '1', text === null ? null : `%${text.replace(/[\\%_]/g, '\\$&')}%`, days === null ? null : Number(days), example === '1', store, me.role === 'admin', suggested === '1', Object.keys(GALLERY_SAMPLES), g.workspaceId, showSystem, board, id, sinceAt?.toISOString() ?? null],
     ),
     pool.query(`select distinct u.id, u.name from jobs j join users u on u.id = j.user_id where j.workspace_id = $1 and ${LIVE_CLIP} and ${listed('$2')} order by u.name, u.id`, [g.workspaceId, showSystem]),
     // A closed store is the Admin's to see, as in the store picker.
