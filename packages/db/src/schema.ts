@@ -100,6 +100,9 @@ export const stores = pgTable('stores', {
   /** The team that owns the store (docs/BILLING.md); only a company store has one. */
   teamId: text('team_id').references(() => teams.id, { onDelete: 'set null' }),
   createdAt: tstz('created_at').notNull().defaultNow(),
+  /** VET ERP's store code (e.g. BLACK-VOICE; owner decision, 2026-12-07): the one shared key between ERP and this app, set only by an Admin
+   * (PUT /api/admin/stores/[id]/erp-code). Null: not linked to ERP. Never matched by name. */
+  erpCode: text('erp_code').unique(),
 }, (t) => [index('stores_workspace_id_idx').on(t.workspaceId), index('stores_team_id_idx').on(t.teamId)]);
 
 // Property names follow better-auth's models; apps/web/src/lib/auth.ts maps its drizzle adapter onto these tables.

@@ -1672,7 +1672,7 @@ describe('GET /api/stores', () => {
     const res = await GET(new Request('http://localhost/api/stores', { headers: { cookie: ownerCookie } }));
     expect(res.status).toBe(200);
     // The owner ran a job for store-ok above, so it is now their most recently used store (lastUsedAt set); pin/assign are still untouched.
-    expect(await res.json()).toEqual({ stores: [{ id: 'store-ok', name: 'Store', code: 'S1', paused: false, brandVoice: null, brandColors: [], brandTagline: null, mine: false, pinned: false, assigned: false, lastUsedAt: expect.any(String) }], canEdit: false });
+    expect(await res.json()).toEqual({ stores: [{ id: 'store-ok', name: 'Store', code: 'S1', erpCode: null, paused: false, brandVoice: null, brandColors: [], brandTagline: null, mine: false, pinned: false, assigned: false, lastUsedAt: expect.any(String) }], canEdit: false });
   });
 });
 
