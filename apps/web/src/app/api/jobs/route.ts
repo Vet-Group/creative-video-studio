@@ -85,6 +85,9 @@ async function clipProblem(modelId: string, s3Key: string, size: number): Promis
   }
 }
 
+/** The most store ids one `?stores` list may name. */
+const STORE_LIST_MAX = 50;
+
 /**
  * `?mine`: the "My jobs" tray. The caller's 20 latest jobs that are not deleted, newest first (`before=<job id>` pages on from that job, `status` and `feature` filter; the MCP jobs_list tool), whether the worker is offline
  * (no heartbeat for 60 s), `clips`: the video clips made today against the daily clip cap, and `queue`: how many jobs of the whole app are queued and how many submitting or running (counts only). `retried` is true once the job has its one manual retry.
@@ -92,13 +95,22 @@ async function clipProblem(modelId: string, s3Key: string, size: number): Promis
  * `upper_body_video` or `motion_short` when Motion Control could not read its inputs (read from `error`), else null. `unbilled` is true once the ledger closed the job at $0.
  * `twin` is `{ label, estimateUsd }` of the enabled twin model (migration 0075) a job refused for a real person or its sound can be retried on (POST `onTwin`), else null.
  * `estimateUsd`, what the job was booked at, is a spend figure: null outside the company workspace (docs/WORKSPACES.md §3). The twin's price is a
- * pre-run estimate, as on a Run button, and stays. `qc` is the product check of a succeeded image result (lib/qc.ts), else null.
+ * pre-run estimate, as on a Run button, and stays. `qc` is the product check of a succeeded image result (lib/qc.ts), else null. `storeId` is the job's store (null for none).
+ *
+ * `?stores=<id>,<id>` (1 to STORE_LIST_MAX store ids of this workspace) instead of `?mine`: the jobs of EVERY member of this workspace in those stores, with the same
+ * fields, filters and paging (`before` is any listed job's id), each with its `creator` ({ id, name }). Only for a workspace owner or an Admin (403 otherwise): it is
+ * how a team lead's tool (the VET ERP module) sees its sellers' jobs, running and failed ones too, which the Library does not list. `favorite` stays the caller's own.
  */
 export async function GET(request: Request) {
   const g = await guard(request, 'member');
   if (g.error) return g.error;
   const q = new URL(request.url).searchParams;
-  if (!q.has('mine')) return bad('only ?mine is supported');
+  const storesParam = q.get('stores');
+  if (!q.has('mine') && storesParam === null) return bad('only ?mine or ?stores is supported');
+  if (q.has('mine') && storesParam !== null) return bad('?mine and ?stores do not go together');
+  const stores = storesParam === null ? null : [...new Set(storesParam.split(',').map((s) => s.trim()))];
+  if (stores !== null && (stores.length === 0 || stores.length > STORE_LIST_MAX || stores.some((s) => !/^[A-Za-z0-9_-]{1,80}$/.test(s)))) return bad(`stores must be 1 to ${STORE_LIST_MAX} store ids`);
+  if (stores !== null && g.workspaceRole !== 'owner' && g.session.user.role !== 'admin') return Response.json({ error: 'forbidden' }, { status: 403 });
   const since = q.get('since');
   // Postgres gets the time as JS read it, so a day JS rolls over (Feb 30) is not a 500.
   const sinceAt = since === null ? null : new Date(since);
@@ -110,13 +122,15 @@ export async function GET(request: Request) {
               exists (select 1 from favorites f where f.user_id = $1 and f.job_id = j.id) as favorite,
               (select c.usd::text from cost_entries c where c.job_id = j.id and c.kind = 'estimate') as estimate_usd,
               coalesce((select bool_or(c.is_final) and sum(c.usd) = 0 from cost_entries c where c.job_id = j.id), false) as unbilled,
-              exists (select 1 from model_configs m where m.id = j.model and 'storyboard' = any(m.features)) as seamless
-         from jobs j where j.user_id = $1 and j.workspace_id = $2 and j.deleted_at is null
-          and ($3::text is null or (j.created_at, j.id) < (select b.created_at, b.id from jobs b where b.id = $3 and b.user_id = $1))
+              exists (select 1 from model_configs m where m.id = j.model and 'storyboard' = any(m.features)) as seamless,
+              j.store_id, j.user_id, (select u.name from users u where u.id = j.user_id) as creator_name
+         from jobs j where j.workspace_id = $2 and j.deleted_at is null
+          and (case when $7::text[] is null then j.user_id = $1 else j.store_id = any($7::text[]) end)
+          and ($3::text is null or (j.created_at, j.id) < (select b.created_at, b.id from jobs b where b.id = $3 and b.workspace_id = $2 and ($7::text[] is not null or b.user_id = $1)))
           and ($4::text is null or j.status = $4) and ($5::text is null or j.feature = $5)
           and ($6::timestamptz is null or greatest(j.created_at, j.started_at, j.finished_at) > $6)
         order by j.created_at desc, j.id desc limit 20`,
-      [g.session.user.id, g.workspaceId, q.get('before'), q.get('status'), q.get('feature'), sinceAt?.toISOString() ?? null],
+      [g.session.user.id, g.workspaceId, q.get('before'), q.get('status'), q.get('feature'), sinceAt?.toISOString() ?? null, stores],
     ),
     pool.query(`select not exists (select 1 from worker_heartbeat where beat_at > now() - interval '60 seconds') as offline`),
     dailyClips(pool, g.session.user.id),
@@ -146,6 +160,7 @@ export async function GET(request: Request) {
       traits: r.feature === 'fashion_model' ? (r.params.traits ?? null) : null, garments: r.params.garments ? Number(r.params.garments) : null, format: r.params.format ?? null, roles: r.params.roles ?? null, view: r.params.view ?? null, breed: r.params.breed ?? null, style: r.params.style ?? null, product: r.params.product ?? null, name: r.params.name ?? null,
       // The pose generator's pose (Try On keeps its own pose too, which its card does not name) or its own words.
       pose: r.feature === 'pose_generator' ? (r.params.pose ?? null) : null, poseText: r.params.poseText ?? null, poseRef: r.params.poseRef ?? null, faceMatch: r.face_match, qc: qcView(r), color: r.params.color ?? null, shot: r.params.shot ?? null, grid: r.params.grid ?? null, effect: r.params.effect ?? null, background: r.feature === 'video_edit' ? (r.params.background ?? null) : null, batch: r.params.batch ?? null, favorite: r.favorite, estimateUsd: g.workspaceId === COMPANY_WORKSPACE_ID ? r.estimate_usd : null, unbilled: r.unbilled, seamless: r.seamless,
+      storeId: r.store_id ?? null, ...(stores === null ? {} : { creator: { id: r.user_id, name: r.creator_name } }),
     })),
   });
 }
