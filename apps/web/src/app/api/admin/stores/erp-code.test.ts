@@ -36,7 +36,7 @@ afterAll(async () => {
 test('a member and a bad code are refused; nothing changes', async () => {
   expect((await linkRoute.PUT(call(member, '/api/admin/stores/v-black/erp-code', 'PUT', { erpCode: 'BLACK-VOICE' }), ctx('v-black'))).status).toBe(403);
   expect((await linkRoute.DELETE(call(member, '/api/admin/stores/v-black/erp-code', 'DELETE'), ctx('v-black'))).status).toBe(403);
-  for (const erpCode of ['', ' ', 'BLACK VOICE', '-X', 'x'.repeat(141), 5, null]) {
+  for (const erpCode of ['', ' ', 'BLACK VOICE', '-X', 'x'.repeat(65), 'HUÊ', 5, null]) {
     expect((await linkRoute.PUT(call(admin, '/api/admin/stores/v-black/erp-code', 'PUT', { erpCode }), ctx('v-black'))).status).toBe(400);
   }
   expect((await linkRoute.PUT(call(admin, '/api/admin/stores/nope/erp-code', 'PUT', { erpCode: 'A' }), ctx('nope'))).status).toBe(404);
@@ -50,6 +50,8 @@ test('an Admin links, again is unchanged, a taken code is 409, unlinks; audited;
   const taken = await linkRoute.PUT(call(admin, '/api/admin/stores/v-other/erp-code', 'PUT', { erpCode: 'BLACK-VOICE' }), ctx('v-other'));
   expect(taken.status).toBe(409);
   expect(await taken.json()).toEqual({ error: 'erp_code_taken', storeId: 'v-black' });
+  const lower = await linkRoute.PUT(call(admin, '/api/admin/stores/v-other/erp-code', 'PUT', { erpCode: 'black-voice' }), ctx('v-other'));
+  expect(lower.status).toBe(409); // review-unify m5: one code whatever its case
   const list = await (await adminStores.GET(call(admin, '/api/admin/stores'))).json();
   expect(list.stores.map((s: { id: string; erpCode: string | null }) => [s.id, s.erpCode]).sort()).toEqual([['v-black', 'BLACK-VOICE'], ['v-other', null]]);
   const picker = await (await pickerStores.GET(call(member, '/api/stores'))).json();
