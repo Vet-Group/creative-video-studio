@@ -151,20 +151,27 @@ case " $* " in
 esac
 exit 0
 `;
+  // df is a stub too: the disk check reads FREE_PERCENT of a 1,000,000 KiB disk, never the free space of the machine running the test
+  // (a busy CI runner can be under the 15% minimum, which is the real script's business, not this test's).
+  const dfStub = `#!/usr/bin/env bash
+total=1000000; free=$(( total * FREE_PERCENT / 100 ))
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nstub %s %s %s %s%% /\n' "$total" "$(( total - free ))" "$free" "$(( 100 - FREE_PERCENT ))"
+`;
   // Bash's own view of a path: Git Bash's PATH cannot hold C:/x.
   const posix = (p: string) => spawnSync(bash, ['-c', 'cd "$1" && pwd', '_', p], { encoding: 'utf8' }).stdout.trim();
-  function nightly(dotEnv: string) {
+  function nightly(dotEnv: string, freePercent = 50) {
     const dir = fwd(mkdtempSync(join(tmpdir(), 'cvs-backup-secret-')));
     for (const d of ['repo', 'stubs', 'backups', 'state']) mkdirSync(join(dir, d));
     writeFileSync(join(dir, 'repo', '.env'), dotEnv, { mode: 0o600 });
     writeFileSync(join(dir, 'stubs', 'docker'), dockerStub, { mode: 0o755 });
+    writeFileSync(join(dir, 'stubs', 'df'), dfStub, { mode: 0o755 });
     const r = spawnSync(bash, ['-c', 'PATH="$STUBS:$PATH"; exec "$BASH" "$@"', '_', script], {
       cwd: root,
-      env: { ...process.env, ...baseEnv, CVS_REPO: `${dir}/repo`, CVS_BACKUP_DIR: `${dir}/backups`, CVS_STATE_DIR: `${dir}/state`, STUBS: posix(`${dir}/stubs`), STUB_LOG: `${dir}/docker.log` },
+      env: { ...process.env, ...baseEnv, CVS_REPO: `${dir}/repo`, CVS_BACKUP_DIR: `${dir}/backups`, CVS_STATE_DIR: `${dir}/state`, STUBS: posix(`${dir}/stubs`), STUB_LOG: `${dir}/docker.log`, FREE_PERCENT: String(freePercent) },
       encoding: 'utf8',
       timeout: 25_000,
     });
-    const calls = readFileSync(join(dir, 'docker.log'), 'utf8').split('\n');
+    const calls = existsSync(join(dir, 'docker.log')) ? readFileSync(join(dir, 'docker.log'), 'utf8').split('\n') : [];
     const containerEnv = existsSync(join(dir, 'docker.log.container-env')) ? readFileSync(join(dir, 'docker.log.container-env'), 'utf8') : null;
     // Every file the run left in its backup and state directories (the staging copy, backup.log, the lock).
     const left = ['backups', 'state'].flatMap((d) => readdirSync(join(dir, d), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => readFileSync(join(e.parentPath, e.name), 'utf8')));
@@ -185,6 +192,14 @@ exit 0
     expect(r.calls.join('\n')).not.toContain(secret); // never on a command line
     expect(r.left.length).toBeGreaterThan(0);
     for (const content of r.left) expect(content).not.toContain(secret); // nor in a file on this disk, backup.log included
+    r.cleanup();
+  });
+
+  test('under the 15% minimum free (simulated) the run stops at the disk check, before Docker', () => {
+    const r = nightly(`S3_BUCKET=b\n${fake}\n`, 10);
+    expect(r.status).not.toBe(0);
+    expect(r.out).toMatch(/failed at disk: only 10\.0% free on .*, below the 15% minimum/);
+    expect(r.calls.filter(Boolean)).toEqual([]);
     r.cleanup();
   });
 
