@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   const g = await guard(request, 'member');
   if (g.error) return g.error;
   const { rows } = await pool.query(
-    `select s.id, s.name || case when s.paused then ' (tạm dừng)' else '' end as name, s.code, s.paused,
+    `select s.id, s.name || case when s.paused then ' (tạm dừng)' else '' end as name, s.code, s.erp_code as "erpCode", s.paused,
             s.brand_voice as "brandVoice", s.brand_colors as "brandColors", s.brand_tagline as "brandTagline",
             coalesce(us.pinned, false) as pinned, coalesce(us.assigned, false) as assigned,
             (coalesce(us.pinned, false) or coalesce(us.assigned, false)) as mine, us.last_used_at as "lastUsedAt"

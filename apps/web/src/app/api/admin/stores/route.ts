@@ -6,7 +6,7 @@ import { pool } from '@/lib/auth';
 import { guard } from '@/lib/session';
 
 /**
- * Admin: the active workspace's stores (a store belongs to one workspace, docs/WORKSPACES.md §2), each with its brand kit, whether the ledger already holds rows for it (`hasCost`: a code change asks first) and whether
+ * Admin: the active workspace's stores (a store belongs to one workspace, docs/WORKSPACES.md §2), each with its brand kit, its VET ERP store code (`erpCode`, null when not linked), whether the ledger already holds rows for it (`hasCost`: a code change asks first) and whether
  * anything points at it (`inUse`: it can be closed but not deleted), and its team (`teamId`). Hidden (closed) ones only with `?includeHidden=1`. `teams` lists the
  * teams a store may be given, in the company workspace only (docs/BILLING.md); elsewhere it is null.
  */
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   if (g.error) return g.error;
   const all = new URL(request.url).searchParams.get('includeHidden') === '1';
   const { rows } = await pool.query(
-    `select s.id, s.name, s.code, s.hidden, s.paused, s.brand_voice as "brandVoice", s.brand_colors as "brandColors", s.brand_tagline as "brandTagline", s.team_id as "teamId",
+    `select s.id, s.name, s.code, s.erp_code as "erpCode", s.hidden, s.paused, s.brand_voice as "brandVoice", s.brand_colors as "brandColors", s.brand_tagline as "brandTagline", s.team_id as "teamId",
             exists (select 1 from cost_entries c where c.store_id = s.id) as "hasCost",
             exists (select 1 from jobs where store_id = s.id union all select 1 from cost_entries where store_id = s.id union all select 1 from assets where store_id = s.id
                     union all select 1 from user_templates where store_id = s.id union all select 1 from user_choices where store_id = s.id
