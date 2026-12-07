@@ -295,13 +295,29 @@ describe('POST /api/custom-apps/[id]/run', () => {
     const m = await fresh();
     const photo = await slotPhoto(m);
     const before = await jobCount();
-    for (const key of ['prompt', 'modelId', 'presetId', 'ratio', 'durationSec', 'params', 'feature', 'storeId', 'enhance', 'useBrand', 'retryOf', 'rerunOf', 'onTwin', 'maxUsd']) {
+    for (const key of ['prompt', 'modelId', 'presetId', 'ratio', 'durationSec', 'params', 'feature', 'enhance', 'useBrand', 'retryOf', 'rerunOf', 'onTwin', 'maxUsd']) {
       const res = await run(m, id, { assetIds: [photo], [key]: key === 'params' ? {} : 'x' });
       expect(res.status, key).toBe(400);
       expect((await json(res)).code).toBe('custom_app');
     }
-    for (const body of [null, [], {}, { assetIds: 'x' }, { assetIds: [5] }]) expect((await run(m, id, body)).status).toBe(400);
+    for (const body of [null, [], {}, { assetIds: 'x' }, { assetIds: [5] }, { assetIds: [photo], storeId: 5 }, { assetIds: [photo], storeId: '' }, { assetIds: [photo], storeId: ['x'] }]) expect((await run(m, id, body)).status).toBe(400);
     expect(await jobCount()).toBe(before);
+  });
+
+  test('takes the store the result is for (storeId), checked as POST /api/jobs checks a direct Run', async () => {
+    await pool.query(`insert into stores (id, name, code, hidden, workspace_id) values ('capp-s1', 'Shop 1', 'CAPP1', false, 'ws_vet'), ('capp-h', 'Gone', 'CAPPH', true, 'ws_vet') on conflict (id) do nothing`);
+    const { id } = await published();
+    const m = await fresh();
+    const res = await run(m, id, { assetIds: [await slotPhoto(m)], storeId: 'capp-s1' });
+    expect(res.status).toBe(201);
+    expect((await pool.query('select store_id from jobs where id = $1', [(await json(res)).id])).rows[0].store_id).toBe('capp-s1');
+    const before = await jobCount();
+    expect((await run(m, id, { assetIds: [await slotPhoto(m)], storeId: 'capp-h' })).status).toBeGreaterThanOrEqual(400);
+    expect((await run(m, id, { assetIds: [await slotPhoto(m)], storeId: 'no-such-store' })).status).toBeGreaterThanOrEqual(400);
+    expect(await jobCount()).toBe(before);
+    const none = await run(m, id, { assetIds: [await slotPhoto(m)], storeId: null });
+    expect(none.status).toBe(201);
+    expect((await pool.query('select store_id from jobs where id = $1', [(await json(none)).id])).rows[0].store_id).toBeNull();
   });
 
   test('answers 401 without a session, and 404 for an unknown id', async () => {
