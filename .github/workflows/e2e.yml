@@ -23,7 +23,7 @@ jobs:
   same-tree:
     name: Same tree already tested
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, vet-ci]
     timeout-minutes: 5
     permissions:
       contents: read
@@ -48,7 +48,7 @@ jobs:
     needs: same-tree
     # !cancelled() instead of success(): the shards also run when same-tree failed or was skipped (PR runs), and only skip=true stops them.
     if: ${{ !cancelled() && needs.same-tree.outputs.skip != 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, vet-ci]
     timeout-minutes: 40
     strategy:
       fail-fast: false

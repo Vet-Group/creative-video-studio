@@ -19,7 +19,7 @@ concurrency:
 jobs:
   check:
     name: Typecheck, test, build, checks
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, vet-ci]
     timeout-minutes: 25
     services:
       # Matches docker-compose.yml, so DATABASE_URL is the one in .env.example.
