@@ -11,8 +11,9 @@ import { guard } from '@/lib/session';
 const refuse = (error: string, status: number) => Response.json({ error, code: CUSTOM_APP_CODE }, { status });
 
 /**
- * Runs a published app of the active workspace (an Admin may run a draft, to test it): `{ assetIds }`, the member's photos for the app's upload slots in order, and nothing else
- * (400 for any other key, so the prompt, model, ratio, duration, params and the rest cannot be overridden). Everything else comes from the app's row, and the job is made by
+ * Runs a published app of the active workspace (an Admin may run a draft, to test it): `{ assetIds }`, the member's photos for the app's upload slots in order, and an optional
+ * `storeId` (the store the result is for, checked by POST /api/jobs as a direct Run's is), and nothing else (400 for any other key, so the prompt, model, ratio, duration, params and
+ * the rest cannot be overridden). Everything else comes from the app's row, and the job is made by
  * POST /api/jobs itself, so its checks, the caps, the ledger and the queue are the same as a direct Run's, and its answer passes through unchanged. A model of a pair of duplicates
  * runs on the row offered now (lib/model-twins.ts). The refusals made here carry `code` 'custom_app' with a Vietnamese text: 404 for an app that is not there or is a draft for a
  * member, another workspace's included; 409 when the source clip is deleted or the model is off; 400 for the wrong number of photos or one photo twice.
@@ -23,7 +24,11 @@ export async function POST(request: Request, { params }: RouteContext) {
   const { id } = await params;
   const body = (await readJson(request)) as Record<string, unknown> | null;
   const assetIds = body?.assetIds;
-  if (!body || Object.keys(body).length !== 1 || !Array.isArray(assetIds) || !assetIds.every((a) => typeof a === 'string')) return refuse('Yêu cầu chạy không đúng: chỉ gửi danh sách ảnh (assetIds).', 400);
+  const storeId = body?.storeId ?? null;
+  const extra = body ? Object.keys(body).filter((k) => k !== 'assetIds' && k !== 'storeId') : [];
+  if (!body || Array.isArray(body) || extra.length > 0 || !Array.isArray(assetIds) || !assetIds.every((a) => typeof a === 'string') || (storeId !== null && (typeof storeId !== 'string' || storeId === ''))) {
+    return refuse('Yêu cầu chạy không đúng: chỉ gửi danh sách ảnh (assetIds) và store (storeId) nếu có.', 400);
+  }
   const app = (
     await pool.query(
       `select a.feature, a.model, a.prompt, a.aspect, a.duration_s, a.params, a.inputs, exists (select 1 from jobs j where j.id = a.source_job_id and ${LIVE_CLIP}) as live
@@ -48,5 +53,5 @@ export async function POST(request: Request, { params }: RouteContext) {
     }
   }
   if (!modelId) return refuse('Mô hình của ứng dụng này đang tắt.', 409);
-  return runJob(request, { feature: app.feature, modelId, prompt: app.prompt, ratio: app.aspect, ...(app.feature === 'video' && { durationSec: app.duration_s }), params: { ...app.params, app: id }, assetIds: ids });
+  return runJob(request, { feature: app.feature, modelId, prompt: app.prompt, ratio: app.aspect, ...(app.feature === 'video' && { durationSec: app.duration_s }), params: { ...app.params, app: id }, assetIds: ids, ...(storeId !== null && { storeId }) });
 }
