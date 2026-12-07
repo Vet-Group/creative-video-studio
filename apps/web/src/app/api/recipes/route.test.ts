@@ -34,7 +34,7 @@ test('lists the apps with their slots and the option lists', async () => {
   const body = (await res.json()) as { apps: { feature: string; slots: unknown[] }[]; options: Record<string, unknown[]> };
   expect(body.apps.length).toBeGreaterThan(0);
   expect(body.apps.every((a) => typeof a.feature === 'string' && Array.isArray(a.slots))).toBe(true);
-  expect(body.options.colors.length).toBeGreaterThan(0);
+  expect(body.options.colors?.length).toBeGreaterThan(0);
 });
 
 test('answers the prompt of a Marketing Studio job', async () => {
