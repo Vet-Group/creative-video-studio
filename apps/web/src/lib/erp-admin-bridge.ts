@@ -13,7 +13,7 @@ const allowed: [readonly string[], RegExp][] = [
   [['PATCH'], new RegExp(`^/api/admin/apps/${ID}$`)],
   [['GET', 'POST'], /^\/api\/admin\/teams$/],
   [['PATCH'], new RegExp(`^/api/admin/teams/${ID}$`)],
-  [['PUT'], new RegExp(`^/api/admin/jobs/${ID}/store$`)],
+  [['PATCH'], new RegExp(`^/api/admin/jobs/${ID}/store$`)],
   [['GET', 'PUT', 'DELETE'], new RegExp(`^/api/jobs/${ID}/example$`)],
 ];
 const EVENT = /^(\d{10}) ([A-Za-z0-9_-]{1,320}) ([a-f0-9]{64})$/;

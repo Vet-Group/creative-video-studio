@@ -1,15 +1,9 @@
 import { audit } from '@cvs/core/audit';
 import { withTransaction } from '@cvs/core/ledger';
-import { bad, pgCode, readBody } from '@/lib/admin';
+import { ERP_CODE, bad, pgCode, readBody } from '@/lib/admin';
 import { type RouteContext } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { guard } from '@/lib/session';
-
-/**
- * VET ERP's store code, ERP's own rule (review-unify m5, the same in ERP, POD and VET Ads): a letter or digit, then letters, digits, `-`, `_`, `.`, at most 64
- * (ERP's VET Channel Store name, e.g. BLACK-VOICE). One code is one store whatever its case (ERP's names and VET Ads' index ignore case).
- */
-export const ERP_CODE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /**
  * Admin: link a store to its VET ERP store (owner decision, 2026-12-07): body `{ erpCode }`, the one shared key between ERP and this app. Idempotent: the

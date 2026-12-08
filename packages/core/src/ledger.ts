@@ -59,15 +59,16 @@ export async function withTransaction<T>(pool: LedgerPool, fn: (tx: Queryable) =
   }
 }
 
-async function lockJob(tx: Queryable, jobId: string): Promise<JobRow> {
+async function lockJob(tx: Queryable, jobId: string, workspaceId?: string): Promise<JobRow> {
   const { rows } = await tx.query(
     `select id, status, workspace_id, user_id, team_id, store_id, provider, model, is_mock, api_token_id,
             coalesce(finished_at <= now() - interval '24 hours', false) as stale,
             to_char(created_at at time zone 'Asia/Ho_Chi_Minh', 'YYYY-MM') as month,
             (created_at at time zone 'Asia/Ho_Chi_Minh')::date::text as day
-       from jobs where id = $1 for update`,
-    [jobId],
+       from jobs where id = $1 and ($2::text is null or workspace_id = $2) for update`,
+    [jobId, workspaceId ?? null],
   );
+  if (!rows[0] && workspaceId !== undefined) throw new StoreAssignmentError('job_not_found');
   if (!rows[0]) throw new Error(`job ${jobId} does not exist`);
   return rows[0];
 }
@@ -191,10 +192,29 @@ export async function close24h(pool: LedgerPool, jobId: string): Promise<boolean
   });
 }
 
+export class StoreAssignmentError extends Error {
+  constructor(readonly code: 'job_not_found' | 'invalid_store' | 'store_mapping_changed') {
+    super(code);
+  }
+}
+
 /** Moves a job to another store (null for none) and its net balance per old store with it, as a store_reassign pair. Later rows land on the new store. With `actorId`, the move is audited in the same transaction. */
-export async function reassignStore(pool: LedgerPool, jobId: string, storeId: string | null, actorId?: string): Promise<boolean> {
+export async function reassignStore(
+  pool: LedgerPool, jobId: string, storeId: string | null, actorId?: string,
+  guard?: { workspaceId: string; expectedErpCode?: string },
+): Promise<boolean> {
   return withTransaction(pool, async (tx) => {
-    const job = await lockJob(tx, jobId);
+    const job = await lockJob(tx, jobId, guard?.workspaceId);
+    if (storeId !== null && guard) {
+      // Job first, then destination. This lock conflicts with the erp-code writer's
+      // row lock, without blocking the foreign-key checks of unrelated ledger rows.
+      const { rows } = await tx.query(
+        'select ($3::text is null or lower(erp_code) = lower($3)) as matches from stores where id = $1 and workspace_id = $2 and not hidden for no key update',
+        [storeId, guard.workspaceId, guard.expectedErpCode ?? null],
+      );
+      if (guard.expectedErpCode !== undefined && !rows[0]?.matches) throw new StoreAssignmentError('store_mapping_changed');
+      if (!rows[0]) throw new StoreAssignmentError('invalid_store');
+    }
     if (job.store_id === storeId) return false;
     await tx.query('update jobs set store_id = $2 where id = $1', [jobId, storeId]);
     if (actorId) await audit(tx, { actorId, action: 'store.reassign', target: `job:${jobId}`, oldValue: { storeId: job.store_id }, newValue: { storeId } });
