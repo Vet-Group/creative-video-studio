@@ -2,6 +2,7 @@ import type { Queryable } from '@cvs/core/ledger';
 import { COMPANY_WORKSPACE_ID } from '@cvs/db';
 import { type AgentInfo, agentBadPath, agentDenied, agentGate, agentRefused, agentSession } from './agent-access';
 import { auth, pool, type Session } from './auth';
+import { isErpAdminBridgeUser } from './erp-admin-bridge';
 
 /** The workspace a request acts in (docs/WORKSPACES.md §3) and the caller's role in it. */
 export type Workspace = { workspaceId: string; workspaceRole: 'owner' | 'member' };
@@ -68,7 +69,7 @@ export async function resolveWorkspace(userId: string, requested: string | null,
  */
 export async function readSession(headers: Headers): Promise<RequestSession | null> {
   const session = await auth.api.getSession({ headers });
-  if (!session) return null;
+  if (!session || isErpAdminBridgeUser(session.user.id)) return null;
   const by = session.session.impersonatedBy ?? null;
   if (by) {
     if (Date.now() - new Date(session.session.createdAt).getTime() > IMPERSONATION_MAX_MS) return null;

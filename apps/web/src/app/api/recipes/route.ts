@@ -1,8 +1,9 @@
 import { FEATURE_PROMPTS, PRODUCT_VIEWS } from '@cvs/core/models';
-import { ANGLE_GRIDS, APPS, DOG_BREEDS, HOOK_EFFECTS, itemPrompt, LISTING_SHOTS, MAX_NAME, MAX_POSE_TEXT, MOCKUP_PRODUCTS, PET_STYLES, POSE_BACKGROUNDS, RECOLOR_COLORS } from '@/lib/apps';
+import { ANGLE_GRIDS, APPS, DOG_BREEDS, HOOK_EFFECTS, itemPrompt, LISTING_SHOTS, MAX_NAME, MAX_POSE_TEXT, MOCKUP_PRODUCTS, PET_STYLES, POSE_BACKGROUNDS, RECOLOR_COLORS, stockGroups } from '@/lib/apps';
 import { FASHION_OPTIONS, fashionModelPrompt, mentionsMinor, MINOR_REASON, parseFashionTraits } from '@/lib/fashion-model';
 import { advancedPrompt, ENDINGS, HOOKS, LOCATIONS, marketingPrompt, MAX_HIGHLIGHTS, reviewPrompt, unboxingPrompt } from '@/lib/marketing';
 import { guard } from '@/lib/session';
+import { listSamples } from '@/lib/samples';
 import { POSES } from '@/lib/try-on-stock';
 
 // For a client that is not one of the pages (the ERP module): the options each app offers and the exact prompt POST /api/jobs holds an app's job to,
@@ -18,7 +19,13 @@ const pick = <T extends Record<string, unknown>>(rows: readonly T[], id: keyof T
 export async function GET(request: Request) {
   const g = await guard(request, 'member');
   if (g.error) return g.error;
-  const spec = new URL(request.url).searchParams.get('spec');
+  const query = new URL(request.url).searchParams;
+  if (query.get('stock') === 'background') {
+    const slot = APPS.find((app) => app.feature === 'background_changer')?.slots[1];
+    const have = new Set((await listSamples()).map((sample) => sample.name));
+    return Response.json({ groups: slot ? stockGroups(slot, have) : [] });
+  }
+  const spec = query.get('spec');
   if (spec !== null) {
     let body: Body | null = null;
     try {

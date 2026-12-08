@@ -1,6 +1,6 @@
 // Admin setup of billing teams (docs/BILLING.md): a team's billing flag, free allowance and stores, and a store's team, validated and audited.
 // Against a disposable database on the compose Postgres (`pnpm services:up`).
-import { randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { createTestDatabase } from '@cvs/db/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -10,6 +10,8 @@ process.env.BETTER_AUTH_SECRET = randomBytes(32).toString('hex');
 process.env.APP_URL = 'http://localhost';
 
 const { auth, pool } = await import('@/lib/auth');
+const { createPat } = await import('@/lib/agent-access');
+const { ERP_ADMIN_BRIDGE_USER_ID } = await import('@/lib/erp-admin-bridge');
 const { GET: TEAMS } = await import('./route');
 const { PATCH: PATCH_TEAM } = await import('./[id]/route');
 const { GET: STORES } = await import('../stores/route');
@@ -91,12 +93,58 @@ describe('PATCH /api/admin/teams/:id billing', () => {
     expect((await pool.query(`select billable, free_monthly_usd::text as free from teams where id = 'sales-a'`)).rows[0]).toEqual(before);
   });
 
+  test('does not save any team changes or audit rows when a store is invalid', async () => {
+    const before = (await pool.query("select name, cost_centre_code from teams where id = 'sales-a'")).rows[0];
+    const beforeAudit = await audits('team:sales-a');
+    const response = await patchTeam(admin, 'sales-a', { name: 'Must not persist', costCentreCode: 'INVALID', storeIds: ['st-1', 'st-p'] });
+    expect(response.status).toBe(400);
+    expect((await pool.query("select name, cost_centre_code from teams where id = 'sales-a'")).rows[0]).toEqual(before);
+    expect(await audits('team:sales-a')).toEqual(beforeAudit);
+  });
+
   test('refuses a store of a partner workspace or an unknown store, an unknown team, and a member', async () => {
     for (const storeIds of [['st-p'], ['nope']]) expect((await patchTeam(admin, 'sales-a', { storeIds })).status).toBe(400);
     expect((await pool.query(`select team_id from stores where id = 'st-p'`)).rows[0].team_id).toBeNull();
     expect((await patchTeam(admin, 'no-team', { billable: true })).status).toBe(404);
     expect((await patchTeam(member, 'sales-a', { billable: false })).status).toBe(403);
   });
+});
+
+test('a dedicated PAT reaches the signed native route, binds confirmation to the ERP actor, and audits the actor', async () => {
+  const id = ERP_ADMIN_BRIDGE_USER_ID;
+  await pool.query("insert into users (id, email, name, role, system) values ($1, 'erp-admin@example.test', 'ERP admin bridge', 'admin', true)", [id]);
+  await pool.query("insert into workspace_members (workspace_id, user_id, role) values ('ws_vet', $1, 'member') on conflict do nothing", [id]);
+  const pat = await createPat({ userId: id, workspaceId: 'ws_vet', name: 'ERP admin test', days: 7 });
+  if (pat === 'too_many') throw new Error('could not create test credential');
+  const key = randomBytes(32);
+  process.env.CVS_ERP_ADMIN_BRIDGE_KEY = key.toString('hex');
+  process.env.CVS_ERP_ADMIN_BRIDGE_TOKEN_ID = pat.id;
+  const target = '/api/admin/teams/sales-b';
+  const method = 'PATCH';
+  const content = '{"name":"ERP actor verified"}';
+  const make = (actor: string, confirm?: string, sign = true) => {
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const encoded = Buffer.from(actor).toString('base64url');
+    const hash = createHash('sha256').update(content).digest('hex');
+    const mac = createHmac('sha256', key).update([timestamp, encoded, method, target, hash].join('\n')).digest('hex');
+    const headers = new Headers({ authorization: `Bearer ${pat.token}`, 'content-type': 'application/json' });
+    if (sign) headers.set('x-cvs-erp-admin', `${timestamp} ${encoded} ${mac}`);
+    if (confirm) headers.set('x-cvs-confirm', confirm);
+    return new Request(`http://localhost${target}`, { method, headers, body: content });
+  };
+  try {
+    expect((await PATCH_TEAM(make('seller@example.test', undefined, false), ctx('sales-b'))).status).toBe(403);
+    const dry = await PATCH_TEAM(make('admin@example.test'), ctx('sales-b'));
+    expect(dry.status).toBe(428);
+    const { confirmToken } = await dry.json();
+    expect((await PATCH_TEAM(make('other-admin@example.test', confirmToken), ctx('sales-b'))).status).toBe(409);
+    expect((await PATCH_TEAM(make('admin@example.test', confirmToken), ctx('sales-b'))).status).toBe(200);
+    expect((await pool.query("select name from teams where id = 'sales-b'")).rows[0].name).toBe('ERP actor verified');
+    expect((await audits(`api_token:${pat.id}`)).find((row) => row.action === 'agent.request')?.new_value.erpActor).toBe('admin@example.test');
+  } finally {
+    delete process.env.CVS_ERP_ADMIN_BRIDGE_KEY;
+    delete process.env.CVS_ERP_ADMIN_BRIDGE_TOKEN_ID;
+  }
 });
 
 describe('PATCH /api/admin/stores/:id team', () => {

@@ -41,6 +41,13 @@ export async function PATCH(request: Request, { params }: RouteContext) {
   return withTransaction(pool, async (tx): Promise<Response> => {
     const old = (await tx.query('select name, cost_centre_code, hidden, excluded_from_reports, default_tool, billable, free_monthly_usd::text as free from teams where id = $1 for update', [id])).rows[0];
     if (!old) return bad('not found', 404);
+    // Return validation errors before any update or audit: withTransaction commits returned values.
+    const wanted = storeIds === undefined ? undefined : [...(storeIds as string[])].sort();
+    const found: { id: string; team_id: string | null }[] = wanted === undefined ? [] : (await tx.query(
+      'select id, team_id from stores where id = any($1::text[]) and workspace_id = $2 order by id for update',
+      [wanted, COMPANY_WORKSPACE_ID],
+    )).rows;
+    if (wanted !== undefined && found.length !== wanted.length) return bad('storeIds must be stores of the company workspace');
     const next = {
       name: nonEmpty(name) ? name.trim() : old.name,
       costCentreCode: costCentreCode === undefined ? old.cost_centre_code : nonEmpty(costCentreCode) ? costCentreCode.trim() : null,
@@ -67,11 +74,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       await audit(tx, { actorId, action: 'team.billing', target: `team:${id}`, oldValue: { billable: old.billable, freeMonthlyUsd: old.free }, newValue: { billable: next.billable, freeMonthlyUsd: next.freeMonthlyUsd } });
     }
     let owned: string[] = (await tx.query('select id from stores where team_id = $1 and workspace_id = $2', [id, COMPANY_WORKSPACE_ID])).rows.map((r) => r.id).sort();
-    if (storeIds !== undefined) {
-      const wanted = [...(storeIds as string[])].sort();
-      // Only the company's stores have a team: a partner's costs are its workspace's (docs/BILLING.md).
-      const found = (await tx.query('select id, team_id from stores where id = any($1::text[]) and workspace_id = $2 for update', [wanted, COMPANY_WORKSPACE_ID])).rows;
-      if (found.length !== wanted.length) return bad('storeIds must be stores of the company workspace');
+    if (wanted !== undefined) {
       if (wanted.join() !== owned.join()) {
         await tx.query('update stores set team_id = null where team_id = $1 and not (id = any($2::text[]))', [id, wanted]);
         await tx.query('update stores set team_id = $1 where id = any($2::text[])', [id, wanted]);

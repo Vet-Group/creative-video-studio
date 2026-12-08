@@ -1,5 +1,7 @@
 // The cost ledger functions against a disposable database (needs the compose Postgres: `pnpm services:up`).
+import { setTimeout } from 'node:timers/promises';
 import { bookInvoice, bookLlm, bookShared, CANCELED_ERROR, cancelQueued, close24h, lateBill, reassignStore, release, reserve, settle, withTransaction } from '@cvs/core/ledger';
+import type { LedgerPool } from '@cvs/core/ledger';
 import { createPool } from '@cvs/db/client';
 import { createTestDatabase } from '@cvs/db/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -266,6 +268,72 @@ describe('reassignStore', () => {
     await reassignStore(pool, id, null);
     expect(await perStore(id)).toEqual([{ store_id: 'store-a', usd: '0.0000' }, { store_id: null, usd: '2.0000' }]);
     expect((await pool.query('select store_id from jobs where id = $1', [id])).rows[0].store_id).toBeNull();
+  });
+
+  const assignment = { workspaceId: 'ws_vet', expectedErpCode: 'erp-b' };
+  const jobAudit = async (id: string) => (await pool.query(
+    "select actor_id, action, new_value from audit_entries where target = $1", [`job:${id}`],
+  )).rows;
+
+  async function waitForStoreLock() {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const { rows } = await pool.query(
+        "select 1 from pg_stat_activity where datname = current_database() and query like 'select %from stores %for %update' and cardinality(pg_blocking_pids(pid)) > 0",
+      );
+      if (rows.length) return;
+      await setTimeout(20);
+    }
+    throw new Error('The second transaction did not wait for the store row lock');
+  }
+
+  test('rejects a changed mapping after waiting for the ERP-code writer to commit', async () => {
+    await pool.query("update stores set erp_code = 'ERP-B' where id = 'store-b'");
+    const id = await reservedJob('2.0000', { storeId: 'store-a' });
+    const before = await rowsOf(id);
+    let assigning: Promise<unknown> | undefined;
+    await withTransaction(pool, async (tx) => {
+      // The same row and lock as the native erp-code endpoint.
+      await tx.query('select erp_code from stores where id = $1 and workspace_id = $2 for update', ['store-b', 'ws_vet']);
+      await tx.query("update stores set erp_code = null where id = 'store-b'");
+      assigning = expect(reassignStore(pool, id, 'store-b', 'u1', assignment)).rejects.toMatchObject({ code: 'store_mapping_changed' });
+      await waitForStoreLock();
+    });
+    await assigning;
+    expect((await pool.query('select store_id from jobs where id = $1', [id])).rows[0].store_id).toBe('store-a');
+    expect(await rowsOf(id)).toEqual(before);
+    expect(await jobAudit(id)).toEqual([]);
+  });
+
+  test('lets the ERP-code writer proceed only after the guarded ledger and audit commit', async () => {
+    await pool.query("update stores set erp_code = 'ERP-B' where id = 'store-b'");
+    const id = await reservedJob('2.0000', { storeId: 'store-a' });
+    let mapping: Promise<void> | undefined;
+    const observedPool: LedgerPool = {
+      query: (sql, values) => pool.query(sql, values),
+      async connect() {
+        const client = await pool.connect();
+        return {
+          release: () => client.release(),
+          async query(sql, values) {
+            const result = await client.query(sql, values);
+            if (sql.startsWith('insert into audit_entries')) {
+              mapping = withTransaction(pool, async (tx) => {
+                await tx.query('select erp_code from stores where id = $1 and workspace_id = $2 for update', ['store-b', 'ws_vet']);
+                expect(await jobAudit(id)).toEqual([{ actor_id: 'u1', action: 'store.reassign', new_value: { storeId: 'store-b' } }]);
+                await tx.query("update stores set erp_code = 'ERP-B-NEW' where id = 'store-b'");
+              });
+              await waitForStoreLock();
+            }
+            return result;
+          },
+        };
+      },
+    };
+    expect(await reassignStore(observedPool, id, 'store-b', 'u1', assignment)).toBe(true);
+    await mapping;
+    expect(await perStore(id)).toEqual([{ store_id: 'store-a', usd: '0.0000' }, { store_id: 'store-b', usd: '2.0000' }]);
+    await expect(reassignStore(pool, id, 'store-b', 'u1', assignment)).rejects.toMatchObject({ code: 'store_mapping_changed' });
+    expect(await reassignStore(pool, id, null, 'u1', { workspaceId: 'ws_vet' })).toBe(true);
   });
 
   test('writes no rows for a mock job, which has no balance to move', async () => {

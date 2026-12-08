@@ -45,3 +45,9 @@ export function pageParams(url: URL, defaultLimit: number, maxLimit: number): { 
   const limit = num('limit', defaultLimit);
   return Number.isInteger(offset) && offset >= 0 && Number.isInteger(limit) && limit >= 1 && limit <= maxLimit ? { offset, limit } : null;
 }
+
+/**
+ * VET ERP's store code, ERP's own rule (review-unify m5, the same in ERP, POD and VET Ads): a letter or digit, then letters, digits, `-`, `_`, `.`, at most 64
+ * (ERP's VET Channel Store name, e.g. BLACK-VOICE). One code is one store whatever its case (ERP's names and VET Ads' index ignore case).
+ */
+export const ERP_CODE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
