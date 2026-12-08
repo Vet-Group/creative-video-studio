@@ -40,7 +40,7 @@ describe('ERP administrative bridge', () => {
 
   it('leaves regular identities alone and refuses an ERP actor signed on a member PAT', async () => {
     config();
-    const member = { ...admin, agent: { ...admin.agent!, tokenId: 'member-token' }, user: { ...admin.user, role: 'member' } };
+    const member = { ...admin, agent: { ...admin.agent!, tokenId: 'member-token' }, user: { ...admin.user, id: 'ordinary-member', role: 'member' } };
     expect(await erpAdminActor(new Request('https://video.test/api/library'), member, now)).toBeNull();
     expect((await erpAdminActor(signed('GET', '/api/admin/apps'), member, now) as Response).status).toBe(403);
   });
