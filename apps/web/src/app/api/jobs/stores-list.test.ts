@@ -10,6 +10,7 @@ process.env.APP_URL = 'http://localhost';
 
 const { auth, pool } = await import('@/lib/auth');
 const { GET } = await import('./route');
+const { GET: library } = await import('@/app/api/library/route');
 
 const PASSWORD = 'correct-horse-battery';
 const ids: Record<'lead' | 'seller' | 'other' | 'admin', string> = { lead: '', seller: '', other: '', admin: '' };
@@ -95,6 +96,33 @@ describe('GET /api/jobs?stores', () => {
     expect((await list('lead', `stores=${Array.from({ length: 51 }, (_, i) => `s${i}`).join(',')}`)).status).toBe(400);
     expect((await list('lead', 'mine&stores=st-a')).status).toBe(400);
     expect((await list('lead', '')).body.error).toBe('only ?mine or ?stores is supported');
+  });
+
+  test('narrows the visible jobs before pagination and requires an authorized cursor', async () => {
+    expect((await list('lead', 'stores=st-a&ids=j1,j3,j6,j7')).body.jobs.map((j) => j.id)).toEqual(['j1', 'j6']);
+    expect((await list('lead', 'stores=st-a&ids=j1,j6&before=j1')).body.jobs.map((j) => j.id)).toEqual(['j6']);
+    expect((await list('lead', 'stores=st-a&ids=j1,j6&before=j2')).body.jobs).toEqual([]);
+    expect((await list('other', 'mine&ids=j1,j4')).body.jobs.map((j) => j.id)).toEqual(['j4']);
+    expect((await list('lead', 'stores=st-a&ids=')).body.jobs).toEqual([]);
+    expect((await list('lead', 'stores=st-a&ids=j1&ids=j2')).status).toBe(400);
+  });
+
+  test('narrows the library and its unmarked count to the ID set', async () => {
+    for (const job of ['j1', 'j2', 'j6']) {
+      await pool.query(
+        `insert into assets (id, owner_id, kind, s3_key, filename, mime, bytes, workspace_id)
+         values ($1, $2, 'output', $1, 'clip.mp4', 'video/mp4', 1, 'ws_vet')`,
+        [`o-${job}`, ids.seller],
+      );
+      await pool.query('update jobs set output_asset_id = $1 where id = $2', [`o-${job}`, job]);
+    }
+    const response = await library(new Request('http://localhost/api/library?ids=j6,j7', { headers: { cookie: cookies.admin } }));
+    expect(response.headers.get('x-cvs-job-filter')).toBe('1');
+    const body = await response.json();
+    expect(body.clips.map((clip: { id: string }) => clip.id)).toEqual(['j6']);
+    expect(body.creators.map((creator: { id: string }) => creator.id)).toEqual([ids.lead]);
+    expect(body.unmarked).toBe(1);
+    expect(body.hasMore).toBe(false);
   });
 
   test('?mine is unchanged: the caller\'s own jobs, now with their store and no creator', async () => {

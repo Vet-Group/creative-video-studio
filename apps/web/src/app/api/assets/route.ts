@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { insertAssets, keptInputs } from '@cvs/db/assets';
 import { pool } from '@/lib/auth';
 import { audioDurationMs, db, MAX_AUDIO_BYTES, MAX_BYTES, MAX_FILENAME, MAX_FILES, MAX_VIDEO_BYTES, mp4DurationMs, readUploadForm, sniffAudio, sniffImage, sniffVideo } from '@/lib/assets';
+import { ERP_PERSONAL_WORKSPACE } from '@/lib/erp-personal';
 import { guard } from '@/lib/session';
 import { isUploadSlot } from '@/lib/upload-slots';
 import { deleteObject, putObject } from '@/lib/storage';
@@ -122,7 +123,10 @@ export async function POST(request: Request) {
   const slotField = form?.get('slot');
   const slot = isUploadSlot(slotField) ? slotField : null;
   const hashes = checked.map((c) => createHash('sha256').update(c.bytes).digest('hex'));
-  const kept = await keptInputs(pool, g.session.user.id, g.workspaceId, [...new Set(hashes)], slot, storeId);
+  // ERP actors share one connection in its private workspace. A duplicate upload
+  // must still get its own asset ID so the ERP can assign one owner to that ID.
+  const isolated = g.workspaceId === ERP_PERSONAL_WORKSPACE;
+  const kept = isolated ? new Map<string, never>() : await keptInputs(pool, g.session.user.id, g.workspaceId, [...new Set(hashes)], slot, storeId);
   // Only the first of the new files with one hash is stored; a repeat in the same upload and a file the caller already has return that one.
   const fresh = checked.map((c, i) => ({ ...c, sha256: hashes[i]! })).filter((c, i) => !kept.has(c.sha256) && hashes.indexOf(c.sha256) === i);
   const rows = fresh.map(({ id, file, bytes, mime, durationMs, sha256 }) => ({

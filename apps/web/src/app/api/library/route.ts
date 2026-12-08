@@ -5,6 +5,8 @@ import { downloadName, EXAMPLE_ORDER, extensionOf, ICT_DAY, LIBRARY_LISTED, LIVE
 import { GALLERY_SAMPLES } from '@/lib/examples';
 import { BOARD_ID } from '@/lib/library-boards';
 import { qcView } from '@/lib/qc';
+import { ERP_PERSONAL_WORKSPACE } from '@/lib/erp-personal';
+import { jobIds } from '@/lib/job-ids';
 import { guard } from '@/lib/session';
 
 const PAGE = 24;
@@ -49,6 +51,13 @@ export async function GET(request: Request) {
   const g = await guard(request, 'member');
   if (g.error) return g.error;
   const q = new URL(request.url).searchParams;
+  let ids: string[] | null;
+  try {
+    ids = jobIds(q);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return bad(error.message);
+  }
   const creator = q.get('creator');
   const store = q.get('store') || null;
   const date = q.get('date');
@@ -85,7 +94,7 @@ export async function GET(request: Request) {
   const sinceAt = since === null ? null : new Date(since);
   if (sinceAt !== null && (!/^\d{4}-\d{2}-\d{2}T/.test(since!) || Number.isNaN(sinceAt.getTime()) || sinceAt.getUTCFullYear() < 2000)) return bad('since must be an ISO date and time');
   const me = g.session.user;
-  const company = g.workspaceId === COMPANY_WORKSPACE_ID;
+  const company = g.workspaceId === COMPANY_WORKSPACE_ID || g.workspaceId === ERP_PERSONAL_WORKSPACE;
   // A member who sends system=1 still gets the list everyone gets.
   const showSystem = system === '1' && me.role === 'admin';
   const listed = (p: string) => `(${LIBRARY_LISTED} or ${p}::boolean)`;
@@ -119,24 +128,26 @@ export async function GET(request: Request) {
           and ($10::boolean is not true or e.job_id is not null)
           and ($13::boolean is not true or (e.job_id is null and v.featured is true and j.feature = any($14::text[])))
           and ($18::text is null or j.id = $18)
+          and ($20::text[] is null or j.id = any($20::text[]))
           and ($19::timestamptz is null or coalesce(j.finished_at, j.created_at) > $19)
           and ($8::text is null or ${SEARCHED.map((c) => `unaccent(${c}) ilike unaccent($8)`).join(' or ')})
         order by ${example === '1' && sort === 'newest' && Object.hasOwn(GALLERY_SAMPLES, kind) ? EXAMPLE_ORDER : `j.created_at ${sort === 'oldest' ? 'asc' : 'desc'}, j.id ${sort === 'oldest' ? 'asc' : 'desc'}`} limit $4 offset $5`,
       // The words match literally: LIKE's own wildcards and escape are escaped.
-      [creator, date, ratio, PAGE + 1, offset, me.id, favorites === '1', text === null ? null : `%${text.replace(/[\\%_]/g, '\\$&')}%`, days === null ? null : Number(days), example === '1', store, me.role === 'admin', suggested === '1', Object.keys(GALLERY_SAMPLES), g.workspaceId, showSystem, board, id, sinceAt?.toISOString() ?? null],
+      [creator, date, ratio, PAGE + 1, offset, me.id, favorites === '1', text === null ? null : `%${text.replace(/[\\%_]/g, '\\$&')}%`, days === null ? null : Number(days), example === '1', store, me.role === 'admin', suggested === '1', Object.keys(GALLERY_SAMPLES), g.workspaceId, showSystem, board, id, sinceAt?.toISOString() ?? null, ids],
     ),
-    pool.query(`select distinct u.id, u.name from jobs j join users u on u.id = j.user_id where j.workspace_id = $1 and ${LIVE_CLIP} and ${listed('$2')} order by u.name, u.id`, [g.workspaceId, showSystem]),
+    pool.query(`select distinct u.id, u.name from jobs j join users u on u.id = j.user_id where j.workspace_id = $1 and ${LIVE_CLIP} and ${listed('$2')} and ($3::text[] is null or j.id = any($3::text[])) order by u.name, u.id`, [g.workspaceId, showSystem, ids]),
     // A closed store is the Admin's to see, as in the store picker.
     pool.query(
-      `select s.id, s.name from stores s where s.workspace_id = $2 and (not s.hidden or $1::boolean) and exists (select 1 from jobs j where j.store_id = s.id and j.workspace_id = $2 and ${LIVE_CLIP} and ${listed('$3')}) order by s.name, s.id`,
-      [me.role === 'admin', g.workspaceId, showSystem],
+      `select s.id, s.name from stores s where s.workspace_id = $2 and (not s.hidden or $1::boolean) and exists (select 1 from jobs j where j.store_id = s.id and j.workspace_id = $2 and ${LIVE_CLIP} and ${listed('$3')} and ($4::text[] is null or j.id = any($4::text[]))) order by s.name, s.id`,
+      [me.role === 'admin', g.workspaceId, showSystem, ids],
     ),
-    pool.query(`select distinct ${SHAPE} as shape from jobs j join assets o on o.id = j.output_asset_id ${SHAPE_JOIN} where j.workspace_id = $1 and ${LIVE_CLIP} and ${listed('$2')}`, [g.workspaceId, showSystem]),
-    pool.query(`select count(*)::int as n from jobs j where j.workspace_id = $3 and ${LIVE_CLIP} and ${listed('$4')} and ($1::boolean or j.user_id = $2) and not exists (select 1 from verdicts v where v.job_id = j.id)`, [
+    pool.query(`select distinct ${SHAPE} as shape from jobs j join assets o on o.id = j.output_asset_id ${SHAPE_JOIN} where j.workspace_id = $1 and ${LIVE_CLIP} and ${listed('$2')} and ($3::text[] is null or j.id = any($3::text[]))`, [g.workspaceId, showSystem, ids]),
+    pool.query(`select count(*)::int as n from jobs j where j.workspace_id = $3 and ${LIVE_CLIP} and ${listed('$4')} and ($5::text[] is null or j.id = any($5::text[])) and ($1::boolean or j.user_id = $2) and not exists (select 1 from verdicts v where v.job_id = j.id)`, [
       me.role === 'admin',
       me.id,
       g.workspaceId,
       showSystem,
+      ids,
     ]),
   ]);
   return Response.json({
@@ -177,5 +188,5 @@ export async function GET(request: Request) {
       mine: r.user_id === me.id,
       downloadName: downloadName(r.day, r.creator_name, r.id, r.output_mime.startsWith('image/') ? extensionOf(r.output_filename) : 'mp4', itemLabel(r.params)),
     })),
-  });
+  }, ids === null ? undefined : { headers: { 'X-CVS-Job-Filter': '1', 'Cache-Control': 'private, no-store' } });
 }

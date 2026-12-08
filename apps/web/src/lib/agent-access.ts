@@ -1,6 +1,7 @@
 // Agent access (the "Connect AI" settings section): a personal access token or an OAuth connection (lib/oauth.ts) acts as its creator in one workspace.
 // `guard()` is the only place an agent identity is accepted (lib/session.ts): pages and currentUser never read it. Every agent write needs a single-use
 // confirm token bound to the exact request; a paid create goes through the same team and company caps as a browser Run and takes the connection's lock in the transaction that spends.
+import { ERP_PERSONAL_USER, ERP_PERSONAL_WORKSPACE } from './erp-personal';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { audit } from '@cvs/core/audit';
@@ -335,7 +336,10 @@ async function connection(where: string, params: unknown[], q: Queryable = pool)
   if (r.expired) return 'expired';
   if (r.banned) return 'banned';
   if (r.must_change_password) return 'password_change_required';
-  const workspace = await resolveWorkspace(r.id, r.workspace_id, null, q);
+  const personalPat = r.id === ERP_PERSONAL_USER && r.workspace_id === ERP_PERSONAL_WORKSPACE &&
+    r.kind === 'pat' && r.token_id === process.env.CVS_ERP_PERSONAL_TOKEN_ID;
+  if (r.id === ERP_PERSONAL_USER && !personalPat) return 'workspace';
+  const workspace = await resolveWorkspace(r.id, r.workspace_id, null, q, personalPat);
   if (workspace?.workspaceId !== r.workspace_id) return 'workspace';
   return {
     user: {
