@@ -3,6 +3,10 @@ import { COMPANY_WORKSPACE_ID } from '@cvs/db';
 import type { RequestSession } from './session';
 
 const HEADER = 'x-cvs-erp-admin';
+// User IDs are immutable. The reserved principal stays restricted across PAT rotation
+// and even when its deployment variables are missing or disagree with the database.
+export const ERP_ADMIN_BRIDGE_USER_ID = 'svc_erp_video_admin_bridge';
+export const isErpAdminBridgeUser = (id: string) => id === ERP_ADMIN_BRIDGE_USER_ID;
 const ID = '[A-Za-z0-9_-]{1,80}';
 const allowed: [readonly string[], RegExp][] = [
   [['GET', 'POST'], /^\/api\/admin\/apps$/],
@@ -21,13 +25,14 @@ const deny = () => Response.json({ error: 'erp_admin_bridge_forbidden' }, { stat
  */
 export async function erpAdminActor(request: Request, session: RequestSession, now = Date.now()): Promise<string | null | Response> {
   const tokenId = process.env.CVS_ERP_ADMIN_BRIDGE_TOKEN_ID;
-  const dedicated = Boolean(tokenId && session.agent?.tokenId === tokenId);
+  const dedicatedUser = isErpAdminBridgeUser(session.user.id);
+  const configuredToken = Boolean(tokenId && session.agent?.tokenId === tokenId);
   const header = request.headers.get(HEADER);
-  if (!dedicated && header === null) return null;
+  if (!dedicatedUser && !configuredToken && header === null) return null;
   const key = process.env.CVS_ERP_ADMIN_BRIDGE_KEY;
   const url = new URL(request.url);
-  if (!dedicated || !key || !/^[a-f0-9]{64}$/.test(key) || !session.agent || session.agent.kind !== 'pat' || session.agent.via !== 'bearer' ||
-      !process.env.CVS_ERP_ADMIN_BRIDGE_USER_ID || session.user.id !== process.env.CVS_ERP_ADMIN_BRIDGE_USER_ID || session.user.role !== 'admin' ||
+  if (!dedicatedUser || !configuredToken || !key || !/^[a-f0-9]{64}$/.test(key) || !session.agent || session.agent.kind !== 'pat' || session.agent.via !== 'bearer' ||
+      session.user.role !== 'admin' ||
       session.workspace?.workspaceId !== COMPANY_WORKSPACE_ID || request.headers.has('cookie') ||
       !allowed.some(([methods, path]) => methods.includes(request.method) && path.test(url.pathname))) return deny();
   const event = EVENT.exec(header ?? '');

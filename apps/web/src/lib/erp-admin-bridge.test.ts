@@ -1,13 +1,13 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { COMPANY_WORKSPACE_ID } from '@cvs/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { erpAdminActor } from './erp-admin-bridge';
+import { ERP_ADMIN_BRIDGE_USER_ID, erpAdminActor } from './erp-admin-bridge';
 import type { RequestSession } from './session';
 
 const now = 1_800_000_000_000;
 const key = randomBytes(32);
 const admin = {
-  user: { id: 'erp-video-admin', role: 'admin' },
+  user: { id: ERP_ADMIN_BRIDGE_USER_ID, role: 'admin' },
   workspace: { workspaceId: COMPANY_WORKSPACE_ID },
   agent: { tokenId: 'BridgeAdmin1', kind: 'pat', via: 'bearer' },
 } as unknown as RequestSession;
@@ -15,7 +15,6 @@ const admin = {
 function config() {
   vi.stubEnv('CVS_ERP_ADMIN_BRIDGE_KEY', key.toString('hex'));
   vi.stubEnv('CVS_ERP_ADMIN_BRIDGE_TOKEN_ID', 'BridgeAdmin1');
-  vi.stubEnv('CVS_ERP_ADMIN_BRIDGE_USER_ID', 'erp-video-admin');
 }
 
 function signed(method: string, target: string, content = '', signedAt = now, signedTarget = target, signedBody = content) {
@@ -70,6 +69,16 @@ describe('ERP administrative bridge', () => {
     const cases = [signed('DELETE', url), signed('PATCH', url, '{}', now, url, '{"name":"expected"}'),
       signed('PATCH', url + '?mode=1', '{}', now, url), signed('PATCH', url, '{}', now - 61_000)];
     for (const request of cases) expect((await erpAdminActor(request, admin, now) as Response).status).toBe(403);
+  });
+
+  it('rejects all PATs of the reserved user when the configured ID is absent, wrong or rotated', async () => {
+    config();
+    const request = new Request('https://video.test/api/admin/teams');
+    for (const tokenId of ['', 'WrongAdmin12', 'Replacement1']) {
+      vi.stubEnv('CVS_ERP_ADMIN_BRIDGE_TOKEN_ID', tokenId);
+      expect((await erpAdminActor(request, admin, now) as Response).status).toBe(403);
+      expect((await erpAdminActor(signed('GET', '/api/admin/teams'), admin, now) as Response).status).toBe(403);
+    }
   });
 
   it('rejects the PAT when the proof or secret is missing', async () => {

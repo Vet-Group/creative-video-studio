@@ -176,9 +176,9 @@ const confirmKey = () => {
   if (!secret) throw new Error('BETTER_AUTH_SECRET is not set: agent confirm tokens cannot be signed');
   return createHmac('sha256', secret).update('cvs-agent-confirm').digest();
 };
-type Bound = { tokenId: string; method: string; path: string; hash: string };
+type Bound = { tokenId: string; method: string; path: string; hash: string; erpActor?: string };
 const macOf = (b: Bound, estimate: string, nonce: string, exp: string) =>
-  createHmac('sha256', confirmKey()).update([b.tokenId, b.method, b.path, b.hash, estimate, nonce, exp].join('|')).digest();
+  createHmac('sha256', confirmKey()).update([b.tokenId, b.method, b.path, b.hash, estimate, nonce, exp, ...(b.erpActor ? [Buffer.from(b.erpActor).toString('base64url')] : [])].join('|')).digest();
 
 /** A confirm token `<nonce>.<exp>.<estimate>.<mac>` for this exact request; `estimate` is '-' for a write with no upfront price. */
 export function signConfirm(b: Bound, estimate: string, now = Date.now()): { confirmToken: string; expiresAt: string } {
@@ -408,7 +408,7 @@ export async function agentGate(request: Request, session: RequestSession, works
     if (Number(length) > MAX_CONFIRM_BODY || (length === null && request.headers.has('transfer-encoding'))) return fail('body_too_large_for_confirm', 413);
     const bytes = await bodyBytes(request);
     if (!bytes) return fail('body_too_large_for_confirm', 413);
-    const bound = { tokenId: agent.tokenId, method, path: url.pathname + url.search, hash: bodyHash(bytes) };
+    const bound = { tokenId: agent.tokenId, method, path: url.pathname + url.search, hash: bodyHash(bytes), erpActor: agent.erpActor };
     const header = request.headers.get(CONFIRM_HEADER);
     if (header === null) {
       const wait = limited(`dry:${agent.tokenId}`, 30);
