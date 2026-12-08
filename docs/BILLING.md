@@ -44,6 +44,9 @@ case
   when ce.month < '2026-11'          then 'company:before_start'
   when ce.workspace_id <> 'ws_vet'   then 'partner:' || ce.workspace_id
   when ce.user_id is null            then 'company:shared'
+  when bu.bills_store_team_from is not null and bst.billable
+       and coalesce(job created_at, row created_at) >= bu.bills_store_team_from
+                                     then 'team:' || bst.id   -- VET ERP's service member: the store's team
   when bu.system                     then 'company:system'
   when not but.billable              then 'company:non_billing'
   when bst.billable                  then 'team:' || bst.id   -- the store's team
@@ -51,6 +54,8 @@ case
 end
 -- bu = the row's user now, but = that user's team now, bst = the team of the row's store now
 ```
+
+**VET ERP's service member** (owner decision 2026-12-08). Every ERP person's Video work goes through one Video member, `erp-service`, which sits in no billing team, so its rows would all be company cost. An Admin sets `billsStoreTeam: true` on it (`PATCH /api/admin/users/:id`, audited `user.bills_store_team`; it stores the time in `users.bills_store_team_from`, migration 0144): from then on each of its rows goes to the team of the row's store when that team is billed, and stays company cost (`non_billing`) otherwise (no store, or a store of no billed team). A row of a job counts from the job's start, so a job started before the flag keeps its bucket for all its rows; rows booked before the flag are not moved. The store restriction does not apply to this member (its team is not billed); ERP checks each person's stores itself.
 
 `cost_entries.team_id` (the team when the row was booked) is not read: the owner chose today's mapping. Each row lands in exactly one bucket, so the teams, the partners and the company always add up to the month's ledger; the view sums the unrounded `numeric` amounts in whole 1/10000 USD and shows an "in balance" check when they match and an "out of balance" one when not. A team's payable is `max(0, total − free allowance)`; a partner's payable is its total. Amounts are rounded only for display; the CSV carries the exact 4 decimals.
 

@@ -42,6 +42,8 @@ export const billedRows = (month: string) => `
            when ce.month < '${BILLING_START_MONTH}' then 'company:before_start'
            when ce.workspace_id <> '${COMPANY_WORKSPACE_ID}' then 'partner:' || ce.workspace_id
            when ce.user_id is null then 'company:shared'
+           when bu.bills_store_team_from is not null and bst.billable
+                and coalesce(bj.created_at, ce.created_at) >= bu.bills_store_team_from then 'team:' || bst.id
            when bu.system then 'company:system'
            when not but.billable then 'company:non_billing'
            when bst.billable then 'team:' || bst.id
@@ -52,6 +54,7 @@ export const billedRows = (month: string) => `
     left join teams but on but.id = bu.team_id
     left join stores bs on bs.id = ce.store_id
     left join teams bst on bst.id = bs.team_id
+    left join jobs bj on bj.id = ce.job_id
    where ce.month = ${month}`;
 
 /** The ICT month now, as SQL. */

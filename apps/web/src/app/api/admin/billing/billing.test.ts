@@ -131,6 +131,63 @@ describe('the attribution', () => {
   });
 });
 
+describe('VET ERP’s service member (billsStoreTeam)', () => {
+  test('bills the store’s billed team from the time an Admin set it, never a row or a job from before', async () => {
+    const { PATCH } = await import('../users/[id]/route');
+    const patch = (id: string, body: unknown) => PATCH(req(admin, `/api/admin/users/${id}`, 'PATCH', body), { params: Promise.resolve({ id }) });
+    const erp = await newUser('team-unassigned');
+    const month = '2027-02';
+    const add = (ref: string, store: string | null, extra: { kind?: string; job?: string; createdAt?: string } = {}) =>
+      pool.query(
+        `insert into cost_entries (kind, usd, month, day, user_id, team_id, store_id, job_id, is_final, ref, workspace_id, created_at)
+         values ($1, '1.0000', $2, '2027-02-15', $3, 'team-unassigned', $4, $5, $6, $7, 'ws_vet', coalesce($8::timestamptz, now()))`,
+        [extra.kind ?? 'llm', month, erp.id, store, extra.job ?? null, !extra.job, ref, extra.createdAt ?? null],
+      );
+    await pool.query(
+      `insert into jobs (id, user_id, team_id, store_id, model, provider, prompt, aspect, duration_s, input_asset_ids, status, workspace_id, created_at)
+       values ('erp-old-job', $1, 'team-unassigned', 'st-a', 'veo-3.1', 'fal', 'p', '9:16', 5, '{}', 'running', 'ws_vet', now() - interval '1 hour')`,
+      [erp.id],
+    );
+    try {
+      await add('erp-before', 'st-a', { createdAt: new Date(Date.now() - 3_600_000).toISOString() });
+      await add('erp-old-job-estimate', 'st-a', { kind: 'estimate', job: 'erp-old-job', createdAt: new Date(Date.now() - 3_600_000).toISOString() });
+      expect((await patch(erp.id, { billsStoreTeam: 'yes' })).status).toBe(400);
+      expect((await patch(erp.id, { billsStoreTeam: true })).status).toBe(200);
+      const from = (await pool.query('select bills_store_team_from as f from users where id = $1', [erp.id])).rows[0].f;
+      expect(from).toBeInstanceOf(Date);
+      expect((await patch(erp.id, { billsStoreTeam: true })).status).toBe(200); // set again: keeps the first time, audits nothing
+      expect((await pool.query('select bills_store_team_from as f from users where id = $1', [erp.id])).rows[0].f).toEqual(from);
+      await add('erp-a', 'st-a');
+      await add('erp-b', 'st-b');
+      await add('erp-no-store', null);
+      await add('erp-store-no-team', 'st-n');
+      await add('erp-old-job-adjust', 'st-a', { kind: 'actual_adjustment', job: 'erp-old-job' }); // booked now, of a job from before
+      expect(await buckets(month)).toEqual({
+        'erp-before': 'company:non_billing', // booked before the flag: not moved
+        'erp-old-job-estimate': 'company:non_billing',
+        'erp-old-job-adjust': 'company:non_billing', // the job started before the flag: all its rows stay
+        'erp-a': 'team:sales-a', // the store's billed team
+        'erp-b': 'team:sales-b',
+        'erp-no-store': 'company:non_billing', // no store: as before
+        'erp-store-no-team': 'company:non_billing', // a store of no billed team: as before
+      });
+      expect((await billingMonth(month)).totals).toMatchObject({ ledgerUsd: '7.0000', teamsUsd: '2.0000', companyUsd: '5.0000', reconciled: true });
+      const audits = (await pool.query(`select new_value from audit_entries where action = 'user.bills_store_team' and target = $1`, [`user:${erp.id}`])).rows;
+      expect(audits).toHaveLength(1);
+      expect(audits[0].new_value).toMatchObject({ billsStoreTeam: true });
+      // Turned off: billed as any member of a team that is not billed.
+      expect((await patch(erp.id, { billsStoreTeam: false })).status).toBe(200);
+      expect((await buckets(month))['erp-a']).toBe('company:non_billing');
+      // A member of a billed team keeps the owner's rules (its store, else its team) whatever the flag.
+      await pool.query('update users set bills_store_team_from = now() - interval \'1 day\' where id = $1', [sellerA.id]);
+      expect((await buckets('2026-11'))['a-store-no-team']).toBe('team:sales-a');
+    } finally {
+      await pool.query('update users set bills_store_team_from = null where id = $1', [sellerA.id]);
+      // The ledger is append-only: the month 2027-02 rows stay in this disposable database; no other test reads that month.
+    }
+  });
+});
+
 describe('the month’s figures', () => {
   test('give each team its total, allowance and payable, each partner its total, and the company by reason, reconciled with the ledger', async () => {
     const m = await billingMonth('2026-11');

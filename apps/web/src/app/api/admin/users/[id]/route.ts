@@ -11,7 +11,7 @@ import { guard } from '@/lib/session';
  * Admin: change one user. Any of `name`, `email` (unique; a first Google or Lark sign-in links by this address), `role` (member|admin),
  * `teamId` (a visible team), `banned` (boolean, with an optional `banReason`), `temporaryPassword`, `twoFactor: false` (turns the
  * user's 2FA off, for a lost phone, and ends the user's sessions), `canEditTemplates` (boolean: a template editor, lib/session.ts), `system` (boolean: an
- * automation account, listed apart from the staff) and `outsideLark` (boolean: not in the company's Lark organisation, never asked to link Lark) and `canImpersonate` (boolean: a developer Admin who may sign in as another user; only a holder sets it, never on their own account, and only on an Admin) in one body. Every field is checked before anything is written. Each change that differs from the current state is
+ * automation account, listed apart from the staff) and `outsideLark` (boolean: not in the company's Lark organisation, never asked to link Lark) and `canImpersonate` (boolean: a developer Admin who may sign in as another user; only a holder sets it, never on their own account, and only on an Admin) and `billsStoreTeam` (boolean: VET ERP's service member, whose ledger rows from now on bill the team of their store, docs/BILLING.md; true keeps the first time it was set, false clears it) in one body. Every field is checked before anything is written. Each change that differs from the current state is
  * audited with its old and new value, in the transaction of the change itself: the audit row commits only if the change was made. The
  * password itself is never stored. A team change touches only users.team_id: jobs keep the team they were run under.
  */
@@ -20,9 +20,9 @@ export async function PATCH(request: Request, { params }: RouteContext) {
   if (g.error) return g.error;
   const { id } = await params;
   const actorId = g.session.user.id;
-  const { name, email, role, teamId, banned, banReason, temporaryPassword, twoFactor, canEditTemplates, system, outsideLark, canImpersonate } = (await readBody(request)) ?? {};
-  if ([name, email, role, teamId, banned, temporaryPassword, twoFactor, canEditTemplates, system, outsideLark, canImpersonate].every((v) => v === undefined)) {
-    return bad('give at least one of name, email, role, teamId, banned, temporaryPassword, twoFactor, canEditTemplates, system, outsideLark, canImpersonate');
+  const { name, email, role, teamId, banned, banReason, temporaryPassword, twoFactor, canEditTemplates, system, outsideLark, canImpersonate, billsStoreTeam } = (await readBody(request)) ?? {};
+  if ([name, email, role, teamId, banned, temporaryPassword, twoFactor, canEditTemplates, system, outsideLark, canImpersonate, billsStoreTeam].every((v) => v === undefined)) {
+    return bad('give at least one of name, email, role, teamId, banned, temporaryPassword, twoFactor, canEditTemplates, system, outsideLark, canImpersonate, billsStoreTeam');
   }
   const newName = typeof name === 'string' ? name.trim() : name;
   const newEmail = typeof email === 'string' ? email.trim().toLowerCase() : email;
@@ -40,6 +40,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
   if (system !== undefined && typeof system !== 'boolean') return bad('system must be true or false');
   if (outsideLark !== undefined && typeof outsideLark !== 'boolean') return bad('outsideLark must be true or false');
   if (canImpersonate !== undefined && typeof canImpersonate !== 'boolean') return bad('canImpersonate must be true or false');
+  if (billsStoreTeam !== undefined && typeof billsStoreTeam !== 'boolean') return bad('billsStoreTeam must be true or false');
   if (canImpersonate !== undefined) {
     if (!g.session.user.canImpersonate) return bad('only a developer Admin can change this', 403);
     if (id === actorId) return bad('you cannot change this on your own account');
@@ -122,6 +123,17 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       await withTransaction(pool, async (tx) => {
         if (!(await tx.query('update users set can_impersonate = $2, updated_at = now() where id = $1 and can_impersonate <> $2', [id, canImpersonate])).rowCount) return;
         await audit(tx, { actorId, action: 'user.developer', target, oldValue: { canImpersonate: !canImpersonate }, newValue: { canImpersonate } });
+      });
+    }
+    if (typeof billsStoreTeam === 'boolean') {
+      await withTransaction(pool, async (tx) => {
+        // From the first time it is set: rows already booked keep their bucket, so turning it on bills nothing backwards (docs/BILLING.md).
+        const sql = billsStoreTeam
+          ? 'update users set bills_store_team_from = now(), updated_at = now() where id = $1 and bills_store_team_from is null returning bills_store_team_from as "from"'
+          : 'update users set bills_store_team_from = null, updated_at = now() where id = $1 and bills_store_team_from is not null returning null as "from"';
+        const done = (await tx.query(sql, [id])).rows[0];
+        if (!done) return;
+        await audit(tx, { actorId, action: 'user.bills_store_team', target, oldValue: { billsStoreTeam: !billsStoreTeam }, newValue: { billsStoreTeam, from: done.from } });
       });
     }
     if (banned === true) {
