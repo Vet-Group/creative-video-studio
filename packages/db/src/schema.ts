@@ -134,6 +134,9 @@ export const users = pgTable(
     canImpersonate: boolean('can_impersonate').notNull().default(false),
     // Set when the user snoozes the satisfaction prompt: it stays hidden until then (lib/rating.ts).
     ratingSnoozedUntil: tstz('rating_snoozed_until'),
+    // Set by an Admin (billsStoreTeam on PATCH /api/admin/users/[id]) on VET ERP's service member: from then on its ledger rows bill the team of the
+    // row's store when that team is billed (docs/BILLING.md). Null: billed as any user. Never set by a migration.
+    billsStoreTeamFrom: tstz('bills_store_team_from'),
     teamId: text('team_id')
       .notNull()
       .default(DEFAULT_TEAM_ID)
