@@ -129,6 +129,9 @@ export async function GET(request: Request) {
               j.prompt, j.preset_id, j.input_asset_ids, exists (select 1 from jobs r where r.retry_of = j.id and r.retry_of is not null) as retried,
               exists (select 1 from favorites f where f.user_id = $1 and f.job_id = j.id) as favorite,
               (select c.usd::text from cost_entries c where c.job_id = j.id and c.kind = 'estimate') as estimate_usd,
+              case when $8::text[] is not null and j.workspace_id = $9 then
+                (select jc.usd::text from job_costs jc where jc.job_id = j.id and jc.is_final)
+              end as settled_usd,
               coalesce((select bool_or(c.is_final) and sum(c.usd) = 0 from cost_entries c where c.job_id = j.id), false) as unbilled,
               exists (select 1 from model_configs m where m.id = j.model and 'storyboard' = any(m.features)) as seamless,
               j.store_id, j.user_id, (select u.name from users u where u.id = j.user_id) as creator_name
@@ -139,7 +142,7 @@ export async function GET(request: Request) {
           and ($4::text is null or j.status = $4) and ($5::text is null or j.feature = $5)
           and ($6::timestamptz is null or greatest(j.created_at, j.started_at, j.finished_at) > $6)
         order by j.created_at desc, j.id desc limit 20`,
-      [g.session.user.id, g.workspaceId, q.get('before'), q.get('status'), q.get('feature'), sinceAt?.toISOString() ?? null, stores, ids],
+      [g.session.user.id, g.workspaceId, q.get('before'), q.get('status'), q.get('feature'), sinceAt?.toISOString() ?? null, stores, ids, ERP_PERSONAL_WORKSPACE],
     ),
     pool.query(`select not exists (select 1 from worker_heartbeat where beat_at > now() - interval '60 seconds') as offline`),
     ids === null ? dailyClips(pool, g.session.user.id) : null,
@@ -169,6 +172,7 @@ export async function GET(request: Request) {
       traits: r.feature === 'fashion_model' ? (r.params.traits ?? null) : null, garments: r.params.garments ? Number(r.params.garments) : null, format: r.params.format ?? null, roles: r.params.roles ?? null, view: r.params.view ?? null, breed: r.params.breed ?? null, style: r.params.style ?? null, product: r.params.product ?? null, name: r.params.name ?? null,
       // The pose generator's pose (Try On keeps its own pose too, which its card does not name) or its own words.
       pose: r.feature === 'pose_generator' ? (r.params.pose ?? null) : null, poseText: r.params.poseText ?? null, poseRef: r.params.poseRef ?? null, faceMatch: r.face_match, qc: qcView(r), color: r.params.color ?? null, shot: r.params.shot ?? null, grid: r.params.grid ?? null, effect: r.params.effect ?? null, background: r.feature === 'video_edit' ? (r.params.background ?? null) : null, batch: r.params.batch ?? null, favorite: r.favorite, estimateUsd: (g.workspaceId === COMPANY_WORKSPACE_ID || g.workspaceId === ERP_PERSONAL_WORKSPACE) ? r.estimate_usd : null, unbilled: r.unbilled, seamless: r.seamless,
+      ...(ids !== null && g.workspaceId === ERP_PERSONAL_WORKSPACE ? { settledUsd: r.settled_usd } : {}),
       storeId: r.store_id ?? null, ...(stores === null ? {} : { creator: { id: r.user_id, name: r.creator_name } }),
     })),
   }, ids === null ? undefined : { headers: { 'X-CVS-Job-Filter': '1', 'Cache-Control': 'private, no-store' } });

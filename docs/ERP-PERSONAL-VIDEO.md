@@ -21,7 +21,10 @@ and workspace both have member roles, the account has no system flag, the PAT
 has write access, and the workspace has no other member. Browser sessions and
 other PATs or OAuth connections cannot select that workspace. Frappe checks
 ownership and team grants within the workspace. Video enforces access at the
-workspace boundary.
+workspace boundary. The native Usage adoption and Costs by-person reports leave
+the service account out. The administrative total in the all-accounts Costs view
+still includes the workspace's provider costs. ERP attributes those jobs and the
+user-level budget to the individual Seller.
 
 To rotate the PAT, run the provision command with `--rotate` and a fresh output
 path. Update the web PAT ID and bridge credential together. Check the readiness
