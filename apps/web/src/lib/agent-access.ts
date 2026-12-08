@@ -341,7 +341,7 @@ async function connection(where: string, params: unknown[], q: Queryable = pool)
     r.role === 'member' && r.system === false && r.read_only === false;
   if (r.id === ERP_PERSONAL_USER && !personalPat) return 'workspace';
   const workspace = await resolveWorkspace(r.id, r.workspace_id, null, q, personalPat);
-  if (workspace?.workspaceId !== r.workspace_id) return 'workspace';
+  if (!workspace || workspace.workspaceId !== r.workspace_id) return 'workspace';
   if (personalPat) {
     if (workspace.workspaceRole !== 'member') return 'workspace';
     const { rows } = await q.query(
