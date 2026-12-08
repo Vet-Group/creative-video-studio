@@ -43,7 +43,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     if (!old) return bad('not found', 404);
     // Return validation errors before any update or audit: withTransaction commits returned values.
     const wanted = storeIds === undefined ? undefined : [...(storeIds as string[])].sort();
-    const found = wanted === undefined ? [] : (await tx.query<{ id: string; team_id: string | null }>(
+    const found: { id: string; team_id: string | null }[] = wanted === undefined ? [] : (await tx.query(
       'select id, team_id from stores where id = any($1::text[]) and workspace_id = $2 order by id for update',
       [wanted, COMPANY_WORKSPACE_ID],
     )).rows;

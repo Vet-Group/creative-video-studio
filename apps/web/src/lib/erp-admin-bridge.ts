@@ -37,7 +37,7 @@ export async function erpAdminActor(request: Request, session: RequestSession, n
       !allowed.some(([methods, path]) => methods.includes(request.method) && path.test(url.pathname))) return deny();
   const event = EVENT.exec(header ?? '');
   if (!event) return deny();
-  const [, timestamp, encoded, signature] = event;
+  const [, timestamp = '', encoded = '', signature = ''] = event;
   if (Math.abs(now - Number(timestamp) * 1000) > 60_000) return deny();
   if (Number(request.headers.get('content-length') ?? 0) > MAX_BYTES) return deny();
   const parts: Uint8Array[] = [];
