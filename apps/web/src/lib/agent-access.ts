@@ -7,10 +7,11 @@ import { audit } from '@cvs/core/audit';
 import { type Queryable, withTransaction } from '@cvs/core/ledger';
 import { tokenMonthSpend } from '@cvs/core/limits';
 import { pool } from './auth';
+import { erpAdminActor } from './erp-admin-bridge';
 import { guard, impersonationRefusal, isImpersonated, type RequestSession, resolveWorkspace, sameOrigin } from './session';
 
 /** `readOnly`: the connection may only read (agentGate refuses every write but the CONFIRM_EXEMPT reads with read_only). */
-export type AgentInfo = { tokenId: string; kind: 'pat' | 'oauth'; clientId: string | null; readOnly: boolean; via: 'bearer' | 'mcp' };
+export type AgentInfo = { tokenId: string; kind: 'pat' | 'oauth'; clientId: string | null; readOnly: boolean; via: 'bearer' | 'mcp'; erpActor?: string };
 
 /** The agent session of an in-process MCP tool call (set only by /api/mcp): guard() takes it from here, never from a header. */
 export const agentContext = new AsyncLocalStorage<RequestSession>();
@@ -285,6 +286,9 @@ export async function agentSession(request: Request): Promise<Resolved> {
   // A paid storyboard route's own jobs (at most 5 per step) are not new requests of the agent: a confirmed render must not lose clips to this limit.
   const wait = chargedRequests.has(request) ? 0 : limited(`req:${found.agent.tokenId}`, 120);
   if (wait) return { error: tooMany(wait) };
+  const erpActor = await erpAdminActor(request, found);
+  if (erpActor instanceof Response) return { error: erpActor };
+  if (erpActor) found.agent = { ...found.agent, erpActor };
   await pool.query(`update api_tokens set last_used_at = now(), last_used_ip = $2 where id = $1 and (last_used_at is null or last_used_at < now() - interval '1 minute')`, [
     found.agent.tokenId,
     ip,
@@ -392,7 +396,7 @@ export async function agentGate(request: Request, session: RequestSession, works
   const { method } = request;
   const target = `api_token:${agent.tokenId}`;
   if (method === 'GET' || method === 'HEAD') {
-    if (url.pathname.startsWith('/api/admin/')) await audit(pool, { actorId: session.user.id, action: 'agent.read', target, newValue: { method, path: url.pathname, workspaceId, via: agent.via } });
+    if (agent.erpActor || url.pathname.startsWith('/api/admin/')) await audit(pool, { actorId: session.user.id, action: 'agent.read', target, newValue: { method, path: url.pathname, workspaceId, via: agent.via, ...(agent.erpActor ? { erpActor: agent.erpActor } : {}) } });
     return null;
   }
   if (agent.readOnly && exempt(method, url.pathname)?.reason !== 'read') return agentRefused(session, request, 'read_only', 403);
@@ -420,7 +424,7 @@ export async function agentGate(request: Request, session: RequestSession, works
     if (!spent.rowCount) return agentRefused(session, request, 'confirm_used', 409);
     nonce = confirm.nonce;
   }
-  await audit(pool, { actorId: session.user.id, action: 'agent.request', target, newValue: { method, path: url.pathname, workspaceId, via: agent.via, nonce: nonce && /^[A-Za-z0-9_-]{22}$/.test(nonce) ? nonce : null } });
+  await audit(pool, { actorId: session.user.id, action: 'agent.request', target, newValue: { method, path: url.pathname, workspaceId, via: agent.via, ...(agent.erpActor ? { erpActor: agent.erpActor } : {}), nonce: nonce && /^[A-Za-z0-9_-]{22}$/.test(nonce) ? nonce : null } });
   return null;
 }
 

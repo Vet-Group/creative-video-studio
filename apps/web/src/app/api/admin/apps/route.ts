@@ -7,6 +7,19 @@ import { appSource } from '@/lib/custom-apps-db';
 import { guard } from '@/lib/session';
 import { fixedInputs, LOST_FIXED, lostFixed, onlyKeys, parseInputs } from './fields';
 
+/** Admin: list the active workspace's draft and published apps. */
+export async function GET(request: Request) {
+  const g = await guard(request, 'admin');
+  if (g.error) return g.error;
+  const { rows } = await pool.query(
+    `select id, name, description, category, feature, model, prompt, inputs,
+            source_job_id as "sourceJobId", published_at is not null as published
+       from custom_apps where workspace_id = $1 order by updated_at desc, id`,
+    [g.workspaceId],
+  );
+  return Response.json({ apps: rows });
+}
+
 /**
  * Admin: make an app of a live clip of the active workspace, `{ jobId, name, description?, category, prompt, inputs, publish? }`: `inputs` has one `{ slot: { label, hint } }` (the
  * member uploads it) or `{ fixed: true }` (the clip's own photo stays) for each input of the clip. The feature, ratio, duration and the clip's sound or resolution are copied from

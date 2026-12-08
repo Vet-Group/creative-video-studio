@@ -1,0 +1,81 @@
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { COMPANY_WORKSPACE_ID } from '@cvs/db';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { erpAdminActor } from './erp-admin-bridge';
+import type { RequestSession } from './session';
+
+const now = 1_800_000_000_000;
+const key = randomBytes(32);
+const admin = {
+  user: { id: 'erp-video-admin', role: 'admin' },
+  workspace: { workspaceId: COMPANY_WORKSPACE_ID },
+  agent: { tokenId: 'BridgeAdmin1', kind: 'pat', via: 'bearer' },
+} as unknown as RequestSession;
+
+function config() {
+  vi.stubEnv('CVS_ERP_ADMIN_BRIDGE_KEY', key.toString('hex'));
+  vi.stubEnv('CVS_ERP_ADMIN_BRIDGE_TOKEN_ID', 'BridgeAdmin1');
+  vi.stubEnv('CVS_ERP_ADMIN_BRIDGE_USER_ID', 'erp-video-admin');
+}
+
+function signed(method: string, target: string, content = '', signedAt = now, signedTarget = target, signedBody = content) {
+  const encoded = Buffer.from('sales.system@vet.test').toString('base64url');
+  const timestamp = String(Math.floor(signedAt / 1000));
+  const hash = createHash('sha256').update(signedBody).digest('hex');
+  const signature = createHmac('sha256', key).update([timestamp, encoded, method, signedTarget, hash].join('\n')).digest('hex');
+  return new Request(`https://video.test${target}`, {
+    method,
+    headers: { 'x-cvs-erp-admin': `${timestamp} ${encoded} ${signature}` },
+    ...(content ? { body: content } : {}),
+  });
+}
+afterEach(() => vi.unstubAllEnvs());
+
+describe('ERP administrative bridge', () => {
+  it('accepts the signed administrator and preserves the request body', async () => {
+    config();
+    const request = signed('PATCH', '/api/admin/teams/team-a', '{"name":"New name"}');
+    expect(await erpAdminActor(request, admin, now)).toBe('sales.system@vet.test');
+    expect(await request.json()).toEqual({ name: 'New name' });
+  });
+
+  it('leaves regular identities alone and refuses an ERP actor signed on a member PAT', async () => {
+    config();
+    const member = { ...admin, agent: { ...admin.agent!, tokenId: 'member-token' }, user: { ...admin.user, role: 'member' } };
+    expect(await erpAdminActor(new Request('https://video.test/api/library'), member, now)).toBeNull();
+    expect((await erpAdminActor(signed('GET', '/api/admin/apps'), member, now) as Response).status).toBe(403);
+  });
+
+  it('refuses the wrong workspace, user, native role, or any cookie', async () => {
+    config();
+    const url = '/api/admin/apps';
+    for (const session of [
+      { ...admin, workspace: { ...admin.workspace!, workspaceId: 'other' } },
+      { ...admin, user: { ...admin.user, id: 'other-admin' } },
+      { ...admin, user: { ...admin.user, role: 'member' } },
+    ]) expect((await erpAdminActor(signed('GET', url), session, now) as Response).status).toBe(403);
+    const cookie = signed('GET', url);
+    cookie.headers.set('cookie', 'unrelated=value');
+    expect((await erpAdminActor(cookie, admin, now) as Response).status).toBe(403);
+  });
+
+  it.each(['/api/jobs', '/api/mcp', '/api/admin/users', '/api/admin/workspaces', '/api/admin/apps%2Fextra'])('denies the PAT outside its routes (%s)', async (path) => {
+    config();
+    expect((await erpAdminActor(signed('GET', path), admin, now) as Response).status).toBe(403);
+  });
+
+  it('rejects the wrong method, body, query, and stale signatures', async () => {
+    config();
+    const url = '/api/admin/teams/team-a';
+    const cases = [signed('DELETE', url), signed('PATCH', url, '{}', now, url, '{"name":"expected"}'),
+      signed('PATCH', url + '?mode=1', '{}', now, url), signed('PATCH', url, '{}', now - 61_000)];
+    for (const request of cases) expect((await erpAdminActor(request, admin, now) as Response).status).toBe(403);
+  });
+
+  it('rejects the PAT when the proof or secret is missing', async () => {
+    config();
+    expect((await erpAdminActor(new Request('https://video.test/api/admin/teams'), admin, now) as Response).status).toBe(403);
+    vi.stubEnv('CVS_ERP_ADMIN_BRIDGE_KEY', '');
+    expect((await erpAdminActor(signed('GET', '/api/admin/teams'), admin, now) as Response).status).toBe(403);
+  });
+});
