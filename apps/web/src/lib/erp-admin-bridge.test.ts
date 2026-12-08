@@ -38,6 +38,15 @@ describe('ERP administrative bridge', () => {
     expect(await request.json()).toEqual({ name: 'New name' });
   });
 
+  it('accepts the credential proof produced by the Python ERP bridge', async () => {
+    config();
+    vi.stubEnv('CVS_ERP_ADMIN_BRIDGE_KEY', Array.from({ length: 32 }, (_, index) => index.toString(16).padStart(2, '0')).join(''));
+    const request = new Request('https://video.test/api/admin/teams?includeHidden=1', {
+      headers: { 'x-cvs-erp-admin': '1800000000 cWEtZXJwQHZldC50ZXN0 e68212a4bc3670e38acd4dbbc219696dd839b19b9e866599eb38d6ed08a48a80' },
+    });
+    expect(await erpAdminActor(request, admin, now)).toBe('qa-erp@vet.test');
+  });
+
   it('leaves regular identities alone and refuses an ERP actor signed on a member PAT', async () => {
     config();
     const member = { ...admin, agent: { ...admin.agent!, tokenId: 'member-token' }, user: { ...admin.user, id: 'ordinary-member', role: 'member' } };
