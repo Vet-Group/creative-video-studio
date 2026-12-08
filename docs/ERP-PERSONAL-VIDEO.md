@@ -1,19 +1,33 @@
 # ERP personal Video workspace
 
-The ERP bridge uses a separate member PAT for jobs without an ERP store. Create a
-dedicated Video workspace (`ws_erp_personal_video`) and a dedicated service user
-(`svc_erp_personal_video`) with no interactive login.
-Give the service user a workspace membership and a PAT for that workspace. Keep
-this workspace limited to that service user. Keep the service user visible in its
-own Video library by leaving its `system` flag off.
+Run the provision command once against Video Studio's database from the deployed
+source, using the same environment as the Video web service:
 
-Set `CVS_ERP_PERSONAL_TOKEN_ID` to the service PAT ID in the Video web
-deployment. The ERP bridge uses `GET /api/erp/personal` with this PAT before
-routing requests. The check rejects the company workspace, any other credential
-or workspace, and any extra workspace membership. Frappe enforces per-person
-ownership and group grants within the workspace. Video enforces access at the
-workspace boundary. The bridge keeps separate PATs for the company and personal
-workspaces.
+```sh
+pnpm --filter @cvs/web exec tsx scripts/provision-erp-personal.ts --out /path/to/new-personal-video.env
+```
+
+The script creates the reserved workspace `ws_erp_personal_video` and member
+`svc_erp_personal_video` or verifies their existing settings. It refuses a
+conflicting user, login, role, workspace membership or active credential. It
+writes the PAT to a new mode 0600 file and prints only its public ID. Add the PAT
+as `VIDEO_PERSONAL_API_TOKEN` in the ERP bridge credential file. Set
+`CVS_ERP_PERSONAL_TOKEN_ID` to the printed ID in the Video web deployment.
+Leave the company's ERP bridge credential as configured.
+
+The ERP bridge calls `GET /api/erp/personal` with the PAT before routing each
+personal request. Video accepts that connection only while the reserved account
+and workspace both have member roles, the account has no system flag, the PAT
+has write access, and the workspace has no other member. Browser sessions and
+other PATs or OAuth connections cannot select that workspace. Frappe checks
+ownership and team grants within the workspace. Video enforces access at the
+workspace boundary.
+
+To rotate the PAT, run the provision command with `--rotate` and a fresh output
+path. Update the web PAT ID and bridge credential together. Check the readiness
+route, then run the command with `--revoke <previous PAT ID>` to revoke the
+retired credential. To roll back routing, switch off the ERP personal Video flag
+and revoke its PAT. Leave the workspace, jobs and assets for a future rollout.
 
 With the optional `ids` filter on `GET /api/jobs` and `GET /api/library`, Video
 intersects those IDs with the route's existing visibility rules before selecting

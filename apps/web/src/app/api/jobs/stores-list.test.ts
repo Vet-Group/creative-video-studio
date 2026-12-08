@@ -1,5 +1,6 @@
 // GET /api/jobs?stores=: a workspace owner's (or an Admin's) list of every member's jobs in some stores (a team lead's tool, the VET ERP module).
 import { randomBytes } from 'node:crypto';
+import { ERP_PERSONAL_WORKSPACE } from '@cvs/db';
 import { createTestDatabase } from '@cvs/db/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -11,6 +12,7 @@ process.env.APP_URL = 'http://localhost';
 const { auth, pool } = await import('@/lib/auth');
 const { GET } = await import('./route');
 const { GET: library } = await import('@/app/api/library/route');
+const { modelStats, runTimes } = await import('@/lib/model-scores');
 
 const PASSWORD = 'correct-horse-battery';
 const ids: Record<'lead' | 'seller' | 'other' | 'admin', string> = { lead: '', seller: '', other: '', admin: '' };
@@ -21,7 +23,7 @@ async function signIn(email: string) {
   return res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 }
 
-type Listed = { jobs: { id: string; storeId: string | null; creator?: { id: string; name: string } }[] };
+type Listed = { queue?: { queued: number; running: number }; jobs: { id: string; storeId: string | null; creator?: { id: string; name: string } }[] };
 const list = async (who: keyof typeof ids, query: string) => {
   const res = await GET(new Request(`http://localhost/api/jobs?${query}`, { headers: { cookie: cookies[who] } }));
   return { status: res.status, body: (await res.json()) as Listed & { error?: string } };
@@ -123,6 +125,21 @@ describe('GET /api/jobs?stores', () => {
     expect(body.creators.map((creator: { id: string }) => creator.id)).toEqual([ids.lead]);
     expect(body.unmarked).toBe(1);
     expect(body.hasMore).toBe(false);
+  });
+
+
+  test('excludes ERP personal jobs from the shared queue and model statistics', async () => {
+    await pool.query('insert into workspaces (id, name) values ($1, $2)', [ERP_PERSONAL_WORKSPACE, 'ERP personal']);
+    await pool.query(
+      `insert into jobs (id, user_id, team_id, model, provider, prompt, feature, aspect, duration_s, input_asset_ids, status, workspace_id, started_at, finished_at)
+       select 'erp-' || i, $1, 'team-unassigned', 'm', 'mock', 'p', 'video', '9:16', 5, '{}',
+              case when i <= 3 then 'succeeded' else 'queued' end, $2, now() - interval '5 seconds', now()
+       from generate_series(1,4) i`,
+      [ids.other, ERP_PERSONAL_WORKSPACE],
+    );
+    expect((await list('seller', 'mine')).body.queue).toEqual({ queued: 0, running: 0 });
+    expect((await modelStats('video')).get('m')?.ok).toBe(7);
+    expect((await runTimes('video')).has('m')).toBe(false);
   });
 
   test('?mine is unchanged: the caller\'s own jobs, now with their store and no creator', async () => {

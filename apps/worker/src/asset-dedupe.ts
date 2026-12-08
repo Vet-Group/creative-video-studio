@@ -3,6 +3,7 @@
 // or choice refers to (nor a product on the shelf, nor a saved AI model, deleted or not: its row points at the asset; nor an analysis' reference video or a remake's product), keeping the newest. A copy something refers to stays (the picker shows its file once anyway). The purge's usual rules then apply.
 import { createHash } from 'node:crypto';
 import type { LedgerPool as Pool } from '@cvs/core/ledger';
+import { ERP_PERSONAL_WORKSPACE } from '@cvs/db';
 import { getObject } from './storage';
 
 /** How often the sweep runs, and how many old inputs one run hashes. */
@@ -39,7 +40,7 @@ export async function removeDuplicateInputs(pool: Pool): Promise<string[]> {
        select a.id, row_number() over (partition by a.owner_id, a.workspace_id, a.sha256 order by
            exists (select 1 from jobs j where j.deleted_at is not null and ${names('j')}) and not exists (select 1 from jobs j where j.deleted_at is null and ${names('j')}),
            a.created_at desc, a.id) as n
-         from assets a where a.kind = 'input' and a.deleted_at is null and a.sha256 ~ '^[0-9a-f]{64}$'
+         from assets a where a.workspace_id <> $1 and a.kind = 'input' and a.deleted_at is null and a.sha256 ~ '^[0-9a-f]{64}$'
            -- Only a file with another live copy is ranked: the order above reads jobs for every row, and nearly every input has no copy.
            and exists (select 1 from assets d where d.owner_id = a.owner_id and d.sha256 = a.sha256 and d.workspace_id = a.workspace_id and d.id <> a.id
                           and d.kind = 'input' and d.deleted_at is null))
@@ -54,6 +55,7 @@ export async function removeDuplicateInputs(pool: Pool): Promise<string[]> {
         and not exists (select 1 from analyses x where x.source_key = a.s3_key)
         and not exists (select 1 from remakes r where r.product_asset_id = a.id)
      returning a.id`,
+    [ERP_PERSONAL_WORKSPACE],
   );
   return rows.map((r: { id: string }) => r.id);
 }

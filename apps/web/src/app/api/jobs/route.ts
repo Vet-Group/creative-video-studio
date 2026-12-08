@@ -3,7 +3,7 @@ import { checkCaps, dailyClips } from '@cvs/core/limits';
 import { callsPerJob, estimateUsd, extraInputUsd, FEATURE_PROMPTS, imagePricesFor, MOTION_IMAGE_MAX_SEC, PRODUCT_VIEWS, PROMPT_CEILING, promptLimit, SEAMLESS_RESOLUTIONS, textToImage, usdPerSecondFor, usdPerSecondWithVideo } from '@cvs/core/models';
 import { videoInputs, videoRefProblem } from '@cvs/core/providers/fal';
 import { VIDEO_QUEUE, videoSendOptions } from '@cvs/core/queue';
-import { ASPECTS, COMPANY_WORKSPACE_ID, FEATURES } from '@cvs/db';
+import { ASPECTS, COMPANY_WORKSPACE_ID, ERP_PERSONAL_WORKSPACE, FEATURES } from '@cvs/db';
 import { fillInputSlots } from '@cvs/db/assets';
 import { agentCharge, agentPrecheck, chargedRequests } from '@/lib/agent-access';
 import { pool } from '@/lib/auth';
@@ -21,7 +21,6 @@ import { fashionModelPrompt, mentionsMinor, parseFashionTraits } from '@/lib/fas
 import { basePrompt } from '@/lib/prompt-limit';
 import { ADVANCED_MAX_SCRIPT, END_TEXT_POSITIONS, isParamFormat, MAX_END_TEXT, MAX_ENDING, MAX_HIGHLIGHT, MAX_HIGHLIGHTS, MAX_HOOK, PARAM_FORMATS, UNBOXING_ROLES } from '@/lib/marketing';
 import { falBalance, falCreditUsd, overCredit } from '@/lib/provider-credit';
-import { ERP_PERSONAL_WORKSPACE } from '@/lib/erp-personal';
 import { jobIds } from '@/lib/job-ids';
 import { guard } from '@/lib/session';
 import { getRange } from '@/lib/storage';
@@ -145,7 +144,7 @@ export async function GET(request: Request) {
     pool.query(`select not exists (select 1 from worker_heartbeat where beat_at > now() - interval '60 seconds') as offline`),
     ids === null ? dailyClips(pool, g.session.user.id) : null,
     // The whole app's queue (counts only), so a member can tell how busy the worker is (InvokeAI's queue count badge).
-    ids === null ? pool.query(`select count(*) filter (where status = 'queued')::int as queued, count(*) filter (where status in ('submitting', 'running'))::int as running from jobs where status in ('queued', 'submitting', 'running') and deleted_at is null`) : null,
+    ids === null ? pool.query(`select count(*) filter (where status = 'queued')::int as queued, count(*) filter (where status in ('submitting', 'running'))::int as running from jobs where status in ('queued', 'submitting', 'running') and deleted_at is null and (workspace_id = $1) = $2`, [ERP_PERSONAL_WORKSPACE, g.workspaceId === ERP_PERSONAL_WORKSPACE]) : null,
   ]);
   // Only a job that BytePlus refused for a real person and has not been retried has a twin to offer; its price is what the new job's estimate would be.
   const refused = jobs.rows.filter((r) => !r.retried && !r.retry_of && ['failed', 'failed_unknown', 'timed_out'].includes(r.status) && TWIN_REASONS.includes(providerRefusal(r.error)?.reason as string));

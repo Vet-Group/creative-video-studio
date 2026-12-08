@@ -1,11 +1,10 @@
-import { COMPANY_WORKSPACE_ID, FEATURES, IMAGE_RATIOS } from '@cvs/db';
+import { COMPANY_WORKSPACE_ID, ERP_PERSONAL_WORKSPACE, FEATURES, IMAGE_RATIOS } from '@cvs/db';
 import { itemLabel, JOB_APPS } from '@/lib/apps';
 import { pool } from '@/lib/auth';
 import { downloadName, EXAMPLE_ORDER, extensionOf, ICT_DAY, LIBRARY_LISTED, LIVE_CLIP, OWN_PROMPT, SHAPE, SHAPE_JOIN } from '@/lib/clips';
 import { GALLERY_SAMPLES } from '@/lib/examples';
 import { BOARD_ID } from '@/lib/library-boards';
 import { qcView } from '@/lib/qc';
-import { ERP_PERSONAL_WORKSPACE } from '@/lib/erp-personal';
 import { jobIds } from '@/lib/job-ids';
 import { guard } from '@/lib/session';
 

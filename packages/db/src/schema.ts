@@ -50,6 +50,8 @@ export const DEFAULT_TEAM_ID = 'team-unassigned';
 export const WORKSPACE_ROLES = ['owner', 'member'] as const;
 /** The company's workspace, which migration 0106 seeds and files every earlier row under (docs/WORKSPACES.md). */
 export const COMPANY_WORKSPACE_ID = 'ws_vet';
+export const ERP_PERSONAL_WORKSPACE = 'ws_erp_personal_video';
+export const ERP_PERSONAL_USER = 'svc_erp_personal_video';
 
 const tstz = (name: string) => timestamp(name, { withTimezone: true });
 // The workspace a root row belongs to (docs/WORKSPACES.md §2). No default (phase 2b): an insert that names none fails instead of filing the row under the company.
