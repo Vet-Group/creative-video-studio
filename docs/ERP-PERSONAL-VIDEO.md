@@ -37,3 +37,9 @@ intersects those IDs with the route's existing visibility rules before selecting
 a page. The Library scopes its facets and unmarked count to the same ID set.
 Clients can require the `X-CVS-Job-Filter: 1` response header before using those
 rows. An empty list selects no rows.
+
+For reconciliation, the ERP job service can request
+`GET /api/jobs?mine=1&personal=1&settle=1&ids=…` through the bridge. The
+bridge checks the IDs against ERP spend records and requires the
+`X-CVS-Job-Settlement: 1` response header. The response contains only job IDs
+and their final ledger amounts, including clips that have been deleted.

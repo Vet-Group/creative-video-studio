@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { reserve, settle, withTransaction } from '@cvs/core/ledger';
 import { ERP_PERSONAL_USER, ERP_PERSONAL_WORKSPACE } from '@cvs/db';
 import { createTestDatabase } from '@cvs/db/testing';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -13,6 +14,9 @@ const { newPat, failHits } = await import('@/lib/agent-access');
 const { guard } = await import('@/lib/session');
 const { oauthConnection } = await import('@/app/api/agent-kind.testing');
 const { GET: ready } = await import('./route');
+const { GET: listJobs } = await import('@/app/api/jobs/route');
+const { DELETE: deleteClip } = await import('@/app/api/jobs/[id]/route');
+const { GET: library } = await import('@/app/api/library/route');
 
 const pat = newPat();
 const alternate = newPat();
@@ -41,6 +45,56 @@ beforeAll(async () => {
 afterAll(async () => {
   await pool.end();
   await database.drop();
+});
+
+test('reconciles the final cost after a completed clip is deleted', async () => {
+  const id = 'erp-completed';
+  const output = 'erp-completed-video';
+  await pool.query(
+    `insert into assets (id, owner_id, kind, s3_key, filename, mime, bytes, workspace_id)
+     values ($1, $2, 'output', 'a.mp4', 'a.mp4', 'video/mp4', 1, $3)`,
+    [output, ERP_PERSONAL_USER, ERP_PERSONAL_WORKSPACE],
+  );
+  await pool.query(
+    `insert into jobs (id, user_id, team_id, model, provider, prompt, aspect, duration_s, input_asset_ids, status, workspace_id)
+     values ($1, $2, 'team-unassigned', 'kling-o3-pro', 'fal', 'Product clip', '9:16', 5, '{}', 'queued', $3),
+            ('erp-pending', $2, 'team-unassigned', 'kling-o3-pro', 'fal', 'Product clip', '9:16', 5, '{}', 'queued', $3),
+            ('native-completed', $4, 'team-unassigned', 'kling-o3-pro', 'fal', 'Product clip', '9:16', 5, '{}', 'succeeded', 'ws_vet')`,
+    [id, ERP_PERSONAL_USER, ERP_PERSONAL_WORKSPACE, nativeUser],
+  );
+  await withTransaction(pool, async (tx) => {
+    expect(await reserve(tx, id, '0.34')).toBe(true);
+    expect(await reserve(tx, 'erp-pending', '0.34')).toBe(true);
+  });
+  await pool.query("update jobs set status = 'running' where id = $1", [id]);
+  expect(await settle(pool, id, { status: 'succeeded', costUsd: '0.48', outputAssetId: output, posterAssetId: null })).toBe(true);
+
+  const headers = { authorization: `Bearer ${pat.token}` };
+  const path = 'http://localhost/api/jobs';
+  const remove = (headers: HeadersInit) => deleteClip(
+    new Request(`${path}/${id}?personal=1`, { method: 'DELETE', headers }),
+    { params: Promise.resolve({ id }) },
+  );
+  const plan = await remove(headers);
+  expect(plan.status).toBe(428);
+  const { confirmToken } = await plan.json();
+  const deleted = await remove({ ...headers, 'x-cvs-confirm': confirmToken });
+  expect(deleted.status).toBe(200);
+
+  const jobs = await listJobs(new Request(`${path}?mine=1&ids=${id},erp-pending&personal=1`, { headers }));
+  const { jobs: visible } = await jobs.json();
+  expect(visible.map((job: { id: string }) => job.id)).toEqual(['erp-pending']);
+  expect(visible[0]).not.toHaveProperty('settledUsd');
+  const clips = await library(new Request(`http://localhost/api/library?ids=${id}&personal=1`, { headers }));
+  expect((await clips.json()).clips).toEqual([]);
+
+  const settlement = `${path}?mine=1&ids=${id},erp-pending,native-completed,missing&personal=1&settle=1`;
+  const receipt = await listJobs(new Request(settlement, { headers }));
+  expect(receipt.status).toBe(200);
+  expect(receipt.headers.get('X-CVS-Job-Settlement')).toBe('1');
+  expect(await receipt.json()).toEqual({ jobs: [{ id, settledUsd: '0.4800' }] });
+  expect((await listJobs(new Request(settlement, { headers: { cookie } }))).status).toBe(403);
+  expect((await listJobs(new Request(`${path}?mine=1&personal=1&settle=1`, { headers }))).status).toBe(400);
 });
 
 test('admits only the designated member PAT while all workspace invariants hold', async () => {
