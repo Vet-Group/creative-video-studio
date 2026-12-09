@@ -1,5 +1,5 @@
 import type { Queryable } from '@cvs/core/ledger';
-import { COMPANY_WORKSPACE_ID } from '@cvs/db';
+import { COMPANY_WORKSPACE_ID, ERP_PERSONAL_USER, ERP_PERSONAL_WORKSPACE } from '@cvs/db';
 import { type AgentInfo, agentBadPath, agentDenied, agentGate, agentRefused, agentSession } from './agent-access';
 import { auth, pool, type Session } from './auth';
 import { isErpAdminBridgeUser } from './erp-admin-bridge';
@@ -50,13 +50,14 @@ const cookieValue = (headers: Headers, name: string): string | null => {
  * The workspace of a user's request, in one query: the one `requested` names if the user is a member of it and it is not disabled, else the user's oldest
  * active membership, else null. With `sharedWith` (the Admin of an impersonated session) only a workspace both are members of counts.
  */
-export async function resolveWorkspace(userId: string, requested: string | null, sharedWith: string | null = null, q: Queryable = pool): Promise<Workspace | null> {
+export async function resolveWorkspace(userId: string, requested: string | null, sharedWith: string | null = null, q: Queryable = pool, personalPat = false): Promise<Workspace | null> {
   const { rows } = await q.query(
     `select m.workspace_id, m.role from workspace_members m join workspaces w on w.id = m.workspace_id
       where m.user_id = $1 and w.disabled_at is null
+        and ($5::boolean or m.workspace_id <> $4)
         and ($3::text is null or exists (select 1 from workspace_members a where a.workspace_id = m.workspace_id and a.user_id = $3))
       order by coalesce(m.workspace_id = $2, false) desc, m.created_at, m.workspace_id limit 1`,
-    [userId, requested, sharedWith],
+    [userId, requested, sharedWith, ERP_PERSONAL_WORKSPACE, personalPat && userId === ERP_PERSONAL_USER],
   );
   return rows[0] ? { workspaceId: rows[0].workspace_id, workspaceRole: rows[0].role } : null;
 }
@@ -69,7 +70,7 @@ export async function resolveWorkspace(userId: string, requested: string | null,
  */
 export async function readSession(headers: Headers): Promise<RequestSession | null> {
   const session = await auth.api.getSession({ headers });
-  if (!session || isErpAdminBridgeUser(session.user.id)) return null;
+  if (!session || isErpAdminBridgeUser(session.user.id) || session.user.id === ERP_PERSONAL_USER) return null;
   const by = session.session.impersonatedBy ?? null;
   if (by) {
     if (Date.now() - new Date(session.session.createdAt).getTime() > IMPERSONATION_MAX_MS) return null;
@@ -117,6 +118,15 @@ export async function guard(request: Request, role: 'member' | 'editor' | 'admin
   if (session.user.mustChangePassword && !isImpersonated(session)) return { error: Response.json({ error: 'password_change_required' }, { status: 403 }) };
   const { workspace } = session;
   if (!workspace) return { error: Response.json({ error: 'no_workspace' }, { status: 403 }) };
+  if (session.user.id === ERP_PERSONAL_USER || workspace.workspaceId === ERP_PERSONAL_WORKSPACE) {
+    const connection = session.agent;
+    if (session.user.id !== ERP_PERSONAL_USER || workspace.workspaceId !== ERP_PERSONAL_WORKSPACE ||
+        workspace.workspaceRole !== 'member' || session.user.role !== 'member' || session.user.system ||
+        !connection || connection.readOnly || connection.via !== 'bearer' || connection.kind !== 'pat' ||
+        connection.tokenId !== process.env.CVS_ERP_PERSONAL_TOKEN_ID) {
+      return { error: Response.json({ error: 'erp_personal_workspace_unavailable' }, { status: 403 }) };
+    }
+  }
   if (session.agent && agentBadPath(new URL(request.url).pathname)) return { error: await agentRefused(session, request, 'bad_path', 400) };
   if (session.agent && agentDenied(request.method, new URL(request.url).pathname)) return { error: await agentRefused(session, request, 'not_allowed_for_agent', 403) };
   if ((role === 'admin' && session.user.role !== 'admin') || (role === 'editor' && !isEditor(session.user, workspace.workspaceId))) return { error: Response.json({ error: 'forbidden' }, { status: 403 }) };

@@ -1,5 +1,6 @@
 // GET /api/jobs?stores=: a workspace owner's (or an Admin's) list of every member's jobs in some stores (a team lead's tool, the VET ERP module).
 import { randomBytes } from 'node:crypto';
+import { ERP_PERSONAL_WORKSPACE } from '@cvs/db';
 import { createTestDatabase } from '@cvs/db/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -10,6 +11,8 @@ process.env.APP_URL = 'http://localhost';
 
 const { auth, pool } = await import('@/lib/auth');
 const { GET } = await import('./route');
+const { GET: library } = await import('@/app/api/library/route');
+const { modelStats, runTimes } = await import('@/lib/model-scores');
 
 const PASSWORD = 'correct-horse-battery';
 const ids: Record<'lead' | 'seller' | 'other' | 'admin', string> = { lead: '', seller: '', other: '', admin: '' };
@@ -20,7 +23,7 @@ async function signIn(email: string) {
   return res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 }
 
-type Listed = { jobs: { id: string; storeId: string | null; creator?: { id: string; name: string } }[] };
+type Listed = { queue?: { queued: number; running: number }; jobs: { id: string; storeId: string | null; creator?: { id: string; name: string } }[] };
 const list = async (who: keyof typeof ids, query: string) => {
   const res = await GET(new Request(`http://localhost/api/jobs?${query}`, { headers: { cookie: cookies[who] } }));
   return { status: res.status, body: (await res.json()) as Listed & { error?: string } };
@@ -95,6 +98,48 @@ describe('GET /api/jobs?stores', () => {
     expect((await list('lead', `stores=${Array.from({ length: 51 }, (_, i) => `s${i}`).join(',')}`)).status).toBe(400);
     expect((await list('lead', 'mine&stores=st-a')).status).toBe(400);
     expect((await list('lead', '')).body.error).toBe('only ?mine or ?stores is supported');
+  });
+
+  test('narrows the visible jobs before pagination and requires an authorized cursor', async () => {
+    expect((await list('lead', 'stores=st-a&ids=j1,j3,j6,j7')).body.jobs.map((j) => j.id)).toEqual(['j1', 'j6']);
+    expect((await list('lead', 'stores=st-a&ids=j1,j6&before=j1')).body.jobs.map((j) => j.id)).toEqual(['j6']);
+    expect((await list('lead', 'stores=st-a&ids=j1,j6&before=j2')).body.jobs).toEqual([]);
+    expect((await list('other', 'mine&ids=j1,j4')).body.jobs.map((j) => j.id)).toEqual(['j4']);
+    expect((await list('lead', 'stores=st-a&ids=')).body.jobs).toEqual([]);
+    expect((await list('lead', 'stores=st-a&ids=j1&ids=j2')).status).toBe(400);
+  });
+
+  test('narrows the library and its unmarked count to the ID set', async () => {
+    for (const job of ['j1', 'j2', 'j6']) {
+      await pool.query(
+        `insert into assets (id, owner_id, kind, s3_key, filename, mime, bytes, workspace_id)
+         values ($1, $2, 'output', $1, 'clip.mp4', 'video/mp4', 1, 'ws_vet')`,
+        [`o-${job}`, ids.seller],
+      );
+      await pool.query('update jobs set output_asset_id = $1 where id = $2', [`o-${job}`, job]);
+    }
+    const response = await library(new Request('http://localhost/api/library?ids=j6,j7', { headers: { cookie: cookies.admin } }));
+    expect(response.headers.get('x-cvs-job-filter')).toBe('1');
+    const body = await response.json();
+    expect(body.clips.map((clip: { id: string }) => clip.id)).toEqual(['j6']);
+    expect(body.creators.map((creator: { id: string }) => creator.id)).toEqual([ids.lead]);
+    expect(body.unmarked).toBe(1);
+    expect(body.hasMore).toBe(false);
+  });
+
+
+  test('excludes ERP personal jobs from the shared queue and model statistics', async () => {
+    await pool.query('insert into workspaces (id, name) values ($1, $2)', [ERP_PERSONAL_WORKSPACE, 'ERP personal']);
+    await pool.query(
+      `insert into jobs (id, user_id, team_id, model, provider, prompt, feature, aspect, duration_s, input_asset_ids, status, workspace_id, started_at, finished_at)
+       select 'erp-' || i, $1, 'team-unassigned', 'm', 'mock', 'p', 'video', '9:16', 5, '{}',
+              case when i <= 3 then 'succeeded' else 'queued' end, $2, now() - interval '5 seconds', now()
+       from generate_series(1,4) i`,
+      [ids.other, ERP_PERSONAL_WORKSPACE],
+    );
+    expect((await list('seller', 'mine')).body.queue).toEqual({ queued: 0, running: 0 });
+    expect((await modelStats('video')).get('m')?.ok).toBe(7);
+    expect((await runTimes('video')).has('m')).toBe(false);
   });
 
   test('?mine is unchanged: the caller\'s own jobs, now with their store and no creator', async () => {

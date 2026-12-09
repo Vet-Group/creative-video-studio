@@ -2,6 +2,7 @@
 // ledger rows. VND is rounded per row in SQL by round_half_even; every total here is a sum of those row values, kept in whole 1/10000 USD
 // and whole VND as BigInt, so nothing passes through a float.
 import { CANCELED_ERROR, type Queryable, withTransaction } from '@cvs/core/ledger';
+import { ERP_PERSONAL_USER } from '@cvs/db';
 import { pool } from '@/lib/auth';
 import { csvResponse, text } from '@/lib/csv';
 import { featureLabel } from '@/lib/features';
@@ -377,7 +378,7 @@ export function costsPage(snap: Snapshot, realOnly = true) {
   const hidden = sum(snap.rows).usd - all.usd;
   const { from, to, label, months, wholeMonths, days } = s.period;
   const prev = units(realOnly ? s.previous.realUsd : s.previous.usd);
-  const byUser = groups(s, GROUP_KEYS.user, (r) => r.job_user ?? '', (r) => ({ name: r.user_name, email: r.email }));
+  const byUser = groups({ ...s, rows: s.rows.filter((r) => r.user_id !== ERP_PERSONAL_USER) }, GROUP_KEYS.user, (r) => r.job_user ?? '', (r) => ({ name: r.user_name, email: r.email }));
   return {
     period: { from, to, label, months, wholeMonths, days },
     /** Shared rows without a day count only when the period is whole months. */
@@ -429,7 +430,7 @@ export function groupJobs(rows: Row[], by: GroupBy, id: string) {
   const jobs = new Map<string, { jobId: string; createdAt: string | null; feature: string; model: string; status: string | null; verdict: 'pass' | 'fail' | null; final: boolean; usd: bigint }>();
   let llm = { usd: 0n, calls: 0 };
   for (const r of rows) {
-    if (!attributed(r) || key(r) !== id) continue;
+    if (!attributed(r) || key(r) !== id || (by === 'user' && r.user_id === ERP_PERSONAL_USER)) continue;
     if (!r.job_id) {
       llm = { usd: llm.usd + units(r.usd), calls: llm.calls + 1 };
       continue;

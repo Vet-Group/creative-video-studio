@@ -1,7 +1,7 @@
 // The Admin Usage page (/admin/usage): per team and per person, who uses CVS in a period. Shared by GET /api/admin/usage and its CSV.
 import { pool } from '@/lib/auth';
 import type { Period } from '@/lib/period';
-import { realUserSql } from '@/lib/real-users';
+import { realUserSql, staffAccountSql } from '@/lib/real-users';
 import { USAGE_STATUS, type UsageStatus, usageStatus } from '@/lib/usage-status';
 
 const ICT = `'Asia/Ho_Chi_Minh'`;
@@ -44,7 +44,7 @@ export async function usageReport(period: Period, real: boolean) {
               left join spend s on s.user_id = u.id
               left join made m on m.user_id = u.id
               left join analysed a on a.user_id = u.id
-             where not u.banned)
+             where not u.banned and ${staffAccountSql()})
      select p.*, ${usd4('p.usd')} as usd4, ${usd2('p.usd')} as usd2, ${usd4('p.usd_all')} as usd_all4, ${usd2('p.usd_all')} as usd_all2,
             ${usd4('sum(p.usd) filter (where p.shown) over (partition by p.team_id)')} as team_usd4,
             ${usd2('sum(p.usd) filter (where p.shown) over (partition by p.team_id)')} as team_usd2,

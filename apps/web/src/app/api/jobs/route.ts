@@ -3,7 +3,7 @@ import { checkCaps, dailyClips } from '@cvs/core/limits';
 import { callsPerJob, estimateUsd, extraInputUsd, FEATURE_PROMPTS, imagePricesFor, MOTION_IMAGE_MAX_SEC, PRODUCT_VIEWS, PROMPT_CEILING, promptLimit, SEAMLESS_RESOLUTIONS, textToImage, usdPerSecondFor, usdPerSecondWithVideo } from '@cvs/core/models';
 import { videoInputs, videoRefProblem } from '@cvs/core/providers/fal';
 import { VIDEO_QUEUE, videoSendOptions } from '@cvs/core/queue';
-import { ASPECTS, COMPANY_WORKSPACE_ID, FEATURES } from '@cvs/db';
+import { ASPECTS, COMPANY_WORKSPACE_ID, ERP_PERSONAL_WORKSPACE, FEATURES } from '@cvs/db';
 import { fillInputSlots } from '@cvs/db/assets';
 import { agentCharge, agentPrecheck, chargedRequests } from '@/lib/agent-access';
 import { pool } from '@/lib/auth';
@@ -21,6 +21,7 @@ import { fashionModelPrompt, mentionsMinor, parseFashionTraits } from '@/lib/fas
 import { basePrompt } from '@/lib/prompt-limit';
 import { ADVANCED_MAX_SCRIPT, END_TEXT_POSITIONS, isParamFormat, MAX_END_TEXT, MAX_ENDING, MAX_HIGHLIGHT, MAX_HIGHLIGHTS, MAX_HOOK, PARAM_FORMATS, UNBOXING_ROLES } from '@/lib/marketing';
 import { falBalance, falCreditUsd, overCredit } from '@/lib/provider-credit';
+import { jobIds } from '@/lib/job-ids';
 import { guard } from '@/lib/session';
 import { getRange } from '@/lib/storage';
 import { garmentCap, poseOf, POSES } from '@/lib/try-on-stock';
@@ -105,6 +106,30 @@ export async function GET(request: Request) {
   const g = await guard(request, 'member');
   if (g.error) return g.error;
   const q = new URL(request.url).searchParams;
+  let ids: string[] | null;
+  try {
+    ids = jobIds(q);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return bad(error.message);
+  }
+  if (q.has('settle')) {
+    // guard() admits only the configured bridge PAT to the ERP personal workspace.
+    if (g.workspaceId !== ERP_PERSONAL_WORKSPACE) return Response.json({ error: 'forbidden' }, { status: 403 });
+    if (q.size !== 4 || q.get('personal') !== '1' || q.get('settle') !== '1' || q.get('mine') !== '1' || ids === null) {
+      return bad('settlement requires personal=1, settle=1, mine=1 and explicit job IDs');
+    }
+    // Keep the ledger available after a clip is trashed or its media is purged.
+    const { rows } = await pool.query<{ id: string; settledUsd: string }>(
+      `select j.id, c.usd::text as "settledUsd"
+         from jobs j join job_costs c on c.job_id = j.id and c.is_final
+        where j.workspace_id = $1 and j.user_id = $2 and j.id = any($3::text[])`,
+      [g.workspaceId, g.session.user.id, ids],
+    );
+    return Response.json({ jobs: rows }, {
+      headers: { 'X-CVS-Job-Filter': '1', 'X-CVS-Job-Settlement': '1', 'Cache-Control': 'private, no-store' },
+    });
+  }
   const storesParam = q.get('stores');
   if (!q.has('mine') && storesParam === null) return bad('only ?mine or ?stores is supported');
   if (q.has('mine') && storesParam !== null) return bad('?mine and ?stores do not go together');
@@ -126,16 +151,17 @@ export async function GET(request: Request) {
               j.store_id, j.user_id, (select u.name from users u where u.id = j.user_id) as creator_name
          from jobs j where j.workspace_id = $2 and j.deleted_at is null
           and (case when $7::text[] is null then j.user_id = $1 else j.store_id = any($7::text[]) end)
-          and ($3::text is null or (j.created_at, j.id) < (select b.created_at, b.id from jobs b where b.id = $3 and b.workspace_id = $2 and ($7::text[] is not null or b.user_id = $1)))
+          and ($8::text[] is null or j.id = any($8::text[]))
+          and ($3::text is null or (j.created_at, j.id) < (select b.created_at, b.id from jobs b where b.id = $3 and b.workspace_id = $2 and (case when $7::text[] is null then b.user_id = $1 else b.store_id = any($7::text[]) end) and ($8::text[] is null or b.id = any($8::text[]))))
           and ($4::text is null or j.status = $4) and ($5::text is null or j.feature = $5)
           and ($6::timestamptz is null or greatest(j.created_at, j.started_at, j.finished_at) > $6)
         order by j.created_at desc, j.id desc limit 20`,
-      [g.session.user.id, g.workspaceId, q.get('before'), q.get('status'), q.get('feature'), sinceAt?.toISOString() ?? null, stores],
+      [g.session.user.id, g.workspaceId, q.get('before'), q.get('status'), q.get('feature'), sinceAt?.toISOString() ?? null, stores, ids],
     ),
     pool.query(`select not exists (select 1 from worker_heartbeat where beat_at > now() - interval '60 seconds') as offline`),
-    dailyClips(pool, g.session.user.id),
+    ids === null ? dailyClips(pool, g.session.user.id) : null,
     // The whole app's queue (counts only), so a member can tell how busy the worker is (InvokeAI's queue count badge).
-    pool.query(`select count(*) filter (where status = 'queued')::int as queued, count(*) filter (where status in ('submitting', 'running'))::int as running from jobs where status in ('queued', 'submitting', 'running') and deleted_at is null`),
+    ids === null ? pool.query(`select count(*) filter (where status = 'queued')::int as queued, count(*) filter (where status in ('submitting', 'running'))::int as running from jobs where status in ('queued', 'submitting', 'running') and deleted_at is null and (workspace_id = $1) = $2`, [ERP_PERSONAL_WORKSPACE, g.workspaceId === ERP_PERSONAL_WORKSPACE]) : null,
   ]);
   // Only a job that BytePlus refused for a real person and has not been retried has a twin to offer; its price is what the new job's estimate would be.
   const refused = jobs.rows.filter((r) => !r.retried && !r.retry_of && ['failed', 'failed_unknown', 'timed_out'].includes(r.status) && TWIN_REASONS.includes(providerRefusal(r.error)?.reason as string));
@@ -150,7 +176,7 @@ export async function GET(request: Request) {
   return Response.json({
     workerOffline: worker.rows[0].offline,
     clips,
-    queue: queue.rows[0] as { queued: number; running: number },
+    queue: queue?.rows[0] as { queued: number; running: number } | undefined,
     jobs: jobs.rows.map((r) => ({
       id: r.id, status: r.status, error: r.error, failureReason: providerRefusal(r.error)?.reason ?? null, isMock: r.is_mock, feature: r.feature, ratio: r.aspect, durationSec: r.duration_s, resolution: r.params.resolution ?? null, modelId: r.model, retryOf: r.retry_of,
       retried: r.retried, twin: twins.get(r.id) ?? null, outputAssetId: r.output_asset_id, posterAssetId: r.poster_asset_id, createdAt: r.created_at, startedAt: r.started_at, finishedAt: r.finished_at, providerQueue: r.provider_queue_position,
@@ -159,10 +185,10 @@ export async function GET(request: Request) {
       text: r.params.brief ?? r.params.poseText ?? ((r.feature === 'video' && !r.preset_id) || r.feature === 'image' || (r.feature === 'video_edit' && !r.params.color && !r.params.background && !r.params.swap) ? r.prompt : null), inputAssetIds: r.input_asset_ids,
       traits: r.feature === 'fashion_model' ? (r.params.traits ?? null) : null, garments: r.params.garments ? Number(r.params.garments) : null, format: r.params.format ?? null, roles: r.params.roles ?? null, view: r.params.view ?? null, breed: r.params.breed ?? null, style: r.params.style ?? null, product: r.params.product ?? null, name: r.params.name ?? null,
       // The pose generator's pose (Try On keeps its own pose too, which its card does not name) or its own words.
-      pose: r.feature === 'pose_generator' ? (r.params.pose ?? null) : null, poseText: r.params.poseText ?? null, poseRef: r.params.poseRef ?? null, faceMatch: r.face_match, qc: qcView(r), color: r.params.color ?? null, shot: r.params.shot ?? null, grid: r.params.grid ?? null, effect: r.params.effect ?? null, background: r.feature === 'video_edit' ? (r.params.background ?? null) : null, batch: r.params.batch ?? null, favorite: r.favorite, estimateUsd: g.workspaceId === COMPANY_WORKSPACE_ID ? r.estimate_usd : null, unbilled: r.unbilled, seamless: r.seamless,
+      pose: r.feature === 'pose_generator' ? (r.params.pose ?? null) : null, poseText: r.params.poseText ?? null, poseRef: r.params.poseRef ?? null, faceMatch: r.face_match, qc: qcView(r), color: r.params.color ?? null, shot: r.params.shot ?? null, grid: r.params.grid ?? null, effect: r.params.effect ?? null, background: r.feature === 'video_edit' ? (r.params.background ?? null) : null, batch: r.params.batch ?? null, favorite: r.favorite, estimateUsd: (g.workspaceId === COMPANY_WORKSPACE_ID || g.workspaceId === ERP_PERSONAL_WORKSPACE) ? r.estimate_usd : null, unbilled: r.unbilled, seamless: r.seamless,
       storeId: r.store_id ?? null, ...(stores === null ? {} : { creator: { id: r.user_id, name: r.creator_name } }),
     })),
-  });
+  }, ids === null ? undefined : { headers: { 'X-CVS-Job-Filter': '1', 'Cache-Control': 'private, no-store' } });
 }
 
 /**

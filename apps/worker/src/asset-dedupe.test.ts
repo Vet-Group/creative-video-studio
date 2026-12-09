@@ -1,4 +1,6 @@
 // The duplicate-upload sweep against a disposable database on the compose Postgres (`pnpm services:up`); object reads are stubbed.
+import { ERP_PERSONAL_WORKSPACE } from '@cvs/db';
+import { keptInputs } from '@cvs/db/assets';
 import { createPool } from '@cvs/db/client';
 import { createTestDatabase } from '@cvs/db/testing';
 import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest';
@@ -91,8 +93,8 @@ test('ranks only the files that have another live copy, so a sweep reads jobs pe
     await client.query('begin');
     // The sweep's own statement, run under explain analyze and rolled back.
     await removeDuplicateInputs({
-      query: async (text: string) => {
-        const r = await client.query(`explain (analyze, format json) ${text}`);
+      query: async (text: string, params?: unknown[]) => {
+        const r = await client.query(`explain (analyze, format json) ${text}`, params);
         plan = r.rows[0]['QUERY PLAN'][0].Plan;
         return r;
       },
@@ -143,4 +145,19 @@ test('hashes old inputs, keeps the newest copy of a file the purge will not take
   // A second run has nothing left to hash or remove.
   expect(await hashInputs(pool, read)).toBe(0);
   expect(await removeDuplicateInputs(pool)).toEqual([]);
+});
+
+
+test('keeps individually authorized ERP input IDs even when their bytes and native owner match', async () => {
+  await pool.query('insert into workspaces (id, name) values ($1, $2)', [ERP_PERSONAL_WORKSPACE, 'ERP personal']);
+  const hash = sha256(new TextEncoder().encode('independent ERP inputs'));
+  await pool.query(
+    `insert into assets (id, owner_id, kind, s3_key, filename, mime, bytes, workspace_id, sha256)
+     values ('erp-a', 'u1', 'input', 'erp-a', 'a.png', 'image/png', 1, $1, $2),
+            ('erp-b', 'u1', 'input', 'erp-b', 'b.png', 'image/png', 1, $1, $2)`,
+    [ERP_PERSONAL_WORKSPACE, hash],
+  );
+  expect(await keptInputs(pool, 'u1', ERP_PERSONAL_WORKSPACE, [hash], null)).toEqual(new Map());
+  expect(await removeDuplicateInputs(pool)).not.toContain('erp-a');
+  expect(await live()).toEqual(expect.arrayContaining(['erp-a', 'erp-b']));
 });

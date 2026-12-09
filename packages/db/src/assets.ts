@@ -1,7 +1,7 @@
 // Asset queries shared by the web app and the worker (apps do not depend on drizzle-orm themselves).
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from './client';
-import { assets } from './schema';
+import { assets, ERP_PERSONAL_WORKSPACE } from './schema';
 
 export type Asset = typeof assets.$inferSelect;
 export type NewAsset = typeof assets.$inferInsert;
@@ -34,6 +34,8 @@ export async function keptInputs(
   slot: string | null,
   storeId: string | null = null,
 ): Promise<Map<string, KeptInput>> {
+  // Each ERP actor needs a distinct input ID even when the native owner and bytes match.
+  if (workspaceId === ERP_PERSONAL_WORKSPACE) return new Map();
   if (hashes.length === 0) return new Map();
   const { rows } = await q.query(
     `update assets a set slot = coalesce(a.slot, $3), store_id = coalesce(a.store_id, $4)
