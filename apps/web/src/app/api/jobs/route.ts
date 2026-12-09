@@ -21,6 +21,7 @@ import { fashionModelPrompt, mentionsMinor, parseFashionTraits } from '@/lib/fas
 import { basePrompt } from '@/lib/prompt-limit';
 import { ADVANCED_MAX_SCRIPT, END_TEXT_POSITIONS, isParamFormat, MAX_END_TEXT, MAX_ENDING, MAX_HIGHLIGHT, MAX_HIGHLIGHTS, MAX_HOOK, PARAM_FORMATS, UNBOXING_ROLES } from '@/lib/marketing';
 import { falBalance, falCreditUsd, overCredit } from '@/lib/provider-credit';
+import { modelStats } from '@/lib/model-scores';
 import { jobIds } from '@/lib/job-ids';
 import { guard } from '@/lib/session';
 import { getRange } from '@/lib/storage';
@@ -94,7 +95,8 @@ const STORE_LIST_MAX = 50;
  * (no heartbeat for 60 s), `clips`: the video clips made today against the daily clip cap, and `queue`: how many jobs of the whole app are queued and how many submitting or running (counts only). `retried` is true once the job has its one manual retry.
  * `failureReason` is `real_person` or `sensitive_input` when the provider refused the job's input image, `output_audio` when it refused the sound it made, `upper_body_image`,
  * `upper_body_video` or `motion_short` when Motion Control could not read its inputs (read from `error`), else null. `unbilled` is true once the ledger closed the job at $0.
- * `twin` is `{ label, estimateUsd }` of the enabled twin model (migration 0075) a job refused for a real person or its sound can be retried on (POST `onTwin`), else null.
+ * `twin` is `{ modelId, label, provider, estimateUsd }` of the model a job refused for a real person or its sound can be retried on (POST `onTwin`; lib/model-twins.ts retryTwin:
+ * the enabled twin, migration 0075, or for a video refused for a real person the best-scoring model off BytePlus), else null.
  * `estimateUsd`, what the job was booked at, is a spend figure: null outside the company workspace (docs/WORKSPACES.md §3). The twin's price is a
  * pre-run estimate, as on a Run button, and stays. `qc` is the product check of a succeeded image result (lib/qc.ts), else null. `storeId` is the job's store (null for none).
  *
@@ -165,12 +167,13 @@ export async function GET(request: Request) {
   ]);
   // Only a job that BytePlus refused for a real person and has not been retried has a twin to offer; its price is what the new job's estimate would be.
   const refused = jobs.rows.filter((r) => !r.retried && !r.retry_of && ['failed', 'failed_unknown', 'timed_out'].includes(r.status) && TWIN_REASONS.includes(providerRefusal(r.error)?.reason as string));
-  const twins = new Map<string, { label: string; estimateUsd: string | null }>();
+  const twins = new Map<string, { modelId: string; label: string; provider: string; estimateUsd: string | null }>();
   if (refused.length > 0) {
-    // The twin a retry would take (retryTwin), with that run's price; a refused job is rare, so one query each.
+    // The model a retry would take (retryTwin), with that run's price; the scores and fal's credit are read once for them all.
+    const ctx = { stats: await modelStats(null), credit: await falCreditUsd(pool, await falBalance()) };
     for (const j of refused) {
-      const t = await retryTwin(pool, j);
-      if (t) twins.set(j.id, { label: t.label, estimateUsd: twinEstimate(t, { feature: j.feature, params: j.params, duration_s: j.duration_s, inputs: j.input_asset_ids.length }) });
+      const t = await retryTwin(pool, j, providerRefusal(j.error)?.reason, ctx);
+      if (t) twins.set(j.id, { modelId: t.id, label: t.label, provider: t.provider, estimateUsd: twinEstimate(t, { feature: j.feature, params: j.params, duration_s: j.duration_s, inputs: j.input_asset_ids.length }) });
     }
   }
   return Response.json({
@@ -233,7 +236,9 @@ export async function GET(request: Request) {
  * A store of another team than the caller's billing team is refused with 403 and `code` STORE_TEAM_CODE (lib/billing.ts); not naming a store stays allowed.
  * `retryOf` retries the caller's own failed job once: the inputs, model, preset, prompt, ratio, duration, team and store all come from the
  * original (the body may carry just `retryOf`; a store a member of a billing team may no longer pick, another team's, is dropped), the estimate from the model's current price. `onTwin: true` with `retryOf` runs it on the original model's enabled twin instead (migration 0075),
- * only for a job BytePlus refused for a real person in its photo or for the sound it made (`failureReason` real_person or output_audio), which the dearer fal twin may make.
+ * only for a job BytePlus refused for a real person in its photo or for the sound it made (`failureReason` real_person or output_audio), which the dearer fal twin may make (a video refused for a
+ * real person runs on the best-scoring model off BytePlus instead, retryTwin). `twinModel`, the id the button showed, is refused with 409 when the retry would now take another model, and
+ * `maxUsd` with `onTwin`, the price it showed, with 409 when the estimate is now above it (as a rerun).
  * `rerunOf` (with `maxUsd`, the price the member was shown, a number) runs the caller's own succeeded job again as a NEW job (404 for anyone else's): the same inputs, model, prompt, ratio, duration and params, and the store unless it is hidden now or the caller may no longer pick it (lib/billing.ts), through this same path, so the caps, the estimate at the model's current price, the ledger and the daily clip count apply as to any Run (no retry semantics: it can be rerun again, and the job has no `retry_of`).
  * It is refused with 409 when an input asset was deleted or purged, or (with the new `estimateUsd`, nothing reserved) when the estimate is above `maxUsd`, and as a Run is when its model is no longer enabled or its prompt is over the limit. A new Run may not name the dearer row of a pair of duplicate models while its twin can serve, nor the twin that cannot while the dearer one can (lib/model-twins.ts).
  */
@@ -245,11 +250,13 @@ export async function POST(request: Request) {
   // route's job (chargedRequests) has no confirm of its own: the route confirmed its total, and the job's share of it is a ceiling below.
   const agent = await agentPrecheck(g, request, body);
   if (agent instanceof Response) return agent;
-  const { retryOf = null, onTwin = false, rerunOf = null, maxUsd = null } = body ?? {};
+  const { retryOf = null, onTwin = false, twinModel = null, rerunOf = null, maxUsd = null } = body ?? {};
   if (retryOf !== null && typeof retryOf !== 'string') return bad('retryOf must be a job id');
   if (rerunOf !== null && (typeof rerunOf !== 'string' || retryOf !== null)) return bad('rerunOf must be a job id, and does not go with retryOf');
-  if (rerunOf !== null && (typeof maxUsd !== 'number' || !Number.isFinite(maxUsd) || maxUsd < 0)) return bad('maxUsd must be the price the member was shown, in USD, with rerunOf');
+  if ((rerunOf !== null || maxUsd !== null) && (typeof maxUsd !== 'number' || !Number.isFinite(maxUsd) || maxUsd < 0)) return bad('maxUsd must be the price the member was shown, in USD, with rerunOf or onTwin');
+  if (maxUsd !== null && rerunOf === null && !onTwin) return bad('maxUsd goes only with rerunOf or onTwin');
   if (typeof onTwin !== 'boolean' || (onTwin && retryOf === null)) return bad('onTwin must be true or false, and only retries a job');
+  if (twinModel !== null && (typeof twinModel !== 'string' || !onTwin)) return bad('twinModel must be the model id the retry button showed, with onTwin');
   const userId = g.session.user.id;
 
   // A retry or a rerun takes everything from the original job, so only a new Run is validated against the body.
@@ -497,6 +504,8 @@ export async function POST(request: Request) {
 
   const id = crypto.randomUUID();
   const fal = await falBalance();
+  // Read before the lock: a twin retry ranks the models by score (retryTwin), a whole-table count.
+  const twinStats = onTwin ? await modelStats(null) : undefined;
   const refused = await withTransaction(pool, async (tx): Promise<Response | null> => {
     // One writer at a time, so two Runs cannot both take the last daily slot or the last dollars of the month.
     await tx.query(`select pg_advisory_xact_lock(hashtext('caps'))`);
@@ -537,8 +546,10 @@ export async function POST(request: Request) {
       let modelId: string = o.model;
       if (onTwin) {
         if (!TWIN_REASONS.includes(providerRefusal(o.error)?.reason as string)) return Response.json({ error: 'only a job refused for a real person or its sound can be retried on its twin' }, { status: 409 });
-        const twin = await retryTwin(tx, o);
+        const twin = await retryTwin(tx, o, providerRefusal(o.error)?.reason, { stats: twinStats, credit: await falCreditUsd(tx, fal) });
         if (!twin) return Response.json({ error: 'the job has no enabled twin model' }, { status: 409 });
+        // The button named a model and its price; one that no longer comes first (its score or the enabled models moved) is not run in its place.
+        if (twinModel !== null && twinModel !== twin.id) return Response.json({ error: 'the suggested model changed: reload to see the new one and its price' }, { status: 409 });
         modelId = twin.id;
       }
       // A rerun is a new Run: it names the cheaper row of a pair (the job may have run on the dearer one), and a store hidden since is dropped, as Reuse does.
@@ -647,8 +658,8 @@ export async function POST(request: Request) {
         prompt = branded;
       }
     }
-    // Checked here, before anything is reserved, rather than refused by the provider after the money is held. A retry sends the prompt it was checked with; a rerun, a Run, checks it against today's limit.
-    if (retryOf === null) {
+    // Checked here, before anything is reserved, rather than refused by the provider after the money is held. A retry sends the prompt it was checked with; a rerun, a Run and a retry on another model check it against that model's limit.
+    if (retryOf === null || onTwin) {
       const limit = promptLimit(model.max_prompt_chars);
       if (prompt && prompt.length > limit) return bad(`the prompt may be at most ${limit} characters on this model`);
     }
@@ -667,7 +678,7 @@ export async function POST(request: Request) {
       return bad('the model is not offered now: its duplicate twin serves in its place');
     }
     // The price the member was shown is what they agreed to: a higher one now is refused with the new price, before the caps and with nothing reserved.
-    if (rerunOf !== null && Number(estimate) > (maxUsd as number)) {
+    if (maxUsd !== null && Number(estimate) > (maxUsd as number)) {
       return Response.json({ error: `Giá đã thay đổi: lượt chạy lại này bây giờ khoảng $${Number(estimate).toFixed(2)}. Hãy kiểm tra lại giá.`, estimateUsd: estimate }, { status: 409 });
     }
     // A mock job books 0 USD (see the ledger), so it adds nothing to the monthly cap.

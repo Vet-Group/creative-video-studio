@@ -200,7 +200,7 @@ describe('a job BytePlus refused for a real person', () => {
   test('offers its enabled fal twin with that run’s price, and runs it there once, as a retry booked on fal', async () => {
     await only(['seedance-1.0-pro', 'seedance-1.0-pro-byteplus']);
     await failed('rp-1', REAL_PERSON);
-    expect((await mine('rp-1')).twin).toEqual({ label: 'Seedance 1.0 Pro', estimateUsd: '0.6200' }); // 5 s at $0.124
+    expect((await mine('rp-1')).twin).toEqual({ modelId: 'seedance-1.0-pro', label: 'Seedance 1.0 Pro', provider: 'fal', estimateUsd: '0.6200' }); // 5 s at $0.124
     const res = await retry('rp-1');
     expect(res.status).toBe(201);
     const { id } = (await res.json()) as { id: string };
@@ -208,6 +208,28 @@ describe('a job BytePlus refused for a real person', () => {
     expect((await pool.query(`select usd::text as usd from cost_entries where job_id = $1 and kind = 'estimate'`, [id])).rows[0].usd).toBe('0.6200');
     expect((await mine('rp-1')).twin).toBeNull(); // retried now
     expect((await retry('rp-1')).status).toBe(409);
+  });
+
+  test('offers the best-scoring video model off BytePlus for a real person (owner 2026-12-09), and refuses a retry once the suggestion changed', async () => {
+    const ids = ['seedance-1.0-pro', 'kling-o3-pro', 'seedance-2.0-mini-byteplus'];
+    const before = (await pool.query('select id, pass_seed_passes, pass_seed_total from model_configs where id = any($1)', [ids])).rows;
+    try {
+      await pool.query(`update model_configs set pass_seed_passes = 9, pass_seed_total = 10 where id in ('kling-o3-pro', 'seedance-2.0-mini-byteplus')`);
+      await pool.query(`update model_configs set pass_seed_passes = 1, pass_seed_total = 10 where id = 'seedance-1.0-pro'`);
+      await only(['seedance-1.0-pro', 'seedance-1.0-pro-byteplus', 'kling-o3-pro', 'seedance-2.0-mini-byteplus']);
+      await failed('rp-20', REAL_PERSON);
+      // Kling outscores the fal twin; the BytePlus row scores as high but refuses real people too.
+      expect((await mine('rp-20')).twin).toMatchObject({ modelId: 'kling-o3-pro', provider: 'fal' });
+      expect((await retry('rp-20', { onTwin: true, twinModel: 'seedance-1.0-pro' })).status).toBe(409); // the button showed another model
+      expect((await retry('rp-20', { twinModel: 'kling-o3-pro' })).status).toBe(400); // only with onTwin
+      expect((await retry('rp-20', { maxUsd: 100 })).status).toBe(400); // a shown price goes with onTwin or rerunOf
+      expect((await retry('rp-20', { onTwin: true, twinModel: 'kling-o3-pro', maxUsd: 0.01 })).status).toBe(409); // dearer than the price shown
+      const res = await retry('rp-20', { onTwin: true, twinModel: 'kling-o3-pro', maxUsd: 100 });
+      expect(res.status).toBe(201);
+      expect((await pool.query('select model, provider from jobs where retry_of = $1', ['rp-20'])).rows[0]).toEqual({ model: 'kling-o3-pro', provider: 'fal' });
+    } finally {
+      for (const r of before) await pool.query('update model_configs set pass_seed_passes = $2, pass_seed_total = $3 where id = $1', [r.id, r.pass_seed_passes, r.pass_seed_total]);
+    }
   });
 
   test('has no twin to offer when the twin is off, and refuses the twin run for any other failure', async () => {
@@ -346,7 +368,7 @@ describe('a pair priced for what the form adds (review of #342)', () => {
       [userId, REAL_PERSON],
     );
     const jobs = ((await (await listJobs(as('/api/jobs?mine'))).json()) as { jobs: { id: string; twin: { label: string; estimateUsd: string } | null }[] }).jobs;
-    expect(jobs.find((j) => j.id === 'rp-16')!.twin).toEqual({ label: 'Seedance 2.5 Reference', estimateUsd: '3.7840' });
+    expect(jobs.find((j) => j.id === 'rp-16')!.twin).toEqual({ modelId: 'seedance-2.5-reference', label: 'Seedance 2.5 Reference', provider: 'fal', estimateUsd: '3.7840' });
     const res = await create({ retryOf: 'rp-16', onTwin: true });
     expect(res.status).toBe(201);
     expect((await pool.query(`select model from jobs where retry_of = 'rp-16'`)).rows[0].model).toBe('seedance-2.5-reference');

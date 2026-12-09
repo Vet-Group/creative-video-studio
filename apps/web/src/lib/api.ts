@@ -102,8 +102,8 @@ export interface TrayJob {
   error: string | null;
   /** Set when the provider refused the job's input image: a retry with the same inputs cannot succeed. */
   failureReason: FailureReason | null;
-  /** The twin model a job refused for a real person can be re-run on (a button; migration 0075) with the price of that run, else null. */
-  twin: { label: string; estimateUsd: string | null } | null;
+  /** The model a job refused for a real person or its sound can be re-run on (a button: its fal twin, or for a video refused for a real person the best-scoring model off BytePlus) with the price of that run, else null. */
+  twin: { modelId: string; label: string; provider: string; estimateUsd: string | null } | null;
   isMock: boolean;
   feature: string;
   ratio: string;

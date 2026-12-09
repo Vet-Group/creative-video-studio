@@ -59,7 +59,7 @@ test('a Motion Control input the model cannot read says what to change, and offe
     expect(html).toContain(words);
     expect(html).not.toContain(GENERIC);
     expect(canRetry(refused(error))).toBe(false);
-    expect(canRetryOnTwin({ ...refused(error), twin: { label: 'x', estimateUsd: '1' } })).toBe(false);
+    expect(canRetryOnTwin({ ...refused(error), twin: { modelId: 'x', label: 'x', provider: 'fal', estimateUsd: '1' } })).toBe(false);
   }
 });
 
@@ -93,7 +93,7 @@ test('Thử lại is offered for a failed job once, and never for a refused inpu
 });
 
 test('a seamless storyboard video has no retry, not even on a twin, and links to its board instead', () => {
-  const twin = { label: 'Seedance 1.0 Pro', estimateUsd: '0.6200' };
+  const twin = { modelId: 'seedance-1.0-pro', label: 'Seedance 1.0 Pro', provider: 'fal', estimateUsd: '0.6200' };
   const seamless = { seamless: true, batch: 'b-1' };
   expect(canRetry(job({ error: 'boom', ...seamless }))).toBe(false);
   expect(canRetryOnTwin({ ...refused(RAW), twin, ...seamless })).toBe(false);
@@ -104,7 +104,7 @@ test('a seamless storyboard video has no retry, not even on a twin, and links to
 });
 
 test('a job refused for a real person can go once to its fal twin, with the twin run priced in the question', () => {
-  const twin = { label: 'Seedance 1.0 Pro', estimateUsd: '0.6200' };
+  const twin = { modelId: 'seedance-1.0-pro', label: 'Seedance 1.0 Pro', provider: 'fal', estimateUsd: '0.6200' };
   expect(canRetryOnTwin({ ...refused(RAW), twin })).toBe(true);
   expect(canRetryOnTwin({ ...refused(RAW), status: 'timed_out', twin })).toBe(true);
   expect(canRetryOnTwin(refused(RAW))).toBe(false); // no enabled twin
@@ -114,6 +114,8 @@ test('a job refused for a real person can go once to its fal twin, with the twin
   expect(canRetryOnTwin({ ...refused(RAW.replace('.PrivacyInformation', '.Other')), twin })).toBe(false); // another refusal is not a real person
   expect(canRetryOnTwin(job({ error: 'boom', twin }))).toBe(false);
   expect(twinRetryText({ ...refused(RAW), twin })).toEqual({ button: 'Chạy lại trên fal.ai', ask: 'Chạy lại lượt tạo này bằng Seedance 1.0 Pro trên fal.ai (nhận ảnh có người thật) với giá khoảng $0.62?' });
+  // A video refused for a real person may go to a model on another provider, which the text names.
+  expect(twinRetryText({ ...refused(RAW), twin: { ...twin, label: 'Veo 3.1', provider: 'vertex', estimateUsd: '2.0000' } })).toEqual({ button: 'Chạy lại trên Vertex', ask: 'Chạy lại lượt tạo này bằng Veo 3.1 trên Vertex (nhận ảnh có người thật) với giá khoảng $2.00?' });
 });
 
 test('a clip whose sound BytePlus blocked says so, and can go once to its fal twin without the real-person note', () => {
@@ -121,7 +123,7 @@ test('a clip whose sound BytePlus blocked says so, and can go once to its fal tw
   const html = renderToStaticMarkup(<JobFailureNote job={audio} isAdmin={false} />);
   expect(html).toContain('Âm thanh tạo ra bị nhà cung cấp chặn vì có thể vi phạm bản quyền. Hãy tắt âm thanh hoặc bỏ yêu cầu về nhạc trong mô tả rồi chạy lại.');
   expect(html).not.toContain('OutputAudioSensitiveContentDetected');
-  const twin = { label: 'Seedance 2.0 Reference', estimateUsd: '1.8500' };
+  const twin = { modelId: 'seedance-2.0-reference', label: 'Seedance 2.0 Reference', provider: 'fal', estimateUsd: '1.8500' };
   expect(canRetry(audio)).toBe(false);
   expect(canRetryOnTwin({ ...audio, twin })).toBe(true);
   expect(twinRetryText({ ...audio, twin })).toEqual({ button: 'Chạy lại trên fal.ai', ask: 'Chạy lại lượt tạo này bằng Seedance 2.0 Reference trên fal.ai với giá khoảng $1.85?' });
