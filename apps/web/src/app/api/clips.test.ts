@@ -1325,7 +1325,7 @@ describe('system accounts in the Library (owner decision 2026-11-20)', () => {
     expect(shown.find((c) => c.id === hidden)?.creator).toEqual({ id: sys.id, name: 'Test Account', system: true });
     expect(shown.find((c) => c.id === staff)?.creator.system).toBe(false);
     expect((await library(admin.cookie)).clips.every((c) => c.creator.system === false)).toBe(true);
-    expect((await GET_LIBRARY(req('/api/library?system=0', admin.cookie))).status).toBe(400);
+    expect((await GET_LIBRARY(req('/api/library?system=2', admin.cookie))).status).toBe(400);
   });
 
   test('the creator, store and ratio filters and the unmarked count leave out a system account with no example', async () => {
@@ -1358,5 +1358,20 @@ describe('system accounts in the Library (owner decision 2026-11-20)', () => {
     }
     expect(await sysIds(bob.cookie, '?example=1')).toEqual([example]);
     expect(await sysIds(admin.cookie, `?creator=${sysEx.id}&system=1`)).toEqual([example, other].sort());
+  });
+
+  test('system=0 leaves out every result of a system account, an Examples one too, for a member and an Admin', async () => {
+    const example = await clip(sysEx.id, { id: 'sys-zero-example', model: 'sys-model' });
+    await pool.query('insert into examples (job_id, added_by) values ($1, $2)', [example, admin.id]);
+    const staff = await clip(alice.id, { id: 'sys-zero-staff', model: 'sys-model' });
+    for (const cookie of [bob.cookie, admin.cookie]) {
+      expect(await sysIds(cookie)).toContain(example);
+      const ids = await sysIds(cookie, '?system=0');
+      expect(ids).toContain(staff);
+      expect(ids).not.toContain(example);
+      const body = await library(cookie, '?system=0');
+      expect(body.creators.map((c) => c.id)).not.toContain(sysEx.id);
+      expect(body.clips.every((c) => c.creator.id !== sys.id && c.creator.id !== sysEx.id)).toBe(true);
+    }
   });
 });
