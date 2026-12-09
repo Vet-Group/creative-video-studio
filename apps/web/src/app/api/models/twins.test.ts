@@ -131,9 +131,9 @@ describe('the video picker', () => {
     const days = (n: number) => new Date(Date.now() + n * 86_400_000);
     const setPack = (tokens: number, expires: Date) =>
       pool.query(`update settings set byteplus_pack_total_tokens = 7000000, byteplus_pack_tokens = $1, byteplus_pack_as_of = now() - interval '1 minute', byteplus_pack_expires_at = $2 where id = 1`, [tokens, expires]);
-    const pick = async (project: string | null, feature = 'video') => {
+    const pick = async (project: string | null, feature = 'video', extra = '') => {
       await vertex(project);
-      const res = (await (await videoModels(as(`/api/models?feature=${feature}&ratio=9:16&durationSec=8`))).json()) as { models: { id: string; recommended: boolean }[]; defaultModelId: string | null };
+      const res = (await (await videoModels(as(`/api/models?feature=${feature}&ratio=9:16&durationSec=8${extra}`))).json()) as { models: { id: string; recommended: boolean }[]; defaultModelId: string | null };
       return [res.defaultModelId, res.models.find((m) => m.recommended)?.id];
     };
     try {
@@ -142,6 +142,9 @@ describe('the video picker', () => {
       expect(await pick(null)).toEqual(['seedance-2.0-byteplus', 'seedance-2.0-byteplus']); // no Vertex credits: the pack, though Kling scores more
       expect(await pick(null, 'marketing')).toEqual(['seedance-2.0-byteplus', 'seedance-2.0-byteplus']);
       expect(await pick('cvs-vertex')).toEqual(['veo-3.1-vertex', 'veo-3.1-vertex']); // the credits end first: they go first
+      await only(['kling-o3-pro', 'veo-3.1', 'veo-3.1-vertex', 'seedance-2.0-byteplus', 'seedance-2.0-reference']);
+      expect(await pick(null, 'video', '&audioClips=1')).toEqual(['kling-o3-pro', 'kling-o3-pro']); // an audio clip runs on the fal twin: no pack tokens
+      await only(['kling-o3-pro', 'veo-3.1', 'veo-3.1-vertex', 'seedance-2.0', 'seedance-2.0-byteplus']);
       await setPack(6_645_442, days(5));
       expect(await pick('cvs-vertex')).toEqual(['seedance-2.0-byteplus', 'seedance-2.0-byteplus']); // the pack ends first
       await setPack(0, days(40));

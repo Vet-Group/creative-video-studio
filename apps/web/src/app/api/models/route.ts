@@ -141,18 +141,20 @@ export async function GET(request: Request) {
       ...(times && { typicalSec: times.get(r.id) ?? null }),
     };
   });
-  const supported = list.filter((m) => m.supported && !overCredit(m.provider, m.estimateUsd, m.creditUsd)).map((m) => ({ id: m.id, score: m.score, usd: Number(m.estimateUsd), vertex: m.provider === 'vertex' }));
+  const supported = list.filter((m) => m.supported && !overCredit(m.provider, m.estimateUsd, m.creditUsd)).map((m) => ({ id: m.id, score: m.score, usd: Number(m.estimateUsd), vertex: m.provider === 'vertex', onPack: m.id === BYTEPLUS_PACK_MODEL && m.provider === 'byteplus' }));
   // Create Video and Marketing Studio (not Motion Control): while the active Vertex account runs on credits alone, its models are ranked among themselves,
   // and the best one is the pre-selection.
   const prepaid = feature === null || feature === 'video' || feature === 'marketing';
   const onVertex = supported.filter((m) => m.vertex);
   const onCredits = onVertex.length > 0 && prepaid && (await vertexOnCredits(pool));
   // The BytePlus Seedance 2.0 pack (owner 2026-12-09): tokens already paid for that are lost at its expiry. While it has tokens left its model is the
-  // pre-selection, unless the Vertex credits in use end first: then those go first, and the pack takes over once the credits guard retires them.
-  const pack = prepaid && supported.some((m) => m.id === BYTEPLUS_PACK_MODEL) ? await readBytePlusPack(pool) : null;
+  // pre-selection when the job would run on BytePlus itself (not on a fal twin the form's extras need), unless the Vertex credits in use end first: then those
+  // go first, and the pack takes over once the credits guard retires the account, at 00:00 UTC of the day before their last day (vertex-accounts.ts).
+  const pack = prepaid && supported.some((m) => m.onPack) ? await readBytePlusPack(pool) : null;
   const vertexDay = pack && onCredits ? await vertexCreditsLastDay(pool) : null;
-  const packFirst = pack !== null && !pack.expired && pack.tokensLeft > 0 && (vertexDay === null || new Date(`${vertexDay}T23:59:59+07:00`) >= new Date(pack.expiresAt));
-  const ranked = rank(packFirst ? supported.filter((m) => m.id === BYTEPLUS_PACK_MODEL) : onCredits ? onVertex : supported);
+  const vertexEnds = vertexDay === null ? null : new Date(`${vertexDay}T00:00:00Z`).getTime() - 86_400_000;
+  const packFirst = pack !== null && !pack.expired && pack.tokensLeft > 0 && (vertexEnds === null || vertexEnds >= new Date(pack.expiresAt).getTime());
+  const ranked = rank(packFirst ? supported.filter((m) => m.onPack) : onCredits ? onVertex : supported);
   const best = ranked.best;
   const recommended = packFirst || onCredits ? best : ranked.recommended;
   return Response.json({
