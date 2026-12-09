@@ -67,6 +67,13 @@ describe('ERP administrative bridge', () => {
     expect((await erpAdminActor(cookie, admin, now) as Response).status).toBe(403);
   });
 
+  it('accepts the signed administrator on the Library (read only)', async () => {
+    config();
+    expect(await erpAdminActor(signed('GET', '/api/library?system=1&store=s1'), admin, now)).toBe('sales.system@vet.test');
+    for (const method of ['POST', 'DELETE']) expect((await erpAdminActor(signed(method, '/api/library?system=1'), admin, now) as Response).status).toBe(403);
+    for (const path of ['/api/library/zip?ids=a', '/api/library/boards']) expect((await erpAdminActor(signed('GET', path), admin, now) as Response).status).toBe(403);
+  });
+
   it.each(['/api/jobs', '/api/mcp', '/api/admin/users', '/api/admin/workspaces', '/api/admin/apps%2Fextra'])('denies the PAT outside its routes (%s)', async (path) => {
     config();
     expect((await erpAdminActor(signed('GET', path), admin, now) as Response).status).toBe(403);

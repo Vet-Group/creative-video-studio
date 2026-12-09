@@ -43,7 +43,7 @@ const VERDICTS: Record<string, string> = {
 /**
  * The Library: every user's live clips and images, newest first. Filters: `creator` (a user id), `date` (YYYY-MM-DD, Asia/Ho_Chi_Minh), `ratio` (the real shape of the output, one of the `ratios` listed; an unknown value is ignored), `store` (a store id from the `stores` listed, or `none` for items with no store; the id of a closed store matches nothing unless the caller is an Admin) and
  * `kind` (`all` by default, `images`, `videos`, one feature of `try_on`, `image`, `video`, `marketing` (or one of its formats, `marketing_ugc`, `marketing_advanced`, `marketing_unboxing` and `marketing_review`), or `apps` for every app feature, or the feature of one app such as `background_changer`),
- * `verdict` (`none` for unmarked items, `pass`, `featured` or `fail`), `favorites=1` (only the caller's favourites), `board` (the id of one of the caller's own boards, app/api/library/boards: only its items; another member's board lists nothing), `example=1` (only the results an Admin put on an Examples tab; with the `kind` of one such tab, in its order unless `sort=oldest`), `suggested=1` (only the featured results of a page with an Examples tab that are not on it yet), `system=1` (an Admin's only: also the results of system accounts, which the list, its counts and filters otherwise leave out unless on an Examples tab, LIBRARY_LISTED), `q` (words in the model name, the creator's own prompt or the brief, or the store name, ignoring case and diacritics, up to 200 characters) and `sort` (`newest`, the default, or `oldest`); `offset` pages by 24; `id` (one job id) keeps only that item, for a link that opens it beyond the first page. `favorite` says whether the caller marked an item, `boardIds` which of the caller's own boards hold it, `example` whether it is on its page's Examples tab, `creator.system` whether a system account made it (false unless `system=1` is honoured) and `productType` the product an Admin tagged it with there (lib/product-types.ts; else null). Each item has its `feature` and `mediaType` (`video` or `image`, from the output asset); `videoAssetId` is the output asset
+ * `verdict` (`none` for unmarked items, `pass`, `featured` or `fail`), `favorites=1` (only the caller's favourites), `board` (the id of one of the caller's own boards, app/api/library/boards: only its items; another member's board lists nothing), `example=1` (only the results an Admin put on an Examples tab; with the `kind` of one such tab, in its order unless `sort=oldest`), `suggested=1` (only the featured results of a page with an Examples tab that are not on it yet), `system=1` (an Admin's only: also the results of system accounts, which the list, its counts and filters otherwise leave out unless on an Examples tab, LIBRARY_LISTED), `system=0` (for anyone: no result of a system account at all, not even one on an Examples tab), `q` (words in the model name, the creator's own prompt or the brief, or the store name, ignoring case and diacritics, up to 200 characters) and `sort` (`newest`, the default, or `oldest`); `offset` pages by 24; `id` (one job id) keeps only that item, for a link that opens it beyond the first page. `favorite` says whether the caller marked an item, `boardIds` which of the caller's own boards hold it, `example` whether it is on its page's Examples tab, `creator.system` whether a system account made it (false unless `system=1` is honoured) and `productType` the product an Admin tagged it with there (lib/product-types.ts; else null). Each item has its `feature` and `mediaType` (`video` or `image`, from the output asset); `videoAssetId` is the output asset
  * either way, and an image item has `durationSec` 0 and its `resolution`; `lengthSec` is a video's own length once recorded (else null), `durationSec` the length asked. `creators`, `stores` (the stores that have a live item) and `ratios` fill the creator, store and ratio filters; `storeName` is the item's store (null for none, or a closed store the caller may not see). `ratio` is the output's real shape. `unmarked` counts the live items the caller may mark (their own, or all for an Admin) that have no mark yet. `costUsd` is the job's ledger total, provisional while `costFinal` is false.
  */
 export async function GET(request: Request) {
@@ -85,7 +85,7 @@ export async function GET(request: Request) {
   if (board !== null && !BOARD_ID.test(board)) return bad('board must be a board id');
   if (example !== null && example !== '1') return bad('example must be 1 when given');
   if (suggested !== null && suggested !== '1') return bad('suggested must be 1 when given');
-  if (system !== null && system !== '1') return bad('system must be 1 when given');
+  if (system !== null && system !== '1' && system !== '0') return bad('system must be 1 or 0 when given');
   if (sort !== 'newest' && sort !== 'oldest') return bad('sort must be newest or oldest');
   if (text !== null && text.length > 200) return bad('q must be at most 200 characters');
   if (id !== null && (id === '' || id.length > 100)) return bad('id must be a job id');
@@ -96,7 +96,10 @@ export async function GET(request: Request) {
   const company = g.workspaceId === COMPANY_WORKSPACE_ID || g.workspaceId === ERP_PERSONAL_WORKSPACE;
   // A member who sends system=1 still gets the list everyone gets.
   const showSystem = system === '1' && me.role === 'admin';
-  const listed = (p: string) => `(${LIBRARY_LISTED} or ${p}::boolean)`;
+  // system=0 (the ERP bridge for its members, 09/12/2026): no system account's result at all, not even one on an Examples tab.
+  const hideSystem = system === '0';
+  const listed = (p: string) =>
+    hideSystem ? `(not exists (select 1 from users su where su.id = j.user_id and su.system) and ${p}::boolean is not null)` : `(${LIBRARY_LISTED} or ${p}::boolean)`;
 
   const [clips, creators, stores, shapes, unmarked] = await Promise.all([
     pool.query(

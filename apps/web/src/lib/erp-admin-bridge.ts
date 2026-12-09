@@ -15,6 +15,8 @@ const allowed: [readonly string[], RegExp][] = [
   [['PATCH'], new RegExp(`^/api/admin/teams/${ID}$`)],
   [['PATCH'], new RegExp(`^/api/admin/jobs/${ID}/store$`)],
   [['GET', 'PUT', 'DELETE'], new RegExp(`^/api/jobs/${ID}/example$`)],
+  // The Library of an ERP admin, with the results of system accounts (`system=1`, ERP 09/12/2026); read only.
+  [['GET'], /^\/api\/library$/],
 ];
 const EVENT = /^(\d{10}) ([A-Za-z0-9_-]{1,320}) ([a-f0-9]{64})$/;
 const MAX_BYTES = 1_000_000; // Same bound as agentGate's confirmed request body.
