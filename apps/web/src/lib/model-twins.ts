@@ -1,9 +1,10 @@
 // Duplicate models (migration 0075, owner decision 2026-11-06): the dearer row of a pair carries `twin_of`, the id of the cheaper row. Admin Settings does not list it,
 // and the pickers offer it only in place of its twin while that twin cannot serve. The worker needs nothing: a job names one row.
 import type { Queryable } from '@cvs/core/ledger';
-import { callsPerJob, estimateUsd, extraInputUsd, imagePricesFor, usdPerSecondFor } from '@cvs/core/models';
+import { callsPerJob, estimateUsd, extraInputUsd, imagePricesFor, promptLimit, usdPerSecondFor } from '@cvs/core/models';
 import { videoInputs } from '@cvs/core/providers/fal';
-import { modelStats, rank, scoreOf } from '@/lib/model-scores';
+import { type ModelStats, modelStats, rank, scoreOf } from '@/lib/model-scores';
+import { overCredit } from '@/lib/provider-credit';
 
 interface Twinned {
   id: string;
@@ -135,27 +136,49 @@ export interface RetryTwin {
   thinking_prices: Record<string, Record<string, string>> | null;
 }
 
-type RetryJob = { model: string; feature: string; aspect: string; duration_s: number; input_asset_ids: string[]; params: Record<string, string> };
+type RetryJob = { model: string; feature: string; aspect: string; duration_s: number; input_asset_ids: string[]; params: Record<string, string>; prompt?: string | null };
+
+/** What a caller that asks for several retries at once reads once: the model scores and fal's spendable credit (provider-credit.ts falCreditUsd). */
+export interface RetryContext {
+  stats?: Map<string, ModelStats>;
+  credit?: string | null;
+}
 
 /**
- * The model a job BytePlus refused runs on again (api/jobs `onTwin`, and the price its button shows). An image job, or one refused for its sound, takes the first
- * enabled twin offering the job's feature that can make the job, the most images first as in servingRow. A video job refused for a real person (owner 2026-12-09)
- * takes the best-scoring enabled video model off BytePlus that offers the feature and can make the job, as a picker ranks (score, then price): BytePlus refuses
+ * The model a job BytePlus refused runs on again (api/jobs `onTwin`, and the price its button shows). An image job, one refused for its sound, or one with a
+ * reference video or audio clips takes the first enabled twin offering the job's feature that can make the job, the most images first as in servingRow. Any other
+ * video job refused for a real person (owner 2026-12-09) takes the best-scoring enabled video model off BytePlus that offers the feature and can make the job
+ * as api/jobs checks it (end frame limits, prompt limit, fal's credit, a usable Vertex account), ranked as the pickers rank (score, then price): BytePlus refuses
  * real people on every row, and the fal twin is often the dearest choice. Undefined when none can.
  */
-export async function retryTwin(q: Queryable, job: RetryJob, reason?: string): Promise<RetryTwin | undefined> {
-  const columns = 'id, label, provider, twin_of, kind, endpoint, ratios, durations_sec, max_images, usd_per_second, image_prices, thinking_levels, thinking_prices';
-  const video = !(await q.query('select 1 from model_configs where id = $1 and kind = $2', [job.model, 'image'])).rowCount;
-  if (reason === 'real_person' && video) {
-    const { rows } = await q.query(`select ${columns} from model_configs where enabled and kind = 'video' and provider <> 'byteplus' and $1 = any(features) order by id`, [job.feature]);
-    const able = (await onePerPair(q, rows)).filter((r) => canServe(r, jobNeed(job)));
-    const stats = await modelStats(null);
-    const scored = able.map((r) => ({ id: r.id as string, score: scoreOf(stats.get(r.id) ?? { passes: 0, total: 0, ok: 0, bad: 0 }).score, usd: Number(twinEstimate(r, { feature: job.feature, params: job.params, duration_s: job.duration_s, inputs: job.input_asset_ids.length }) ?? Infinity) }));
-    const best = rank(scored).best;
+export async function retryTwin(q: Queryable, job: RetryJob, reason?: string, ctx: RetryContext = {}): Promise<RetryTwin | undefined> {
+  const columns = 'id, label, provider, twin_of, kind, endpoint, ratios, durations_sec, max_images, max_prompt_chars, usd_per_second, image_prices, thinking_levels, thinking_prices';
+  const need = jobNeed(job);
+  const video = !(await q.query(`select 1 from model_configs where id = $1 and kind = 'image'`, [job.model])).rowCount;
+  if (reason === 'real_person' && video && !need.video && need.audioClips === 0) {
+    const { rows } = await q.query(`select ${columns} from model_configs where enabled and kind = 'video' and provider not in ('byteplus', 'mock') and $1 = any(features) order by id`, [job.feature]);
+    const vertexOn = await vertexUsable(q);
+    const priced = (r: RetryTwin) => twinEstimate(r, { feature: job.feature, params: job.params, duration_s: job.duration_s, inputs: job.input_asset_ids.length });
+    const fits = (r: RetryTwin & VideoRow & { max_prompt_chars: number }) => {
+      const takes = videoInputs(r.endpoint);
+      const usd = priced(r);
+      return (
+        canServe(r, need) &&
+        (r.provider !== 'vertex' || vertexOn) &&
+        (!need.endFrame || ((takes.endMaxSec === null || job.duration_s <= takes.endMaxSec) && (takes.endMaxImages === null || need.images <= takes.endMaxImages))) &&
+        (job.prompt ?? '').length <= promptLimit(r.max_prompt_chars) &&
+        usd !== null &&
+        !overCredit(r.provider, usd, ctx.credit ?? null)
+      );
+    };
+    // Filtered before one row of each pair is kept, so the dearer row stands in when only it can make the job (as servingRow).
+    const able = await onePerPair(q, rows.filter(fits));
+    const stats = ctx.stats ?? (await modelStats(null));
+    const best = rank(able.map((r) => ({ id: r.id as string, score: scoreOf(stats.get(r.id) ?? { passes: 0, total: 0, ok: 0, bad: 0 }).score, usd: Number(priced(r)) }))).best;
     return able.find((r) => r.id === best);
   }
   const { rows } = await q.query(`select ${columns} from model_configs where twin_of = $1 and enabled and $2 = any(features) order by max_images desc, id`, [job.model, job.feature]);
-  return rows.find((t) => t.kind === 'image' || canServe(t, jobNeed(job)));
+  return rows.find((t) => t.kind === 'image' || canServe(t, need));
 }
 
 /** The price of re-running a failed job on a twin, as the new job's estimate is made (api/jobs); null when the twin does not price the job's settings. */

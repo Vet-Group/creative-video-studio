@@ -91,7 +91,7 @@ function TrayItem({ job, isAdmin }: { job: TrayJob; isAdmin: boolean }) {
     if (await confirmRun(onTwin ? job.twin!.estimateUsd : job.estimateUsd, onTwin ? twinRetryText(job).ask : `Thử lại lượt tạo này với giá khoảng ${usd(job.estimateUsd ?? 0)}?`)) {
       setProblem('');
       try {
-        await api('/api/jobs', sendJson('POST', { retryOf: job.id, ...(onTwin && { onTwin, twinModel: job.twin!.modelId }) }));
+        await api('/api/jobs', sendJson('POST', { retryOf: job.id, ...(onTwin && { onTwin, twinModel: job.twin!.modelId, ...(job.twin!.estimateUsd !== null && { maxUsd: Number(job.twin!.estimateUsd) }) }) }));
         await refresh();
       } catch (e) {
         setProblem(errorText(e, 'Không thử lại được'));
@@ -226,7 +226,7 @@ function HistoryCard({ job, isAdmin, select, selectBatch, onView }: { job: TrayJ
   }
   const retry = async (onTwin = false) => {
     setSending(true); // from the click on, so a double click cannot send two paid jobs
-    if (await confirmRun(onTwin ? job.twin!.estimateUsd : job.estimateUsd, onTwin ? twinRetryText(job).ask : `Thử lại lượt tạo này với giá khoảng ${usd(job.estimateUsd ?? 0)}?`)) await act(async () => (await api('/api/jobs', sendJson('POST', { retryOf: job.id, ...(onTwin && { onTwin, twinModel: job.twin!.modelId }) })), await refresh()), 'Không thử lại được');
+    if (await confirmRun(onTwin ? job.twin!.estimateUsd : job.estimateUsd, onTwin ? twinRetryText(job).ask : `Thử lại lượt tạo này với giá khoảng ${usd(job.estimateUsd ?? 0)}?`)) await act(async () => (await api('/api/jobs', sendJson('POST', { retryOf: job.id, ...(onTwin && { onTwin, twinModel: job.twin!.modelId, ...(job.twin!.estimateUsd !== null && { maxUsd: Number(job.twin!.estimateUsd) }) }) })), await refresh()), 'Không thử lại được');
     setSending(false);
   };
   // A new paid job with the same inputs: the same confirm as a Run, and the server applies the caps and the ledger as for any other.

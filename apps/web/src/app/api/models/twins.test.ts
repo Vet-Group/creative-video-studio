@@ -222,7 +222,9 @@ describe('a job BytePlus refused for a real person', () => {
       expect((await mine('rp-20')).twin).toMatchObject({ modelId: 'kling-o3-pro', provider: 'fal' });
       expect((await retry('rp-20', { onTwin: true, twinModel: 'seedance-1.0-pro' })).status).toBe(409); // the button showed another model
       expect((await retry('rp-20', { twinModel: 'kling-o3-pro' })).status).toBe(400); // only with onTwin
-      const res = await retry('rp-20', { onTwin: true, twinModel: 'kling-o3-pro' });
+      expect((await retry('rp-20', { maxUsd: 100 })).status).toBe(400); // a shown price goes with onTwin or rerunOf
+      expect((await retry('rp-20', { onTwin: true, twinModel: 'kling-o3-pro', maxUsd: 0.01 })).status).toBe(409); // dearer than the price shown
+      const res = await retry('rp-20', { onTwin: true, twinModel: 'kling-o3-pro', maxUsd: 100 });
       expect(res.status).toBe(201);
       expect((await pool.query('select model, provider from jobs where retry_of = $1', ['rp-20'])).rows[0]).toEqual({ model: 'kling-o3-pro', provider: 'fal' });
     } finally {
