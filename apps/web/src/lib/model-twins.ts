@@ -24,6 +24,15 @@ export async function vertexOnCredits(q: Queryable): Promise<boolean> {
   );
 }
 
+/** The last day of the active Vertex account's credits (`credit_expires_on`, YYYY-MM-DD), or null when none is recorded. */
+export async function vertexCreditsLastDay(q: Queryable): Promise<string | null> {
+  return (
+    (await q.query(
+      `select to_char(a.credit_expires_on, 'YYYY-MM-DD') as day from settings s join vertex_accounts a on a.project_id = s.vertex_active_project where s.id = 1`,
+    )).rows[0]?.day ?? null
+  );
+}
+
 /**
  * One row of each pair, from the enabled rows of a listing: the cheaper row, or the dearer one in its place when the cheaper cannot serve, which is when
  * `locked(row)` says so (fal's balance lock; the caller knows the estimate) or it is a Vertex row while no Vertex account is usable. A disabled twin is absent from
