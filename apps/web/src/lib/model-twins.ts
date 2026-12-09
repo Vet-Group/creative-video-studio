@@ -3,6 +3,7 @@
 import type { Queryable } from '@cvs/core/ledger';
 import { callsPerJob, estimateUsd, extraInputUsd, imagePricesFor, usdPerSecondFor } from '@cvs/core/models';
 import { videoInputs } from '@cvs/core/providers/fal';
+import { modelStats, rank, scoreOf } from '@/lib/model-scores';
 
 interface Twinned {
   id: string;
@@ -126,6 +127,7 @@ export const jobNeed = (job: { aspect: string; duration_s: number; input_asset_i
 export interface RetryTwin {
   id: string;
   label: string;
+  provider: string;
   endpoint: string;
   usd_per_second: string | null;
   image_prices: Record<string, string> | null;
@@ -133,19 +135,26 @@ export interface RetryTwin {
   thinking_prices: Record<string, Record<string, string>> | null;
 }
 
+type RetryJob = { model: string; feature: string; aspect: string; duration_s: number; input_asset_ids: string[]; params: Record<string, string> };
+
 /**
- * The twin a job BytePlus refused for a real person runs on again (api/jobs `onTwin`, and the price its button shows): the first enabled twin offering the job's feature
- * that can make the job, the most images first as in servingRow; an image job takes the first. Undefined when none can.
+ * The model a job BytePlus refused runs on again (api/jobs `onTwin`, and the price its button shows). An image job, or one refused for its sound, takes the first
+ * enabled twin offering the job's feature that can make the job, the most images first as in servingRow. A video job refused for a real person (owner 2026-12-09)
+ * takes the best-scoring enabled video model off BytePlus that offers the feature and can make the job, as a picker ranks (score, then price): BytePlus refuses
+ * real people on every row, and the fal twin is often the dearest choice. Undefined when none can.
  */
-export async function retryTwin(
-  q: Queryable,
-  job: { model: string; feature: string; aspect: string; duration_s: number; input_asset_ids: string[]; params: Record<string, string> },
-): Promise<RetryTwin | undefined> {
-  const { rows } = await q.query(
-    `select id, label, kind, endpoint, ratios, durations_sec, max_images, usd_per_second, image_prices, thinking_levels, thinking_prices from model_configs
-      where twin_of = $1 and enabled and $2 = any(features) order by max_images desc, id`,
-    [job.model, job.feature],
-  );
+export async function retryTwin(q: Queryable, job: RetryJob, reason?: string): Promise<RetryTwin | undefined> {
+  const columns = 'id, label, provider, twin_of, kind, endpoint, ratios, durations_sec, max_images, usd_per_second, image_prices, thinking_levels, thinking_prices';
+  const video = !(await q.query('select 1 from model_configs where id = $1 and kind = $2', [job.model, 'image'])).rowCount;
+  if (reason === 'real_person' && video) {
+    const { rows } = await q.query(`select ${columns} from model_configs where enabled and kind = 'video' and provider <> 'byteplus' and $1 = any(features) order by id`, [job.feature]);
+    const able = (await onePerPair(q, rows)).filter((r) => canServe(r, jobNeed(job)));
+    const stats = await modelStats(null);
+    const scored = able.map((r) => ({ id: r.id as string, score: scoreOf(stats.get(r.id) ?? { passes: 0, total: 0, ok: 0, bad: 0 }).score, usd: Number(twinEstimate(r, { feature: job.feature, params: job.params, duration_s: job.duration_s, inputs: job.input_asset_ids.length }) ?? Infinity) }));
+    const best = rank(scored).best;
+    return able.find((r) => r.id === best);
+  }
+  const { rows } = await q.query(`select ${columns} from model_configs where twin_of = $1 and enabled and $2 = any(features) order by max_images desc, id`, [job.model, job.feature]);
   return rows.find((t) => t.kind === 'image' || canServe(t, jobNeed(job)));
 }
 

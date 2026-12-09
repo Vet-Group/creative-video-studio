@@ -20,15 +20,19 @@ export const canRetry = (job: TrayJob): boolean => RETRYABLE.includes(job.status
 /** A seamless storyboard video is made again only from its board: History links to it (the job's `batch` is the board's id) instead of a retry or rerun button. */
 export const boardHref = (job: Pick<TrayJob, 'seamless' | 'batch'>): string | null => (job.seamless && job.batch ? `/apps/storyboard-video?board=${encodeURIComponent(job.batch)}` : null);
 
-/** A job BytePlus refused for a real person or for its sound can be sent once to its fal twin (POST /api/jobs `onTwin`). */
+/** A job BytePlus refused for a real person or for its sound can be sent once to another model (POST /api/jobs `onTwin`, lib/model-twins.ts retryTwin). */
 export const canRetryOnTwin = (job: TrayJob): boolean => RETRYABLE.includes(job.status) && !job.retried && !job.retryOf && !job.seamless && TWIN_REASONS.includes(job.failureReason as string) && !!job.twin;
 
-/** The retry button's label and the confirmation's question for a twin run, with its price as the twin would book it. The twin of a BytePlus row is its fal row, and the
- * two may share a name (0078 dropped the provider suffix), so the text names fal. */
-export const twinRetryText = (job: TrayJob) => ({
-  button: `Chạy lại trên fal.ai`,
-  ask: `Chạy lại lượt tạo này bằng ${job.twin!.label} trên fal.ai${job.failureReason === 'real_person' ? ' (nhận ảnh có người thật)' : ''} với giá khoảng ${usd(job.twin!.estimateUsd ?? 0)}?`,
-});
+/** The retry button's label and the confirmation's question for a twin run, with its price as the run would book it. The twin of a BytePlus row is its fal row, and the
+ * two may share a name (0078 dropped the provider suffix), so the text names the provider. */
+const PROVIDER_NAME: Record<string, string> = { fal: 'fal.ai', vertex: 'Vertex', openai: 'OpenAI' };
+export const twinRetryText = (job: TrayJob) => {
+  const on = PROVIDER_NAME[job.twin!.provider] ?? job.twin!.provider;
+  return {
+    button: `Chạy lại trên ${on}`,
+    ask: `Chạy lại lượt tạo này bằng ${job.twin!.label} trên ${on}${job.failureReason === 'real_person' ? ' (nhận ảnh có người thật)' : ''} với giá khoảng ${usd(job.twin!.estimateUsd ?? 0)}?`,
+  };
+};
 
 // What a Member reads about a job that did not finish; the raw error is for Admins.
 const FAILURE_TEXT = (noun: string): Partial<Record<JobStatus, string>> => ({
