@@ -1,11 +1,12 @@
 import { ALWAYS_AUDIO, estimateUsd, promptLimit, usdPerSecondFor, usdPerSecondWithVideo } from '@cvs/core/models';
 import { capRowOf } from '@cvs/core/limits';
+import { BYTEPLUS_PACK_MODEL, readBytePlusPack } from '@cvs/core/providers/balances';
 import { videoInputs } from '@cvs/core/providers/fal';
 import { ASPECTS, COMPANY_WORKSPACE_ID } from '@cvs/db';
 import { hookEffect } from '@/lib/apps';
 import { pool } from '@/lib/auth';
 import { modelStats, rank, runTimes, scoreOf } from '@/lib/model-scores';
-import { canServe, onePerPair, vertexOnCredits } from '@/lib/model-twins';
+import { canServe, onePerPair, vertexCreditsLastDay, vertexOnCredits } from '@/lib/model-twins';
 import { falBalance, falCreditUsd, overCredit } from '@/lib/provider-credit';
 import { guard } from '@/lib/session';
 
@@ -21,7 +22,8 @@ const MONTH = `to_char(now() at time zone 'Asia/Ho_Chi_Minh', 'YYYY-MM')`;
  * The video model picker (image models are left out) for a ratio and duration (`?ratio=9:16&durationSec=8`): the enabled models with pass rate, recommendation
  * score and estimated cost, and the model to pre-select: the best score among those that support the choice (the cheaper on a tie), flagged `recommended`
  * unless every supported model scores the same; for Create Video (`?feature=video` or none) and Marketing Studio (`?feature=marketing`) while the active Vertex account runs on credits alone (vertexOnCredits), the best
- * supported Vertex model is pre-selected and flagged `recommended` instead, whatever the others score. Pass rate = (seed passes + marked passes) / (seed total + marked total) over every marked clip, deleted or
+ * supported Vertex model is pre-selected and flagged `recommended` instead, whatever the others score. Ahead of that, while the BytePlus Seedance 2.0 pack has
+ * tokens left (readBytePlusPack) and the Vertex credits in use do not end before it expires, the pack's model is pre-selected and flagged when it supports the choice. Pass rate = (seed passes + marked passes) / (seed total + marked total) over every marked clip, deleted or
  * purged ones included; null while nothing is counted. The score also weighs how often real jobs of the model end well (lib/model-scores.ts).
  * `?feature=video`, `marketing`, `motion_control`, `hook_effect` or `video_edit` keeps the models whose `features` lists it, and none lists every video model but the storyboard's own (its seamless video, migration 0136) (`hook_effect` also needs `?effect=`, and lists only that effect's endpoint) (Marketing Studio also accepts ratio 16:9, Motion Control and the video edit take only `auto`); without it every enabled video model is listed.
  * `audioEstimateUsd` is the estimate with native audio on, null for a model that cannot make audio; `alwaysAudio` is true for one that cannot be silent (ALWAYS_AUDIO). `endFrame` is true for a model that takes an end frame, `textOnly` for one that runs from the prompt alone, and `audioClips` the reference audio it takes ({ max, seconds }, or null; videoInputs).
@@ -139,14 +141,22 @@ export async function GET(request: Request) {
       ...(times && { typicalSec: times.get(r.id) ?? null }),
     };
   });
-  const supported = list.filter((m) => m.supported && !overCredit(m.provider, m.estimateUsd, m.creditUsd)).map((m) => ({ id: m.id, score: m.score, usd: Number(m.estimateUsd), vertex: m.provider === 'vertex' }));
+  const supported = list.filter((m) => m.supported && !overCredit(m.provider, m.estimateUsd, m.creditUsd)).map((m) => ({ id: m.id, score: m.score, usd: Number(m.estimateUsd), vertex: m.provider === 'vertex', onPack: m.id === BYTEPLUS_PACK_MODEL && m.provider === 'byteplus' }));
   // Create Video and Marketing Studio (not Motion Control): while the active Vertex account runs on credits alone, its models are ranked among themselves,
   // and the best one is the pre-selection.
+  const prepaid = feature === null || feature === 'video' || feature === 'marketing';
   const onVertex = supported.filter((m) => m.vertex);
-  const onCredits = onVertex.length > 0 && (feature === null || feature === 'video' || feature === 'marketing') && (await vertexOnCredits(pool));
-  const ranked = rank(onCredits ? onVertex : supported);
+  const onCredits = onVertex.length > 0 && prepaid && (await vertexOnCredits(pool));
+  // The BytePlus Seedance 2.0 pack (owner 2026-12-09): tokens already paid for that are lost at its expiry. While it has tokens left its model is the
+  // pre-selection when the job would run on BytePlus itself (not on a fal twin the form's extras need), unless the Vertex credits in use end first: then those
+  // go first, and the pack takes over once the credits guard retires the account, at 00:00 UTC of the day before their last day (vertex-accounts.ts).
+  const pack = prepaid && supported.some((m) => m.onPack) ? await readBytePlusPack(pool) : null;
+  const vertexDay = pack && onCredits ? await vertexCreditsLastDay(pool) : null;
+  const vertexEnds = vertexDay === null ? null : new Date(`${vertexDay}T00:00:00Z`).getTime() - 86_400_000;
+  const packFirst = pack !== null && !pack.expired && pack.tokensLeft > 0 && (vertexEnds === null || vertexEnds >= new Date(pack.expiresAt).getTime());
+  const ranked = rank(packFirst ? supported.filter((m) => m.onPack) : onCredits ? onVertex : supported);
   const best = ranked.best;
-  const recommended = onCredits ? best : ranked.recommended;
+  const recommended = packFirst || onCredits ? best : ranked.recommended;
   return Response.json({
     models: list.map((m) => ({ ...m, recommended: m.id === recommended, ...(!company && { creditUsd: null }) })),
     defaultModelId: best,

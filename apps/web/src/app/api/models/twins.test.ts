@@ -120,6 +120,45 @@ describe('the video picker', () => {
     }
   });
 
+  test('pre-selects the BytePlus Seedance 2.0 pack model while the pack has tokens left, unless the Vertex credits in use end before it expires', async () => {
+    const before = (await pool.query(`select id, features, pass_seed_passes, pass_seed_total from model_configs where id in ('kling-o3-pro', 'veo-3.1-vertex', 'seedance-2.0-byteplus')`)).rows;
+    const credits = (await pool.query(`select to_char(credit_expires_on, 'YYYY-MM-DD') as day from vertex_accounts where project_id = 'cvs-vertex'`)).rows[0];
+    const packBefore = (await pool.query(`select byteplus_pack_total_tokens as t, byteplus_pack_tokens as k, byteplus_pack_as_of as a, byteplus_pack_expires_at as e from settings where id = 1`)).rows[0];
+    await pool.query(`update model_configs set pass_seed_passes = 9, pass_seed_total = 10 where id = 'kling-o3-pro'`);
+    await pool.query(`update model_configs set pass_seed_passes = 1, pass_seed_total = 10 where id = 'seedance-2.0-byteplus'`);
+    await pool.query(`update model_configs set features = array_append(features, 'marketing') where id = 'veo-3.1-vertex' and 'marketing' <> all(features)`);
+    await only(['kling-o3-pro', 'veo-3.1', 'veo-3.1-vertex', 'seedance-2.0', 'seedance-2.0-byteplus']);
+    const days = (n: number) => new Date(Date.now() + n * 86_400_000);
+    const setPack = (tokens: number, expires: Date) =>
+      pool.query(`update settings set byteplus_pack_total_tokens = 7000000, byteplus_pack_tokens = $1, byteplus_pack_as_of = now() - interval '1 minute', byteplus_pack_expires_at = $2 where id = 1`, [tokens, expires]);
+    const pick = async (project: string | null, feature = 'video', extra = '') => {
+      await vertex(project);
+      const res = (await (await videoModels(as(`/api/models?feature=${feature}&ratio=9:16&durationSec=8${extra}`))).json()) as { models: { id: string; recommended: boolean }[]; defaultModelId: string | null };
+      return [res.defaultModelId, res.models.find((m) => m.recommended)?.id];
+    };
+    try {
+      await pool.query(`update vertex_accounts set credit_expires_on = $1 where project_id = 'cvs-vertex'`, [days(10).toISOString().slice(0, 10)]);
+      await setPack(6_645_442, days(40));
+      expect(await pick(null)).toEqual(['seedance-2.0-byteplus', 'seedance-2.0-byteplus']); // no Vertex credits: the pack, though Kling scores more
+      expect(await pick(null, 'marketing')).toEqual(['seedance-2.0-byteplus', 'seedance-2.0-byteplus']);
+      expect(await pick('cvs-vertex')).toEqual(['veo-3.1-vertex', 'veo-3.1-vertex']); // the credits end first: they go first
+      await only(['kling-o3-pro', 'veo-3.1', 'veo-3.1-vertex', 'seedance-2.0-byteplus', 'seedance-2.0-reference']);
+      expect(await pick(null, 'video', '&audioClips=1')).toEqual(['kling-o3-pro', 'kling-o3-pro']); // an audio clip runs on the fal twin: no pack tokens
+      await only(['kling-o3-pro', 'veo-3.1', 'veo-3.1-vertex', 'seedance-2.0', 'seedance-2.0-byteplus']);
+      await setPack(6_645_442, days(5));
+      expect(await pick('cvs-vertex')).toEqual(['seedance-2.0-byteplus', 'seedance-2.0-byteplus']); // the pack ends first
+      await setPack(0, days(40));
+      expect(await pick(null)).toEqual(['kling-o3-pro', 'kling-o3-pro']); // used up: the best score again
+      await setPack(6_645_442, days(-1));
+      expect(await pick(null)).toEqual(['kling-o3-pro', 'kling-o3-pro']); // expired
+    } finally {
+      await vertex(null);
+      await pool.query(`update settings set byteplus_pack_total_tokens = $1, byteplus_pack_tokens = $2, byteplus_pack_as_of = $3, byteplus_pack_expires_at = $4 where id = 1`, [packBefore.t, packBefore.k, packBefore.a, packBefore.e]);
+      await pool.query(`update vertex_accounts set credit_expires_on = $1 where project_id = 'cvs-vertex'`, [credits?.day ?? null]);
+      for (const r of before) await pool.query('update model_configs set features = $2, pass_seed_passes = $3, pass_seed_total = $4 where id = $1', [r.id, r.features, r.pass_seed_passes, r.pass_seed_total]);
+    }
+  });
+
   test('keeps the fal Omni row while the Vertex Omni row is off, and swaps to the Vertex row once it is on and an account can serve', async () => {
     await only(['gemini-omni-flash']);
     await vertex('project-one');
