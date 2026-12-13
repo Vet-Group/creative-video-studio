@@ -84,7 +84,7 @@ describe('ERP administrative bridge', () => {
       expect((await erpAdminActor(signed('GET', path), admin, now) as Response).status).toBe(403);
   });
 
-  it.each(['/api/jobs','/api/mcp', '/api/admin/users', '/api/admin/workspaces', '/api/admin/apps%2Fextra'])('denies the PAT outside its routes (%s)', async (path) => {
+  it.each(['/api/jobs', '/api/mcp', '/api/admin/users', '/api/admin/workspaces', '/api/admin/apps%2Fextra'])('denies the PAT outside its routes (%s)', async (path) => {
     config();
     expect((await erpAdminActor(signed('GET', path), admin, now) as Response).status).toBe(403);
   });
