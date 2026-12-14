@@ -20,6 +20,7 @@ const { GET: library } = await import('@/app/api/library/route');
 
 const pat = newPat();
 const alternate = newPat();
+const unlisted = newPat();
 const ordinary = newPat();
 const nativePassword = randomBytes(24).toString('hex');
 let nativeUser = '';
@@ -34,7 +35,7 @@ beforeAll(async () => {
   nativeUser = (await auth.api.createUser({ body: { email: 'native@example.test', name: 'Native', password: nativePassword, role: 'member' } })).user.id;
   const signed = await auth.api.signInEmail({ body: { email: 'native@example.test', password: nativePassword }, asResponse: true });
   cookie = signed.headers.getSetCookie().map((line) => line.split(';')[0]).join('; ');
-  for (const [row, user] of [[pat, ERP_PERSONAL_USER], [alternate, ERP_PERSONAL_USER], [ordinary, nativeUser]] as const) {
+  for (const [row, user] of [[pat, ERP_PERSONAL_USER], [alternate, ERP_PERSONAL_USER], [unlisted, ERP_PERSONAL_USER], [ordinary, nativeUser]] as const) {
     await pool.query(`insert into api_tokens (id, user_id, workspace_id, kind, name, secret_hash) values ($1, $2, $3, 'pat', 'test', $4)`, [
       row.id, user, ERP_PERSONAL_WORKSPACE, row.hash,
     ]);
@@ -95,6 +96,26 @@ test('reconciles the final cost after a completed clip is deleted', async () => 
   expect(await receipt.json()).toEqual({ jobs: [{ id, settledUsd: '0.4800' }] });
   expect((await listJobs(new Request(settlement, { headers: { cookie } }))).status).toBe(403);
   expect((await listJobs(new Request(`${path}?mine=1&personal=1&settle=1`, { headers }))).status).toBe(400);
+});
+
+test('admits every PAT of a comma-separated designation (one per ERP environment) and nothing else', async () => {
+  const designated = process.env.CVS_ERP_PERSONAL_TOKEN_ID;
+  try {
+    process.env.CVS_ERP_PERSONAL_TOKEN_ID = ` ${pat.id}, ${alternate.id} ,`;
+    expect((await ready(request(pat.token))).status).toBe(204);
+    expect((await ready(request(alternate.token))).status).toBe(204);
+    // A third PAT of the same reserved account and workspace is refused only because the list leaves it out:
+    // the same PAT passes once it is listed.
+    failHits.clear();
+    expect((await guard(request(unlisted.token), 'member')).error?.status).toBe(401);
+    process.env.CVS_ERP_PERSONAL_TOKEN_ID = `${pat.id},${unlisted.id}`;
+    expect((await ready(request(unlisted.token))).status).toBe(204);
+    process.env.CVS_ERP_PERSONAL_TOKEN_ID = ' , ';
+    failHits.clear();
+    expect((await guard(request(pat.token), 'member')).error?.status).toBe(401);
+  } finally {
+    process.env.CVS_ERP_PERSONAL_TOKEN_ID = designated;
+  }
 });
 
 test('admits only the designated member PAT while all workspace invariants hold', async () => {

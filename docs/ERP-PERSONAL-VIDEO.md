@@ -26,6 +26,14 @@ the service account out. The administrative total in the all-accounts Costs view
 still includes the workspace's provider costs. ERP attributes those jobs and the
 user-level budget to the individual Seller.
 
+Each ERP environment (dev, prod) has its own bridge, so it gets its own PAT for
+the same reserved account and workspace. Run the command again with `--add`,
+`--label prod` and a fresh output path, then append the printed ID to
+`CVS_ERP_PERSONAL_TOKEN_ID`, separated by a comma (`<dev id>,<prod id>`). Each
+listed PAT passes the same checks; revoke one with `--revoke` and remove its ID
+without touching the other. Every environment lists only the jobs its own ERP
+ledger names (the `ids` filter below).
+
 To rotate the PAT, run the provision command with `--rotate` and a fresh output
 path. Update the web PAT ID and bridge credential together. Check the readiness
 route, then run the command with `--revoke <previous PAT ID>` to revoke the

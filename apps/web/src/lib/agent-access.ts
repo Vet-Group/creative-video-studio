@@ -297,6 +297,15 @@ export async function agentSession(request: Request): Promise<Resolved> {
   return { session: { ...found, session: { ...found.session, ipAddress: ip, userAgent: request.headers.get('user-agent') } } };
 }
 
+/**
+ * Whether `tokenId` is a designated ERP personal Video PAT. `CVS_ERP_PERSONAL_TOKEN_ID` holds one PAT ID, or several separated
+ * by commas so each ERP environment's bridge (dev, prod) has its own credential for the same reserved account and workspace.
+ */
+export function isErpPersonalTokenId(tokenId: string | null | undefined): boolean {
+  if (!tokenId) return false;
+  return (process.env.CVS_ERP_PERSONAL_TOKEN_ID ?? '').split(',').some((id) => id.trim() === tokenId);
+}
+
 async function lookup(token: string): Promise<(RequestSession & { agent: AgentInfo }) | string> {
   const pat = PAT.exec(token);
   if (pat) {
@@ -337,7 +346,7 @@ async function connection(where: string, params: unknown[], q: Queryable = pool)
   if (r.banned) return 'banned';
   if (r.must_change_password) return 'password_change_required';
   const personalPat = r.id === ERP_PERSONAL_USER && r.workspace_id === ERP_PERSONAL_WORKSPACE &&
-    r.kind === 'pat' && r.token_id === process.env.CVS_ERP_PERSONAL_TOKEN_ID &&
+    r.kind === 'pat' && isErpPersonalTokenId(r.token_id) &&
     r.role === 'member' && r.system === false && r.read_only === false;
   if (r.id === ERP_PERSONAL_USER && !personalPat) return 'workspace';
   const workspace = await resolveWorkspace(r.id, r.workspace_id, null, q, personalPat);

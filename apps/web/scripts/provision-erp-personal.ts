@@ -6,14 +6,14 @@ import { newPat } from '../src/lib/agent-access';
 import { pool } from '../src/lib/auth';
 
 const { values } = parseArgs({
-  options: { out: { type: 'string' }, rotate: { type: 'boolean' }, revoke: { type: 'string' } },
+  options: { out: { type: 'string' }, rotate: { type: 'boolean' }, add: { type: 'boolean' }, label: { type: 'string' }, revoke: { type: 'string' } },
 });
 const email = 'erp-personal-video@service.invalid';
 const name = 'ERP Personal Video';
 
 async function provision() {
   if (values.revoke) {
-    if (values.out || values.rotate || !/^[A-Za-z0-9]{12}$/.test(values.revoke)) throw new Error('Use --revoke with one PAT ID');
+    if (values.out || values.rotate || values.add || values.label || !/^[A-Za-z0-9]{12}$/.test(values.revoke)) throw new Error('Use --revoke with one PAT ID');
     await pool.query(
       `update api_tokens set revoked_at = coalesce(revoked_at, now())
         where id = $1 and user_id = $2 and workspace_id = $3 and kind = 'pat'`,
@@ -22,6 +22,8 @@ async function provision() {
     return;
   }
   if (!values.out) throw new Error('Use --out with a new private credential file');
+  if (values.label !== undefined && !/^[A-Za-z0-9 ._-]{1,40}$/.test(values.label)) throw new Error('Use --label with up to 40 letters, digits, spaces, dots, dashes or underscores');
+  const tokenName = values.label ? `${name} (${values.label})` : name;
   const output = await open(values.out, 'wx', 0o600);
   const pat = newPat();
   try {
@@ -51,11 +53,11 @@ async function provision() {
            and (expires_at is null or expires_at > now()) limit 1`,
         [ERP_PERSONAL_USER, ERP_PERSONAL_WORKSPACE],
       );
-      if (active.rowCount && !values.rotate) throw new Error('A credential already exists. Use --rotate to make a replacement');
+      if (active.rowCount && !values.rotate && !values.add) throw new Error('A credential already exists. Use --rotate to make a replacement or --add for another ERP environment');
       await tx.query(
         `insert into api_tokens (id, user_id, workspace_id, kind, name, secret_hash)
          values ($1, $2, $3, 'pat', $4, $5)`,
-        [pat.id, ERP_PERSONAL_USER, ERP_PERSONAL_WORKSPACE, name, pat.hash],
+        [pat.id, ERP_PERSONAL_USER, ERP_PERSONAL_WORKSPACE, tokenName, pat.hash],
       );
       await output.writeFile(`VIDEO_PERSONAL_API_TOKEN=${pat.token}\n`);
     });
