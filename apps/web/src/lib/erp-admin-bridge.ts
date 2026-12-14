@@ -8,7 +8,7 @@ const HEADER = 'x-cvs-erp-admin';
 export const ERP_ADMIN_BRIDGE_USER_ID = 'svc_erp_video_admin_bridge';
 export const isErpAdminBridgeUser = (id: string) => id === ERP_ADMIN_BRIDGE_USER_ID;
 const ID = '[A-Za-z0-9_-]{1,80}';
-/** The fields of the admin writes ERP may send (ERP item 80, Seller's Quản trị Video): nothing else is read from the body, so a write cannot reach the Vertex accounts, the BytePlus pack, a ref or a user. */
+/** The fields of the admin writes ERP may send (ERP item 80, the Video admin pages in Seller): nothing else is read from the body, so a write cannot reach the Vertex accounts, the BytePlus pack, a ref or a user. */
 const SETTINGS_FIELDS = ['monthlyCapUsd', 'featuresMonthlyCapUsd', 'memberDailyUsdCap', 'memberMonthlyUsdCap', 'balanceWarningUsd', 'memberDailyClipCap', 'memberDailyAnalysisCap', 'featureCaps', 'models'] as const;
 const allowed: [readonly string[], RegExp, (readonly string[])?][] = [
   [['GET', 'POST'], /^\/api\/admin\/apps$/],
