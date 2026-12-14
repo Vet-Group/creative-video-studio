@@ -74,6 +74,16 @@ describe('ERP administrative bridge', () => {
     for (const path of ['/api/library/zip?ids=a', '/api/library/boards']) expect((await erpAdminActor(signed('GET', path), admin, now) as Response).status).toBe(403);
   });
 
+  it('accepts the signed administrator on the read-only Admin pages ERP shows', async () => {
+    config();
+    for (const path of ['/api/admin/costs?from=2026-12-01&to=2026-12-13&real=0', '/api/admin/report?week=2026-12-07', '/api/admin/queues', '/api/admin/audit?offset=50&limit=50&action=team.create']) {
+      expect(await erpAdminActor(signed('GET', path), admin, now)).toBe('sales.system@vet.test');
+      expect((await erpAdminActor(signed('POST', path, '{}'), admin, now) as Response).status).toBe(403);
+    }
+    for (const path of ['/api/admin/costs/detail', '/api/admin/costs/balances', '/api/admin/costs/adjustments', '/api/admin/report/csv?week=2026-12-07', '/api/admin/usage'])
+      expect((await erpAdminActor(signed('GET', path), admin, now) as Response).status).toBe(403);
+  });
+
   it.each(['/api/jobs', '/api/mcp', '/api/admin/users', '/api/admin/workspaces', '/api/admin/apps%2Fextra'])('denies the PAT outside its routes (%s)', async (path) => {
     config();
     expect((await erpAdminActor(signed('GET', path), admin, now) as Response).status).toBe(403);
