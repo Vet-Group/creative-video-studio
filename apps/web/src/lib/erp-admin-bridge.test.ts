@@ -84,6 +84,16 @@ describe('ERP administrative bridge', () => {
       expect((await erpAdminActor(signed('GET', path), admin, now) as Response).status).toBe(403);
   });
 
+  it('accepts the signed administrator on the store list and the ERP store code, and nowhere else on stores', async () => {
+    config();
+    expect(await erpAdminActor(signed('GET', '/api/admin/stores?includeHidden=1'), admin, now)).toBe('sales.system@vet.test');
+    expect(await erpAdminActor(signed('PUT', '/api/admin/stores/s1/erp-code', '{"erpCode":"A"}'), admin, now)).toBe('sales.system@vet.test');
+    expect(await erpAdminActor(signed('DELETE', '/api/admin/stores/s1/erp-code'), admin, now)).toBe('sales.system@vet.test');
+    const refused = [['POST', '/api/admin/stores'], ['PATCH', '/api/admin/stores/s1'], ['DELETE', '/api/admin/stores/s1'], ['GET', '/api/admin/stores/s1/erp-code'],
+      ['PUT', '/api/admin/stores'], ['PUT', '/api/admin/stores/s1/erp-code/x'], ['PUT', '/api/admin/stores/a%2Fb/erp-code']] as const;
+    for (const [method, path] of refused) expect((await erpAdminActor(signed(method, path), admin, now) as Response).status, `${method} ${path}`).toBe(403);
+  });
+
   it.each(['/api/jobs', '/api/mcp', '/api/admin/users', '/api/admin/workspaces', '/api/admin/apps%2Fextra'])('denies the PAT outside its routes (%s)', async (path) => {
     config();
     expect((await erpAdminActor(signed('GET', path), admin, now) as Response).status).toBe(403);
