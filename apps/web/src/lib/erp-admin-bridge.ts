@@ -8,7 +8,9 @@ const HEADER = 'x-cvs-erp-admin';
 export const ERP_ADMIN_BRIDGE_USER_ID = 'svc_erp_video_admin_bridge';
 export const isErpAdminBridgeUser = (id: string) => id === ERP_ADMIN_BRIDGE_USER_ID;
 const ID = '[A-Za-z0-9_-]{1,80}';
-const allowed: [readonly string[], RegExp][] = [
+/** The fields of the admin writes ERP may send (ERP item 80, the Video admin pages in Seller): nothing else is read from the body, so a write cannot reach the Vertex accounts, the BytePlus pack, a ref or a user. */
+const SETTINGS_FIELDS = ['monthlyCapUsd', 'featuresMonthlyCapUsd', 'memberDailyUsdCap', 'memberMonthlyUsdCap', 'balanceWarningUsd', 'memberDailyClipCap', 'memberDailyAnalysisCap', 'featureCaps', 'models'] as const;
+const allowed: [readonly string[], RegExp, (readonly string[])?][] = [
   [['GET', 'POST'], /^\/api\/admin\/apps$/],
   [['PATCH'], new RegExp(`^/api/admin/apps/${ID}$`)],
   [['GET', 'POST'], /^\/api\/admin\/teams$/],
@@ -27,6 +29,12 @@ const allowed: [readonly string[], RegExp][] = [
   // Seller's store-code screen (ERP 14/12/2026): list the stores and link or unlink one ERP store code. Never create, rename or delete a store.
   [['GET'], /^\/api\/admin\/stores$/],
   [['PUT', 'DELETE'], new RegExp(`^/api/admin/stores/${ID}/erp-code$`)],
+  // Seller's four Video admin writes (ERP 14/12/2026), each with a fixed set of body fields: the caps, feature caps and model switches of Settings; a cost adjustment;
+  // closing a past month (it mails the Lark recipients); a feedback status or note. Never users (DENY_ALL), Vertex accounts, the BytePlus pack, invoices, rates, reopening a month or impersonation.
+  [['PUT'], /^\/api\/admin\/settings$/, SETTINGS_FIELDS],
+  [['POST'], /^\/api\/admin\/costs\/adjustments$/, ['month', 'usd', 'note']],
+  [['POST'], /^\/api\/admin\/billing\/close$/, ['month']],
+  [['PATCH'], new RegExp(`^/api/admin/feedback/${ID}$`), ['status', 'adminNote']],
 ];
 const EVENT = /^(\d{10}) ([A-Za-z0-9_-]{1,320}) ([a-f0-9]{64})$/;
 const MAX_BYTES = 1_000_000; // Same bound as agentGate's confirmed request body.
@@ -45,8 +53,9 @@ export async function erpAdminActor(request: Request, session: RequestSession, n
   const url = new URL(request.url);
   if (!dedicatedUser || !configuredToken || !key || !/^[a-f0-9]{64}$/.test(key) || !session.agent || session.agent.kind !== 'pat' || session.agent.via !== 'bearer' ||
       session.user.role !== 'admin' ||
-      session.workspace?.workspaceId !== COMPANY_WORKSPACE_ID || request.headers.has('cookie') ||
-      !allowed.some(([methods, path]) => methods.includes(request.method) && path.test(url.pathname))) return deny();
+      session.workspace?.workspaceId !== COMPANY_WORKSPACE_ID || request.headers.has('cookie')) return deny();
+  const route = allowed.find(([methods, path]) => methods.includes(request.method) && path.test(url.pathname));
+  if (!route) return deny();
   const event = EVENT.exec(header ?? '');
   if (!event) return deny();
   const [, timestamp = '', encoded = '', signature = ''] = event;
@@ -71,7 +80,20 @@ export async function erpAdminActor(request: Request, session: RequestSession, n
       reader.releaseLock();
     }
   }
-  const hash = createHash('sha256').update(Buffer.concat(parts, length)).digest('hex');
+  const raw = Buffer.concat(parts, length);
+  const fields = route[2];
+  if (fields) {
+    let sent: unknown;
+    try {
+      sent = JSON.parse(raw.toString('utf8'));
+    } catch {
+      return deny();
+    }
+    if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return deny();
+    const names = Object.keys(sent);
+    if (!names.length || names.some((name) => !fields.includes(name))) return deny();
+  }
+  const hash = createHash('sha256').update(raw).digest('hex');
   const expected = createHmac('sha256', Buffer.from(key, 'hex'))
     .update([timestamp, encoded, request.method, url.pathname + url.search, hash].join('\n')).digest();
   if (!timingSafeEqual(expected, Buffer.from(signature, 'hex'))) return deny();

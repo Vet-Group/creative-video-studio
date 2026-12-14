@@ -107,6 +107,41 @@ describe('ERP administrative bridge', () => {
     expect(agentDenied('GET', '/api/admin/users')).toBe(true);
   });
 
+  it('accepts the four Video admin writes ERP makes, each only with its own body fields', async () => {
+    config();
+    const writes: [string, string, Record<string, unknown>][] = [
+      ['PUT', '/api/admin/settings', { monthlyCapUsd: '100.0000', memberDailyClipCap: 20, featureCaps: [{ feature: 'storyboard', monthlyUsd: '5.0000' }], models: [{ id: 'm1', enabled: false }] }],
+      ['POST', '/api/admin/costs/adjustments', { month: '2026-11', usd: '0.0001', note: 'kiểm' }],
+      ['POST', '/api/admin/billing/close', { month: '2026-11' }],
+      ['PATCH', '/api/admin/feedback/f1', { status: 'reviewing', adminNote: null }],
+    ];
+    for (const [method, path, body] of writes) expect(await erpAdminActor(signed(method, path, JSON.stringify(body)), admin, now), `${method} ${path}`).toBe('sales.system@vet.test');
+    const refusedBodies: [string, string, string][] = [
+      ['PUT', '/api/admin/settings', '{"vertexAccounts":[]}'],
+      ['PUT', '/api/admin/settings', '{"byteplusPack":{"totalTokens":1}}'],
+      ['PUT', '/api/admin/settings', '{"monthlyCapUsd":"1.0000","vertexAccounts":[]}'],
+      ['PUT', '/api/admin/settings', '{}'],
+      ['PUT', '/api/admin/settings', '[]'],
+      ['PUT', '/api/admin/settings', 'not json'],
+      ['POST', '/api/admin/costs/adjustments', '{"month":"2026-11","usd":"1","note":"x","ref":"manual-1"}'],
+      ['POST', '/api/admin/billing/close', '{"month":"2026-11","reopen":true}'],
+      ['PATCH', '/api/admin/feedback/f1', '{"status":"done","userId":"u1"}'],
+      ['PATCH', '/api/admin/feedback/f1', '{}'],
+    ];
+    for (const [method, path, body] of refusedBodies) expect((await erpAdminActor(signed(method, path, body), admin, now) as Response).status, `${method} ${path} ${body}`).toBe(403);
+    // Only the listed method on each path: reopening a month, invoices, rates, users and impersonation stay closed.
+    const refused = [['DELETE', '/api/admin/billing/close'], ['PUT', '/api/admin/billing/close'], ['POST', '/api/admin/settings'], ['PATCH', '/api/admin/settings'], ['PUT', '/api/admin/costs/adjustments'],
+      ['DELETE', '/api/admin/feedback/f1'], ['PUT', '/api/admin/feedback/f1'], ['PUT', '/api/admin/invoices'], ['PUT', '/api/admin/rates/2026-12'], ['PATCH', '/api/admin/users/u1'],
+      ['POST', '/api/admin/users/u1/impersonate'], ['PATCH', '/api/admin/feedback/a%2Fb'], ['PATCH', '/api/admin/feedback/f1/x']] as const;
+    for (const [method, path] of refused) expect((await erpAdminActor(signed(method, path, '{"status":"done"}'), admin, now) as Response).status, `${method} ${path}`).toBe(403);
+    // guard() runs the agent deny set first: none of the four writes may hide behind it, and users still do.
+    for (const [method, path] of writes.map(([m, p]) => [m, p] as const)) {
+      expect(agentBadPath(path), `bad path ${path}`).toBe(false);
+      expect(agentDenied(method, path), `agent deny set ${method} ${path}`).toBe(false);
+    }
+    for (const [method, path] of [['PATCH', '/api/admin/users/u1'], ['POST', '/api/admin/users/u1/impersonate'], ['GET', '/api/admin/users']] as const) expect(agentDenied(method, path), `${method} ${path}`).toBe(true);
+  });
+
   it('accepts the signed administrator on the store list and the ERP store code, and nowhere else on stores', async () => {
     config();
     expect(await erpAdminActor(signed('GET', '/api/admin/stores?includeHidden=1'), admin, now)).toBe('sales.system@vet.test');
