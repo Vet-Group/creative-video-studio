@@ -2,6 +2,12 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { COMPANY_WORKSPACE_ID } from '@cvs/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ERP_ADMIN_BRIDGE_USER_ID, erpAdminActor } from './erp-admin-bridge';
+
+// agent-access builds the database pool on import, which connects only when asked: a placeholder URL is enough to read its deny set here.
+process.env.DATABASE_URL ??= 'postgres://placeholder@127.0.0.1:1/placeholder';
+process.env.BETTER_AUTH_SECRET ??= 'a'.repeat(64);
+process.env.APP_URL ??= 'http://localhost';
+const { agentBadPath, agentDenied } = await import('./agent-access');
 import type { RequestSession } from './session';
 
 const now = 1_800_000_000_000;
@@ -80,20 +86,25 @@ describe('ERP administrative bridge', () => {
       expect(await erpAdminActor(signed('GET', path), admin, now)).toBe('sales.system@vet.test');
       expect((await erpAdminActor(signed('POST', path, '{}'), admin, now) as Response).status).toBe(403);
     }
-    for (const path of ['/api/admin/costs/adjustments', '/api/admin/costs/rates', '/api/admin/invoices', '/api/admin/rates/2026-12', '/api/admin/billing/close', '/api/admin/feedback/f1', '/api/admin/users/u1', '/api/admin/users/u1/impersonate', '/api/admin/costs/detail/x', '/api/admin/usage/csv/x'])
+    for (const path of ['/api/admin/costs/adjustments', '/api/admin/costs/jobs?month=2026-12', '/api/admin/costs/rates', '/api/admin/invoices', '/api/admin/rates/2026-12', '/api/admin/billing/close', '/api/admin/feedback/f1', '/api/admin/users', '/api/admin/users/u1', '/api/admin/users/u1/impersonate', '/api/admin/costs/detail/x', '/api/admin/usage/csv/x'])
       expect((await erpAdminActor(signed('GET', path), admin, now) as Response).status).toBe(403);
   });
 
   it('accepts the signed administrator on the other read-only Admin pages, with GET only', async () => {
     config();
-    const reads = ['/api/admin/overview', '/api/admin/ratings', '/api/admin/users', '/api/admin/workspaces', '/api/admin/settings', '/api/admin/usage?from=2026-12-01&to=2026-12-13&real=0',
+    const reads = ['/api/admin/overview', '/api/admin/ratings', '/api/admin/workspaces', '/api/admin/settings', '/api/admin/usage?from=2026-12-01&to=2026-12-13&real=0',
       '/api/admin/usage/csv?from=2026-12-01&to=2026-12-13', '/api/admin/costs/detail?month=2026-12', '/api/admin/costs/balances', '/api/admin/costs/vertex?month=2026-12',
-      '/api/admin/costs/jobs?month=2026-12&by=user&id=u1', '/api/admin/costs/summary?month=2026-12', '/api/admin/billing?month=2026-12', '/api/admin/billing/csv?month=2026-12&part=summary',
+      '/api/admin/costs/summary?month=2026-12', '/api/admin/billing?month=2026-12', '/api/admin/billing/csv?month=2026-12&part=summary',
       '/api/admin/report/csv?week=2026-12-07', '/api/feedback?kind=bug&status=new&sort=top'];
     for (const path of reads) {
       expect(await erpAdminActor(signed('GET', path), admin, now), path).toBe('sales.system@vet.test');
       for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) expect((await erpAdminActor(signed(method, path, '{}'), admin, now) as Response).status, `${method} ${path}`).toBe(403);
+      for (const method of ['HEAD', 'OPTIONS']) expect((await erpAdminActor(signed(method, path), admin, now) as Response).status, `${method} ${path}`).toBe(403);
+      // What guard() would say to an agent: its deny set (DENY_ALL, bad paths) must not hide a page the bridge lists.
+      expect(agentBadPath(path.split('?')[0]!), `bad path ${path}`).toBe(false);
+      expect(agentDenied('GET', path.split('?')[0]!), `agent deny set ${path}`).toBe(false);
     }
+    expect(agentDenied('GET', '/api/admin/users')).toBe(true);
   });
 
   it('accepts the signed administrator on the store list and the ERP store code, and nowhere else on stores', async () => {
