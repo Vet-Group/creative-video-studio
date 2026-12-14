@@ -97,6 +97,22 @@ test('reconciles the final cost after a completed clip is deleted', async () => 
   expect((await listJobs(new Request(`${path}?mine=1&personal=1&settle=1`, { headers }))).status).toBe(400);
 });
 
+test('admits every PAT of a comma-separated designation (one per ERP environment) and nothing else', async () => {
+  const designated = process.env.CVS_ERP_PERSONAL_TOKEN_ID;
+  try {
+    process.env.CVS_ERP_PERSONAL_TOKEN_ID = ` ${pat.id}, ${alternate.id} ,`;
+    expect((await ready(request(pat.token))).status).toBe(204);
+    expect((await ready(request(alternate.token))).status).toBe(204);
+    failHits.clear();
+    expect((await guard(request(ordinary.token), 'member')).error?.status).toBe(401);
+    process.env.CVS_ERP_PERSONAL_TOKEN_ID = ' , ';
+    failHits.clear();
+    expect((await guard(request(pat.token), 'member')).error?.status).toBe(401);
+  } finally {
+    process.env.CVS_ERP_PERSONAL_TOKEN_ID = designated;
+  }
+});
+
 test('admits only the designated member PAT while all workspace invariants hold', async () => {
   expect((await ready(request(pat.token))).status).toBe(204);
   const refused = async (secret: string) => {

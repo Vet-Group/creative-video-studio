@@ -1,6 +1,6 @@
 import type { Queryable } from '@cvs/core/ledger';
 import { COMPANY_WORKSPACE_ID, ERP_PERSONAL_USER, ERP_PERSONAL_WORKSPACE } from '@cvs/db';
-import { type AgentInfo, agentBadPath, agentDenied, agentGate, agentRefused, agentSession } from './agent-access';
+import { type AgentInfo, agentBadPath, agentDenied, agentGate, agentRefused, agentSession, isErpPersonalTokenId } from './agent-access';
 import { auth, pool, type Session } from './auth';
 import { isErpAdminBridgeUser } from './erp-admin-bridge';
 
@@ -123,7 +123,7 @@ export async function guard(request: Request, role: 'member' | 'editor' | 'admin
     if (session.user.id !== ERP_PERSONAL_USER || workspace.workspaceId !== ERP_PERSONAL_WORKSPACE ||
         workspace.workspaceRole !== 'member' || session.user.role !== 'member' || session.user.system ||
         !connection || connection.readOnly || connection.via !== 'bearer' || connection.kind !== 'pat' ||
-        connection.tokenId !== process.env.CVS_ERP_PERSONAL_TOKEN_ID) {
+        !isErpPersonalTokenId(connection.tokenId)) {
       return { error: Response.json({ error: 'erp_personal_workspace_unavailable' }, { status: 403 }) };
     }
   }
