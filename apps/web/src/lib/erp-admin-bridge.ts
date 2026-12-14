@@ -19,6 +19,11 @@ const allowed: [readonly string[], RegExp][] = [
   [['GET'], /^\/api\/library$/],
   // The Admin pages ERP shows in its Video admin screen (ERP item 77): Costs, the weekly report, Queues and the audit log; read only.
   [['GET'], /^\/api\/admin\/(costs|report|queues|audit)$/],
+  // The rest of the read-only Admin pages (ERP item 80): overview, ratings, users, workspaces, settings, usage, detailed costs, billing, their CSV and the feedback board.
+  // Only GET. Never adjustments, invoices, rates, closing a month, settings, users, workspaces, feedback triage or impersonation.
+  [['GET'], /^\/api\/admin\/(overview|ratings|users|workspaces|settings|usage|usage\/csv|billing|billing\/csv|report\/csv)$/],
+  [['GET'], /^\/api\/admin\/costs\/(detail|balances|vertex|jobs|summary)$/],
+  [['GET'], /^\/api\/feedback$/],
   // Seller's store-code screen (ERP 14/12/2026): list the stores and link or unlink one ERP store code. Never create, rename or delete a store.
   [['GET'], /^\/api\/admin\/stores$/],
   [['PUT', 'DELETE'], new RegExp(`^/api/admin/stores/${ID}/erp-code$`)],

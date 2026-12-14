@@ -80,8 +80,20 @@ describe('ERP administrative bridge', () => {
       expect(await erpAdminActor(signed('GET', path), admin, now)).toBe('sales.system@vet.test');
       expect((await erpAdminActor(signed('POST', path, '{}'), admin, now) as Response).status).toBe(403);
     }
-    for (const path of ['/api/admin/costs/detail', '/api/admin/costs/balances', '/api/admin/costs/adjustments', '/api/admin/report/csv?week=2026-12-07', '/api/admin/usage'])
+    for (const path of ['/api/admin/costs/adjustments', '/api/admin/costs/rates', '/api/admin/invoices', '/api/admin/rates/2026-12', '/api/admin/billing/close', '/api/admin/feedback/f1', '/api/admin/users/u1', '/api/admin/users/u1/impersonate', '/api/admin/costs/detail/x', '/api/admin/usage/csv/x'])
       expect((await erpAdminActor(signed('GET', path), admin, now) as Response).status).toBe(403);
+  });
+
+  it('accepts the signed administrator on the other read-only Admin pages, with GET only', async () => {
+    config();
+    const reads = ['/api/admin/overview', '/api/admin/ratings', '/api/admin/users', '/api/admin/workspaces', '/api/admin/settings', '/api/admin/usage?from=2026-12-01&to=2026-12-13&real=0',
+      '/api/admin/usage/csv?from=2026-12-01&to=2026-12-13', '/api/admin/costs/detail?month=2026-12', '/api/admin/costs/balances', '/api/admin/costs/vertex?month=2026-12',
+      '/api/admin/costs/jobs?month=2026-12&by=user&id=u1', '/api/admin/costs/summary?month=2026-12', '/api/admin/billing?month=2026-12', '/api/admin/billing/csv?month=2026-12&part=summary',
+      '/api/admin/report/csv?week=2026-12-07', '/api/feedback?kind=bug&status=new&sort=top'];
+    for (const path of reads) {
+      expect(await erpAdminActor(signed('GET', path), admin, now), path).toBe('sales.system@vet.test');
+      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) expect((await erpAdminActor(signed(method, path, '{}'), admin, now) as Response).status, `${method} ${path}`).toBe(403);
+    }
   });
 
   it('accepts the signed administrator on the store list and the ERP store code, and nowhere else on stores', async () => {
@@ -94,7 +106,7 @@ describe('ERP administrative bridge', () => {
     for (const [method, path] of refused) expect((await erpAdminActor(signed(method, path), admin, now) as Response).status, `${method} ${path}`).toBe(403);
   });
 
-  it.each(['/api/jobs', '/api/mcp', '/api/admin/users', '/api/admin/workspaces', '/api/admin/apps%2Fextra'])('denies the PAT outside its routes (%s)', async (path) => {
+  it.each(['/api/jobs', '/api/mcp', '/api/admin/users/u1', '/api/admin/workspaces/w1', '/api/admin/apps%2Fextra'])('denies the PAT outside its routes (%s)', async (path) => {
     config();
     expect((await erpAdminActor(signed('GET', path), admin, now) as Response).status).toBe(403);
   });
