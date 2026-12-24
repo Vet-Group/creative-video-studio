@@ -140,8 +140,8 @@ describe('toAppConfig', () => {
   });
 
   test('makes a card of an image: its still, and the resolution and thinking it runs with', () => {
-    const app = toAppConfig({ ...row, feature: 'image', durationS: 0, params: { resolution: '2K', thinking: 'high' }, posterAssetId: null }, ['m']);
-    expect(app.custom).toMatchObject({ resolution: '2K', thinking: 'high', art: { video: null, poster: '/api/assets/out-1/thumb' } });
+    const app = toAppConfig({ ...row, feature: 'image', durationS: 0, params: { resolution: '2K', quality: 'low', thinking: 'high' }, posterAssetId: null }, ['m']);
+    expect(app.custom).toMatchObject({ resolution: '2K', quality: 'low', thinking: 'high', art: { video: null, poster: '/api/assets/out-1/thumb' } });
   });
 
   test('carries no prompt', () => {

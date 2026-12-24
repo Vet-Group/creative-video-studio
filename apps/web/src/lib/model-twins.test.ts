@@ -15,3 +15,9 @@ test('prices a rerun on MiniMax H3 Reference with its reference image fee, or th
   const job = (inputs: number) => ({ feature: 'video', params: {}, duration_s: 5, inputs });
   expect([twinEstimate(h3, job(2)), twinEstimate(h3, job(4))]).toEqual(['0.4000', '0.4640']);
 });
+
+test('prices a rerun on a twin at the quality the job named, as POST /api/jobs does', () => {
+  const gpt = { ...twin, endpoint: 'openai/gpt-image-2.5/flare/edit', image_prices: { '1K': '0.065' } };
+  const job = (params: Record<string, string>) => ({ feature: 'image', params: { resolution: '1K', ...params }, duration_s: 0, inputs: 1 });
+  expect([twinEstimate(gpt, job({})), twinEstimate(gpt, job({ quality: 'auto' }))]).toEqual(['0.0650', '0.2231']);
+});

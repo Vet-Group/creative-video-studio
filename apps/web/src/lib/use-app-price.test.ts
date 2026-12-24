@@ -3,8 +3,8 @@ import { expect, test } from 'vitest';
 import { appPrice } from './use-app-price';
 
 const video = (id: string, usd: string, audio: string | null = null) => ({ id, label: id, estimateUsd: usd, audioEstimateUsd: audio });
-const image = (id: string, prices: Record<string, string>, thinkingPrices: Record<string, Record<string, string>> = {}) =>
-  ({ id, label: id, resolutions: Object.keys(prices), prices, thinkingPrices }) as unknown as ImageModel;
+const image = (id: string, prices: Record<string, string>, thinkingPrices: Record<string, Record<string, string>> = {}, qualityPrices: Record<string, Record<string, string>> = {}) =>
+  ({ id, label: id, resolutions: Object.keys(prices), prices, thinkingPrices, qualityPrices }) as unknown as ImageModel;
 
 test('a video app is priced by the row of its pair the list offers, the dearer twin too, with the audio price when its audio is on', () => {
   const pair = { modelIds: ['tw-cheap', 'tw-dear'] };
@@ -20,4 +20,10 @@ test('an image app is priced at its resolution and thinking level, and an unpric
   expect(appPrice('image', [m], { modelIds: ['img'], resolution: '2K' })).toEqual({ label: 'img', usd: '0.3000' });
   expect(appPrice('image', [m], { modelIds: ['img'], resolution: '2K', thinking: 'high' })).toEqual({ label: 'img', usd: '0.4000' });
   expect(appPrice('image', [m], { modelIds: ['img'], resolution: '4K' })).toBeNull();
+});
+
+test('an image app saved with a quality that has its own price shows that price, and the row’s price at another quality', () => {
+  const m = image('gpt', { '1K': '0.0650' }, {}, { auto: { '1K': '0.2231' } });
+  expect(appPrice('image', [m], { modelIds: ['gpt'], resolution: '1K', quality: 'auto' })).toEqual({ label: 'gpt', usd: '0.2231' });
+  expect(appPrice('image', [m], { modelIds: ['gpt'], resolution: '1K', quality: 'high' })).toEqual({ label: 'gpt', usd: '0.0650' });
 });

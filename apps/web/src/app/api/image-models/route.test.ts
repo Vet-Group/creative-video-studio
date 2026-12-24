@@ -60,10 +60,10 @@ describe('GET /api/image-models', () => {
   test('lists the enabled image models of a feature, by label, with ratios, resolutions, prices, the image limit and the thinking levels with their prices (a level without its own at image_prices)', async () => {
     const unscored = { passRate: null, reliability: 1, score: 50, passes: 0, total: 0, recommended: false }; // equal scores: no badge
     expect(await list('image')).toEqual([
-      { id: 't-image', label: 'A image only', provider: 'fal', isMock: false, ratios: ['auto'], resolutions: ['1K'], prices: { '1K': '0.0400' }, maxImages: 2, maxPromptChars: 2000, textToImage: true, thinking: [], thinkingPrices: {}, isNew: true, creditUsd: null, creditShown: false, typicalSec: null, ...unscored }, // its endpoint has a text-to-image twin
+      { id: 't-image', label: 'A image only', provider: 'fal', isMock: false, ratios: ['auto'], resolutions: ['1K'], prices: { '1K': '0.0400' }, maxImages: 2, maxPromptChars: 2000, textToImage: true, thinking: [], thinkingPrices: {}, qualityPrices: {}, isNew: true, creditUsd: null, creditShown: false, typicalSec: null, ...unscored }, // its endpoint has a text-to-image twin
       { id: 't-both', label: 'B both', provider: 'fal', isMock: false, ratios: ['auto', '1:1'], resolutions: ['1K', '2K'], prices: { '1K': '0.1500', '2K': '0.3000' }, maxImages: 4, maxPromptChars: 5000, textToImage: false, thinking: ['minimal', 'medium', 'high'],
-        thinkingPrices: { minimal: { '1K': '0.1500', '2K': '0.3000' }, medium: { '1K': '0.1500', '2K': '0.3000' }, high: { '1K': '0.2318', '2K': '0.3940' } }, isNew: true, creditUsd: null, creditShown: false, typicalSec: null, ...unscored }, // 50000 in its schema, under the ceiling
-      { id: 't-mock', label: 'D mock', provider: 'mock', isMock: true, ratios: ['auto', '3:4'], resolutions: ['1K'], prices: { '1K': '0.0000' }, maxImages: 4, maxPromptChars: 4096, textToImage: true, thinking: [], thinkingPrices: {}, isNew: true, creditUsd: null, creditShown: false, typicalSec: null, ...unscored },
+        thinkingPrices: { minimal: { '1K': '0.1500', '2K': '0.3000' }, medium: { '1K': '0.1500', '2K': '0.3000' }, high: { '1K': '0.2318', '2K': '0.3940' } }, qualityPrices: {}, isNew: true, creditUsd: null, creditShown: false, typicalSec: null, ...unscored }, // 50000 in its schema, under the ceiling
+      { id: 't-mock', label: 'D mock', provider: 'mock', isMock: true, ratios: ['auto', '3:4'], resolutions: ['1K'], prices: { '1K': '0.0000' }, maxImages: 4, maxPromptChars: 4096, textToImage: true, thinking: [], thinkingPrices: {}, qualityPrices: {}, isNew: true, creditUsd: null, creditShown: false, typicalSec: null, ...unscored },
     ]);
     expect((await list('try_on')).map((m) => m.id)).toEqual(['t-both', 't-tryon', 't-mock']);
   });
@@ -161,6 +161,19 @@ describe('GET /api/image-models', () => {
 
   test('answers an empty list for a feature no enabled model offers', async () => {
     expect(await list('reframe')).toEqual([]);
+  });
+
+  test('gives GPT Image 2.5 a price per quality, and a model without one an empty list', async () => {
+    await setEnabled('gpt-image-2.5-flare', true);
+    await setEnabled('nano-banana-pro', true);
+    try {
+      const models = (await list('image')) as (Model & { qualityPrices: Record<string, Record<string, string>> })[];
+      expect(models.find((m) => m.id === 'gpt-image-2.5-flare')).toMatchObject({ prices: { '1K': '0.0650' }, qualityPrices: { low: { '1K': '0.0182' }, medium: { '1K': '0.0255' }, auto: { '1K': '0.2231' } } });
+      expect(models.find((m) => m.id === 'nano-banana-pro')!.qualityPrices).toEqual({});
+    } finally {
+      await setEnabled('gpt-image-2.5-flare', false);
+      await setEnabled('nano-banana-pro', false);
+    }
   });
 
   test('shows a seeded model only once an Admin has enabled it', async () => {

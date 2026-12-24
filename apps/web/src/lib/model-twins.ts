@@ -187,7 +187,7 @@ export function twinEstimate(
   job: { feature: string; params: Record<string, string>; duration_s: number; inputs: number },
 ): string | null {
   if (job.params.resolution !== undefined) {
-    const prices = imagePricesFor({ ...twin, image_prices: twin.image_prices ?? {} }, job.params.thinking);
+    const prices = imagePricesFor({ ...twin, image_prices: twin.image_prices ?? {} }, job.params.thinking, job.params.quality);
     return Object.hasOwn(prices, job.params.resolution) ? ((Number(prices[job.params.resolution]) + extraInputUsd(twin.endpoint, job.inputs)) * callsPerJob(job.feature)).toFixed(4) : null;
   }
   const perSecond = twin.usd_per_second === null ? undefined : usdPerSecondFor({ endpoint: twin.endpoint, usdPerSecond: twin.usd_per_second }, job.params.audio);
