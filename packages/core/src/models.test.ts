@@ -100,7 +100,7 @@ test('an image job is priced at its thinking level, the default (first) level wh
 
 describe('Nano Banana 2.1 input images (1,120 tokens each, read 2026-11-20)', () => {
   test("Try On's 14 photos add 13 input images to the estimate on fal and on Vertex; one image adds nothing, and Pro adds nothing", () => {
-    expect([extraInputUsd('google/nano-banana-2.1/edit', 14), extraInputUsd('gemini-nano-banana-2.1', 14), extraInputUsd('bytedance/seedream/v5/pro/edit', 4)]).toEqual([0.0257, 0.0218, 0.0135]);
+    expect([extraInputUsd('google/nano-banana-2.1/edit', 14), extraInputUsd('gemini-nano-banana-2.1', 14), extraInputUsd('bytedance/seedream/v5/pro/edit', 4), extraInputUsd('google/nano-banana-3/edit', 14), extraInputUsd('gemini-nano-banana-3', 14)]).toEqual([0.0257, 0.0218, 0.0135, 0.0257, 0.0218]);
     expect([extraInputUsd('google/nano-banana-2.1/edit', 1), extraInputUsd('fal-ai/nano-banana-pro/edit', 14)]).toEqual([0, 0]);
   });
 });

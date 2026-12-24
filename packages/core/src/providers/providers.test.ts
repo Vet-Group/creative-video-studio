@@ -93,6 +93,8 @@ describe('fal', () => {
     // Each Minimax row asks for its own resolution: the 480P and 1080P rows share the endpoint at their own price.
     expect(await body('minimax/h3-max/reference-to-video', undefined, '1080p')).toMatchObject({ resolution: '1080P' });
     expect(await body('minimax/h3-max/image-to-video', undefined, '480p')).toMatchObject({ resolution: '480P' });
+    // PixVerse V7 has no ratio field either and names its sound switch its own way; 720p is the row's price.
+    expect(await body('pixverse/v7/image-to-video')).toEqual({ prompt: 'put image 1 on image 2', image_url: 'https://img/1.jpg', duration: 5, resolution: '720p', generate_audio_switch: false });
     expect(await body('minimax/h3-max-turbo/image-to-video', undefined, '480p')).toEqual({ prompt: 'put image 1 on image 2', image_url: 'https://img/1.jpg', duration: 5, resolution: '480P', prompt_expansion_mode: 'balanced' });
     expect(await body('minimax/h3-max-turbo/image-to-video', undefined, '1080p')).toMatchObject({ resolution: '1080P' });
     expect(await body('fal-ai/minimax/hailuo-2.3/pro/image-to-video')).toEqual({ prompt: 'put image 1 on image 2', image_url: 'https://img/1.jpg' });
@@ -235,7 +237,10 @@ describe('fal', () => {
     const { fn, calls } = fakeFetch(...[...endpoints, 'off'].map(() => [200, { request_id: 'r' }] as [number, unknown]));
     const provider = createFalProvider({ apiKey: 'k', fetch: fn });
     for (const endpoint of endpoints) await provider.submit({ ...req, audio: true, model: { ...kling, endpoint } });
-    const sent = calls.map((c) => (c.body as { generate_audio?: boolean }).generate_audio);
+    const sent = calls.map((c) => {
+      const body = c.body as { generate_audio?: boolean; generate_audio_switch?: boolean };
+      return body.generate_audio ?? body.generate_audio_switch; // PixVerse names it its own way
+    });
     expect(endpoints.filter((_e, i) => sent[i] === true).sort()).toEqual(Object.keys(AUDIO_USD_PER_SECOND).filter((e) => e !== 'mock' && e !== 'veo-3.1-generate-001' && !e.startsWith('dreamina-')).sort());
     expect(sent).not.toContain(false);
     await provider.submit({ ...req, model: { ...kling, endpoint: 'bytedance/seedance-2.5/us/reference-to-video' } });
@@ -267,6 +272,7 @@ describe('fal', () => {
       'fal-ai/wan/v2.7/image-to-video': 'fal-ai/wan/v2.7/text-to-video',
       'minimax/h3-max/reference-to-video': 'minimax/h3-max/text-to-video',
       'minimax/h3-max/image-to-video': 'minimax/h3-max/text-to-video',
+      'pixverse/v7/image-to-video': 'pixverse/v7/text-to-video',
       'minimax/h3-max-turbo/image-to-video': 'minimax/h3-max-turbo/text-to-video',
     });
     const app = (e: string) => e.split('/').slice(0, 2).join('/');

@@ -45,6 +45,7 @@ export const promptLimit = (maxPromptChars: number): number => Math.min(maxPromp
 export const FAL_TEXT_ENDPOINTS: Record<string, string> = {
   'fal-ai/nano-banana-pro/edit': 'fal-ai/nano-banana-pro',
   'google/nano-banana-2.1/edit': 'google/nano-banana-2.1',
+  'google/nano-banana-3/edit': 'google/nano-banana-3',
   'fal-ai/nano-banana-2/edit': 'fal-ai/nano-banana-2',
   'fal-ai/nano-banana/edit': 'fal-ai/nano-banana',
   'openai/gpt-image-2/edit': 'openai/gpt-image-2',
@@ -59,9 +60,9 @@ export const textToImage = (m: { provider: string; endpoint: string }): boolean 
 /**
  * USD per input image after the first, by endpoint: Seedream 5.0 Pro on BytePlus (https://docs.byteplus.com/en/docs/modelark/model-pricing, read 2026-11-03);
  * Flash input images are free. Seedream 5.5 Edit bills $0.012 for every input image, the first included (https://fal.ai/models/bytedance/seedream/v5.5/edit, read 2026-11-26), so its row stores the price with one input image ($0.03 + $0.012 at 1K, $0.0525 + $0.012 at 2K) and the rest are charged here. Seedream 5.0 Pro Edit on fal bills $0.0045 for every input image after the first (https://fal.ai/models/bytedance/seedream/v5/pro/edit, read 2026-12-24). Nano Banana 2.1 bills 1,120 input tokens an image, at $1.764 per million on fal (https://fal.ai/models/google/nano-banana-2.1/edit)
- * and $1.50 on Vertex (https://cloud.google.com/vertex-ai/generative-ai/pricing), both read 2026-11-20: small for one garment, a quarter more for Try On's 14.
+ * and $1.50 on Vertex (https://cloud.google.com/vertex-ai/generative-ai/pricing), both read 2026-11-20, and Nano Banana 3 the same (read 2026-12-24): small for one garment, a quarter more for Try On's 14.
  */
-export const EXTRA_INPUT_IMAGE_USD: Record<string, number> = { 'dola-seedream-5-0-pro-260628': 0.003, 'bytedance/seedream/v5/pro/edit': 0.0045, 'bytedance/seedream/v5.5/edit': 0.012, 'google/nano-banana-2.1/edit': 0.00198, 'gemini-nano-banana-2.1': 0.00168 };
+export const EXTRA_INPUT_IMAGE_USD: Record<string, number> = { 'dola-seedream-5-0-pro-260628': 0.003, 'bytedance/seedream/v5/pro/edit': 0.0045, 'bytedance/seedream/v5.5/edit': 0.012, 'google/nano-banana-2.1/edit': 0.00198, 'gemini-nano-banana-2.1': 0.00168, 'google/nano-banana-3/edit': 0.00198, 'gemini-nano-banana-3': 0.00168 };
 
 /** What `images` input images add to an image job's price on this endpoint. */
 export const extraInputUsd = (endpoint: string, images: number): number => (Object.hasOwn(EXTRA_INPUT_IMAGE_USD, endpoint) ? Number((EXTRA_INPUT_IMAGE_USD[endpoint]! * Math.max(0, images - 1)).toFixed(4)) : 0);
@@ -185,7 +186,7 @@ export const validateRequest = (model: ModelConfig, req: { ratio: string; durati
  * USD per second with native audio on, by endpoint: the endpoints whose request builder sends the audio switch (fal.ts), at the price their fal model
  * page states (read 2026-10-26, https://fal.ai/models/<endpoint>), for the resolution the builder asks for. Kling O3 Pro $0.112 -> $0.14, Kling 3.0 Pro
  * $0.112 -> $0.168, Kling 2.6 Pro $0.07 -> $0.14, Veo 3.1 $0.20 -> $0.40 (720p/1080p), Veo 3.1 Lite $0.03 -> $0.05 and Fast $0.10 -> $0.15 (720p; model pages read 2026-11-26), Seedance 1.5 Pro $1.20 -> $2.40 per million tokens (so twice the
- * stored $0.0259). Seedance 2.0 and 2.5 and FLUX 3 price by resolution and tokens only, so audio costs nothing more. Veo 3.1 on Vertex (vertex-video.ts) lists $0.20 -> $0.40 per 1 count at
+ * stored $0.0259). Seedance 2.0 and 2.5, FLUX 3 and PixVerse V7 price by resolution and tokens only, so audio costs nothing more. Veo 3.1 on Vertex (vertex-video.ts) lists $0.20 -> $0.40 per 1 count at
  * 720p, an estimate that takes one count as one second (migration 0042). Seedance 2.x on BytePlus (byteplus.ts sends generate_audio) bills the clip's
  * tokens with or without sound: the paid canary of 2026-11-08 (scripts/byteplus-canary.ts) billed 21,780 tokens a second for 5 s of Seedance 2.0 with sound
  * against the 21,600 of the silent row, so sound is the row's own price (migration 0056); Fast and Mini billed the same 21,780 in their canaries of the same day. The mock endpoint takes the switch so the specs can drive it; a mock
@@ -205,6 +206,7 @@ export const AUDIO_USD_PER_SECOND: Record<string, number> = {
   'bytedance/seedance-2.5/us/reference-to-video': 0.473,
   'blackforestlabs/flux-3/image-to-video': 0.29,
   'blackforestlabs/flux-3/keyframes-to-video': 0.29,
+  'pixverse/v7/image-to-video': 0.0711,
   'veo-3.1-generate-001': 0.4,
   'dreamina-seedance-2-0-260128': 0.1512,
   'dreamina-seedance-2-0-fast-260128': 0.121,

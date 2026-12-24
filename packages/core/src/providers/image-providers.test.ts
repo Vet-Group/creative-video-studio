@@ -51,7 +51,7 @@ describe('fal image submit', () => {
     expect((body as { prompt: string }).prompt).toBe('the model in image 1 wears the shirt in image 2');
   });
 
-  test.each(['google/nano-banana-2.1/edit', 'fal-ai/nano-banana-2/edit'])('%s uses the same fields as Nano Banana Pro', async (endpoint) => {
+  test.each(['google/nano-banana-2.1/edit', 'google/nano-banana-3/edit', 'fal-ai/nano-banana-2/edit'])('%s uses the same fields as Nano Banana Pro', async (endpoint) => {
     const { body } = await bodyFor(req(model(endpoint, { '1K': '0.04' }), { ratio: 'auto' }));
     expect(body).toMatchObject({ aspect_ratio: 'auto', resolution: '1K', num_images: 1 });
   });
@@ -95,6 +95,7 @@ describe('fal image submit', () => {
   test.each([
     ['fal-ai/nano-banana-pro/edit', 'fal-ai/nano-banana-pro'],
     ['google/nano-banana-2.1/edit', 'google/nano-banana-2.1'],
+    ['google/nano-banana-3/edit', 'google/nano-banana-3'],
     ['fal-ai/nano-banana-2/edit', 'fal-ai/nano-banana-2'],
     ['fal-ai/nano-banana/edit', 'fal-ai/nano-banana'],
     ['openai/gpt-image-2/edit', 'openai/gpt-image-2'],
