@@ -36,7 +36,9 @@ test('the End frame slot shows only for a model that takes one, and the end fram
   // The position shows once there is text to place.
   await expect(page.getByRole('radiogroup', { name: 'Vị trí chữ' })).toHaveCount(0);
 
+  let asked = '';
   await page.route('**/api/models?*', async (route) => {
+    asked = route.request().url();
     const res = await route.fetch();
     const json = (await res.json()) as { models: Record<string, unknown>[] };
     for (const m of json.models) m.endFrame = true;
@@ -47,6 +49,8 @@ test('the End frame slot shows only for a model that takes one, and the end fram
   await fill(page);
   await page.getByLabel('Ảnh khung hình cuối').setInputFiles(file('end.png'));
   await expect(endSlot(page).getByRole('img', { name: 'end.png' })).toBeVisible();
+  // Some models bill the images and the end frame, so the prices are asked with them.
+  await expect.poll(() => new URL(asked).searchParams.toString()).toMatch(/&images=2&endFrame=1$/);
   const positions = page.getByRole('radiogroup', { name: 'Vị trí chữ' });
   await expect(positions.getByRole('radio', { name: 'Dưới' })).toBeChecked();
   await positions.getByText('Trên').click();

@@ -379,3 +379,41 @@ test('two attached images show one chip each that puts its [ImageN] token at the
   await expect(chips.getByRole('button').first()).toBeDisabled();
   await expect(chips.getByRole('button').last()).toBeDisabled();
 });
+
+test('Run waits for the price of the images now in the form, and a price that fails to load offers a retry', async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let fail = true;
+  // One image costs $0.40 and two $0.46, as on a model that bills its reference images; the answer for two is held, and the first for three fails.
+  await page.route('**/api/models?*', async (route) => {
+    const images = Number(new URL(route.request().url()).searchParams.get('images') ?? 0);
+    if (images === 2) await held;
+    if (images === 3 && fail) return route.fulfill({ status: 500, json: { error: 'down' } });
+    const res = await route.fetch();
+    const json = (await res.json()) as { models: Record<string, unknown>[] };
+    for (const m of json.models) m.estimateUsd = m.audioEstimateUsd = images > 1 ? '0.4600' : '0.4000';
+    await route.fulfill({ response: res, json });
+  });
+  await signIn(page, 'cvxa');
+  await pickPreset(page, 'gentle-push-in');
+  const run = page.locator('button.run');
+  await page.getByLabel('Ảnh sản phẩm').setInputFiles(png1('one.png'));
+  await expect(run).toBeEnabled();
+  await expect(run).toContainText('0.40');
+
+  await page.getByLabel('Ảnh sản phẩm').setInputFiles(png1('two.png'));
+  await expect(photos(page).getByRole('img', { name: 'two.png' })).toBeVisible();
+  await expect(run).toBeDisabled();
+  await expect(run).not.toContainText('0.40');
+  release();
+  await expect(run).toBeEnabled();
+  await expect(run).toContainText('0.46');
+
+  await page.getByLabel('Ảnh sản phẩm').setInputFiles(png1('three.png'));
+  await expect(page.getByText('Không tải được danh sách mô hình.')).toBeVisible();
+  await expect(run).toBeDisabled();
+  fail = false;
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(run).toBeEnabled();
+  await expect(page.getByText('Không tải được danh sách mô hình.')).toHaveCount(0);
+});

@@ -136,7 +136,7 @@ export const TOOLS: Tool[] = [
     name: 'models_list',
     title: 'List models',
     description:
-      'The enabled models for a feature with their price and the recommended one. Video features (video, marketing, motion_control, video_edit) are priced for ratio and durationSec; image features (image, try_on and the app features from apps_list) list a price per resolution.',
+      'The enabled models for a feature with their price and the recommended one. Video features (video, marketing, motion_control, video_edit) are priced for ratio and durationSec, without the fee some models add for reference images; image features (image, try_on and the app features from apps_list) list a price per resolution.',
     input: obj({ feature: str('Default video.'), ratio: str('Video only, default 9:16.'), durationSec: { type: 'integer', minimum: 1, maximum: 60, description: 'Video only, default 5.' } }),
     annotations: READ,
     run: async (a) => {

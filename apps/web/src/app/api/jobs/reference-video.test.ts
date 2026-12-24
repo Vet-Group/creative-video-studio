@@ -115,8 +115,9 @@ describe('a Run with a reference video', () => {
     await pool.query(`update model_configs set enabled = true where id = 'minimax-h3-max-reference'`);
     try {
       for (const [assetIds, end, usd] of [[['img', 'img2'], false, '0.4000'], [['img', 'img2', 'img3', 'img4'], false, '0.4640'], [['img', 'img2', 'img3'], true, '0.4640']] as const) {
-        const { models } = (await (await GET_MODELS(call(`/api/models?ratio=9:16&durationSec=5&images=${assetIds.length}${end ? '&endFrame=1' : ''}`))).json()) as { models: { id: string; estimateUsd: string }[] };
-        expect(models.find((m) => m.id === 'minimax-h3-max-reference')?.estimateUsd).toBe(usd);
+        const { models } = (await (await GET_MODELS(call(`/api/models?ratio=9:16&durationSec=5&images=${assetIds.length}${end ? '&endFrame=1' : ''}`))).json()) as { models: { id: string; estimateUsd: string; audioEstimateUsd: string | null }[] };
+        // It always makes sound, so the forms show the price with audio.
+        expect(models.find((m) => m.id === 'minimax-h3-max-reference')).toMatchObject({ estimateUsd: usd, audioEstimateUsd: usd });
         const res = await POST(call('/api/jobs', 'POST', { modelId: 'minimax-h3-max-reference', prompt: 'a creator walks', ratio: '9:16', durationSec: 5, assetIds, ...(end && { params: { endAssetId: 'img5' } }) }));
         expect(res.status).toBe(201);
         expect(await estimateOf(res)).toBe(usd);
