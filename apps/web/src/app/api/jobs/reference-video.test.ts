@@ -86,7 +86,7 @@ describe('the models API', () => {
     expect(plain['seedance-2.0-reference']!.videoRefs).toEqual({ max: 1, minSec: 2, maxSec: 15, maxMb: 50, maxImages: null, endFrame: false, silent: false });
     expect(plain['kling-o3-pro']!.videoRefs).toEqual({ max: 1, minSec: 3, maxSec: 15, maxMb: 200, maxImages: 4, endFrame: false, silent: true });
     const withVideo = Object.fromEntries((await get('&videoSec=5')).map((m) => [m.id, m]));
-    expect(withVideo['seedance-2.0-reference']!.estimateUsd).toBe('2.2200'); // 0.222 x (5 + 5)
+    expect(withVideo['seedance-2.0-reference']!.estimateUsd).toBe('1.8570'); // 0.1857 x (5 + 5)
     expect(withVideo['kling-o3-pro']!.estimateUsd).toBe('0.8400'); // 0.168 x 5, the reference is not billed
     expect((await GET_MODELS(call('/api/models?feature=marketing&ratio=9:16&durationSec=5&videoSec=-1'))).status).toBe(400);
   });
@@ -98,7 +98,7 @@ describe('a Run with a reference video', () => {
     expect(res.status).toBe(201);
     const { id } = (await res.json()) as { id: string };
     expect((await pool.query('select params, input_asset_ids from jobs where id = $1', [id])).rows[0]).toEqual({ params: { format: 'advanced', audio: 'off', videoAssetId: 'rv' }, input_asset_ids: ['img'] });
-    expect((await pool.query(`select usd::text from cost_entries where job_id = $1`, [id])).rows[0].usd).toBe('2.2200'); // 4.2 s counts as 5: 0.222 x (5 + 5)
+    expect((await pool.query(`select usd::text from cost_entries where job_id = $1`, [id])).rows[0].usd).toBe('1.8570'); // 4.2 s counts as 5: 0.1857 x (5 + 5)
     expect(await estimateOf(await advanced({ modelId: 'seedance-2.5-reference', params: { videoAssetId: 'rv-mov' } }))).toBe('2.8380'); // 0.2838 x (5 + 5)
     expect(await estimateOf(await advanced({ modelId: 'kling-o3-pro', params: { videoAssetId: 'rv-mov', audio: 'off' } }))).toBe('0.8400'); // 0.168 x 5, no audio price on that endpoint
   });
@@ -152,6 +152,6 @@ describe('a retry', () => {
     await pool.query(`update jobs set status = 'failed' where id = $1`, [second.id]);
     await pool.query(`update assets set deleted_at = now() where id = 'rv-gone'`);
     expect(await errorOf(await POST(call('/api/jobs', 'POST', { retryOf: second.id })))).toBe('one or more assets were deleted');
-    expect(await estimateOf(await POST(call('/api/jobs', 'POST', { retryOf: id })))).toBe('2.2200');
+    expect(await estimateOf(await POST(call('/api/jobs', 'POST', { retryOf: id })))).toBe('1.8570');
   });
 });

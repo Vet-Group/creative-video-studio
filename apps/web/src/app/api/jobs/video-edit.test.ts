@@ -92,9 +92,9 @@ afterAll(async () => {
 });
 
 describe('the video edit picker', () => {
-  test('lists only its own row for ratio auto, priced at $0.14 a second of the clip, as the default; Create never lists it', async () => {
+  test('lists only its own row for ratio auto, priced at $0.126 a second of the clip, as the default; Create never lists it', async () => {
     const r = (await (await GET_MODELS(call('/api/models?feature=video_edit&ratio=auto&durationSec=6&images=1'))).json()) as { models: { id: string; estimateUsd: string; durationsSec: number[] }[]; defaultModelId: string | null };
-    expect(r.models.map((m) => [m.id, m.estimateUsd])).toEqual([[MODEL, '0.8400']]);
+    expect(r.models.map((m) => [m.id, m.estimateUsd])).toEqual([[MODEL, '0.7560']]);
     expect(r.models[0]!.durationsSec).toEqual(Array.from({ length: 13 }, (_, i) => i + 3));
     expect(r.defaultModelId).toBe(MODEL);
     const create = (await (await GET_MODELS(call('/api/models?feature=video&ratio=9:16&durationSec=8'))).json()) as { models: { id: string }[] };
@@ -107,7 +107,7 @@ describe('POST /api/jobs for a video edit', () => {
   test("queues a quick colour with its exact prompt, the clip as the one input, the clip's seconds rounded up and their price", async () => {
     const { id, row } = await queued(await run(edit()));
     expect(row).toEqual({ feature: 'video_edit', model: MODEL, prompt: videoEditPrompt({ color: RED }), aspect: 'auto', duration_s: 6, params: { color: RED }, input_asset_ids: ['clip'], enhance: false });
-    expect(await estimateOf(id)).toBe('0.8400');
+    expect(await estimateOf(id)).toBe('0.7560');
     expect(await jobOf(id)).toMatchObject({ feature: 'video_edit', color: RED, background: null, ratio: 'auto', durationSec: 6 });
   });
 
@@ -116,7 +116,7 @@ describe('POST /api/jobs for a video edit', () => {
     expect(backdrop.row).toMatchObject({ prompt: videoEditPrompt({ background: 'white' }), params: { background: 'white' }, enhance: false });
     const own = await queued(await run(edit({ assetIds: ['clip-mov'], prompt: '  đổi chiếc cốc sang màu xanh lá  ', params: {}, enhance: true })));
     expect(own.row).toMatchObject({ prompt: 'đổi chiếc cốc sang màu xanh lá', params: {}, enhance: true, duration_s: 15 });
-    expect(await estimateOf(own.id)).toBe('2.1000');
+    expect(await estimateOf(own.id)).toBe('1.8900');
     expect((await queued(await run(edit({ assetIds: ['ok720'] })))).row.duration_s).toBe(5); // a 720x1280 30 fps clip passes its header check
     expect((await queued(await run(edit({ assetIds: ['fast'] })))).row.duration_s).toBe(5); // a 97 fps clip passes too: the worker sends it at 30 fps (slowFastClip)
   });

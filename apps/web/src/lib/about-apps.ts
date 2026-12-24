@@ -1397,7 +1397,7 @@ export const APP_ABOUT: Record<string, AboutPage> = {
         blocks: [
           {
             faq: [
-              ['Một lần chạy tốn bao nhiêu?', `${APP_COST} Với giá hiện tại, mỗi giây video khoảng $0.14, nên video 10 giây khoảng $1.40. Chi phí thật nằm trên video trong Thư viện.`],
+              ['Một lần chạy tốn bao nhiêu?', `${APP_COST} Với giá hiện tại, mỗi giây video khoảng $0.126, nên video 10 giây khoảng $1.26. Chi phí thật nằm trên video trong Thư viện.`],
               ['Hình in và chữ trên áo có giữ được không?', 'Câu lệnh đổi màu dặn giữ nguyên hình in và chữ, nhưng chữ nhỏ có thể bị nhoè ở vài khung hình. Hãy xem lại video trước khi đăng.'],
               ['Đổi sản phẩm khác gì Smart Remake?', 'Đổi sản phẩm sửa một video ngắn trong một lần chạy và giữ âm thanh gốc. Smart Remake dành cho video mẫu dài nhiều cảnh: nó tự tìm các cảnh có sản phẩm và làm lại từng cảnh.'],
               ['Âm thanh của video gốc có còn không?', 'Còn: video sửa xong giữ âm thanh của video gốc.'],
