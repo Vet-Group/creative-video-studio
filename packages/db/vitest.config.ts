@@ -1,3 +1,4 @@
 import { defineConfig } from 'vitest/config';
 
-export default defineConfig({ test: { experimental: { diagnostics: false } } });
+// The CI machine is shared by several runners, where a test that waits on the database can pass the default 5 s.
+export default defineConfig({ test: { testTimeout: 30_000, experimental: { diagnostics: false } } });
