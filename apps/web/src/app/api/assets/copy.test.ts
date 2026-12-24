@@ -33,7 +33,8 @@ async function signIn(email: string): Promise<string> {
 const copy = (cookie: string | undefined, body: unknown) =>
   POST(new Request('http://localhost/api/assets/copy', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) } }));
 
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+/** A PNG's signature and its header chunk, 90x40. */
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 90, 0, 0, 0, 40, 8, 2, 0, 0, 0, 0]);
 
 /** A finished clip, or a finished image with `image`: an output asset (in the store unless `object` is false) and the job that points at it, in `workspace` (ws_vet). */
 async function clip(id: string, owner: string, o: { mime?: string; bytes?: number; purged?: boolean; deleted?: boolean; kind?: string; object?: boolean; image?: boolean; status?: string; workspace?: string } = {}): Promise<void> {
@@ -134,7 +135,7 @@ describe('POST /api/assets/copy', () => {
     const [made] = ((await res.json()) as { assets: { id: string; filename: string; mime: string; bytes: number }[] }).assets;
     expect(made!.id).not.toBe('pic');
     expect([made!.mime, made!.bytes, made!.filename]).toEqual(['image/png', PNG.length, `history-${made!.id.slice(0, 8)}.png`]);
-    expect((await pool.query('select owner_id, kind, s3_key, mime, duration_ms from assets where id = $1', [made!.id])).rows[0]).toEqual({ owner_id: userId, kind: 'input', s3_key: `assets/${made!.id}`, mime: 'image/png', duration_ms: null });
+    expect((await pool.query('select owner_id, kind, s3_key, mime, duration_ms, width, height from assets where id = $1', [made!.id])).rows[0]).toEqual({ owner_id: userId, kind: 'input', s3_key: `assets/${made!.id}`, mime: 'image/png', duration_ms: null, width: 90, height: 40 });
     expect((await pool.query(`select count(*)::int as n from assets where id = 'pic' and kind = 'output'`)).rows[0].n).toBe(1); // the result stays
   });
 

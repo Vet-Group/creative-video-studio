@@ -17,6 +17,7 @@
     "./providers/balances": "./src/providers/balances.ts",
     "./providers/mock": "./src/providers/mock.ts",
     "./providers/http": "./src/providers/http.ts",
+    "./providers/image-size": "./src/providers/image-size.ts",
     "./providers/rea-vlm": "./src/providers/rea-vlm.ts",
     "./analysis/breakdown": "./src/analysis/breakdown.ts",
     "./analysis/prompts": "./src/analysis/prompts.ts",

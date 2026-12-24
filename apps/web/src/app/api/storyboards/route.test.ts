@@ -20,7 +20,7 @@ const { auth, pool } = await import('@/lib/auth');
 const { newPat } = await import('@/lib/agent-access');
 const { boss, stopBoss } = await import('@/lib/queue');
 const { bucketName, deleteObject, ensureBucket, putObject, s3 } = await import('@/lib/storage');
-const { IMAGES_FULL, MODEL_OFF, patchScene, sceneImageModel, STALE, writesToday } = await import('@/lib/storyboard');
+const { clipModels, IMAGES_FULL, MODEL_OFF, patchScene, sceneImageModel, STALE, writesToday } = await import('@/lib/storyboard');
 const { falBalance } = await import('@/lib/provider-credit');
 const { CAP_MESSAGES } = await import('@/lib/caps');
 const { STORYBOARD_ANCHOR, STORYBOARD_KEEP, STORYBOARD_WRITES_PER_DAY } = await import('@cvs/core/storyboard');
@@ -284,6 +284,20 @@ describe('POST /api/storyboards/:id/images', () => {
     expect(three.input_asset_ids).toEqual(two.input_asset_ids);
     expect((await boardOf(id)).scenes.map((s: { redos: number; waiting?: boolean }) => [s.redos, !!s.waiting])).toEqual(Array(3).fill([0, false]));
     expect((await ledgerOf(imageBatch)).map((c) => c.usd)).toEqual(['0.0420', '0.0420', '0.0420']);
+  });
+
+  test('a clip on a model that bills its input images is priced with the still and, where the clip ends on the next one, that still too', async () => {
+    await pool.query(
+      `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, usd_per_second, output_resolution, sources, enabled) values
+         ('sb-grok', 'fal', 'xai/grok-imagine-video/reference-to-video', 'Grok', 'video', '{video}', '{9:16}', '{5}', 7, 0.07, '720p', '{}', true),
+         ('sb-omni', 'fal', 'gemini-omni-1.2-flash', 'Omni', 'video', '{video}', '{9:16}', '{5}', 9, 0.0819, '720p', '{}', true)`,
+    );
+    try {
+      const { models } = await clipModels(pool, '9:16', await falBalance());
+      expect(['sb-grok', 'sb-omni'].map((id) => models.find((m) => m.id === id)?.estimateUsd)).toEqual(['0.3520', '0.4129']); // 0.35 + 0.002; 0.4095 + 2 x 0.00168
+    } finally {
+      await pool.query(`delete from model_configs where id in ('sb-grok', 'sb-omni')`);
+    }
   });
 
   test('a still sent with scene 1’s still is priced with its second input on a model that charges per input', async () => {

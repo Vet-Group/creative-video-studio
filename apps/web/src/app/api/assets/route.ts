@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { insertAssets, keptInputs } from '@cvs/db/assets';
 import { pool } from '@/lib/auth';
-import { audioDurationMs, db, MAX_AUDIO_BYTES, MAX_BYTES, MAX_FILENAME, MAX_FILES, MAX_VIDEO_BYTES, mp4DurationMs, readUploadForm, sniffAudio, sniffImage, sniffVideo } from '@/lib/assets';
+import { audioDurationMs, db, MAX_AUDIO_BYTES, MAX_BYTES, MAX_FILENAME, MAX_FILES, MAX_VIDEO_BYTES, mp4DurationMs, readUploadForm, sniffAudio, sniffImage, sniffVideo, storedSize } from '@/lib/assets';
 import { guard } from '@/lib/session';
 import { isUploadSlot } from '@/lib/upload-slots';
 import { deleteObject, putObject } from '@/lib/storage';
@@ -134,6 +134,7 @@ export async function POST(request: Request) {
     filename: shortName(file.name || 'upload'),
     mime,
     bytes: bytes.length,
+    ...storedSize(bytes),
     durationMs,
     storeId,
     sha256,

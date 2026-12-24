@@ -24,7 +24,8 @@ const { GET: thumb } = await import('../assets/[id]/thumb/route');
 const { GET: recentAssets } = await import('../assets/route');
 
 const PASSWORD = 'correct-horse-battery';
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+/** A PNG's signature and its header chunk, 90x120. */
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 90, 0, 0, 0, 120, 8, 2, 0, 0, 0, 0]);
 const cookies: Record<string, string> = {};
 const ids: Record<string, string> = {};
 
@@ -96,8 +97,8 @@ describe('POST /api/fashion-models', () => {
     await result('own', ids.ann!);
     expect((await save('ann', { assetId: 'own', name: 'x' })).status).toBe(201);
     expect((await POST(call(undefined, 'POST', '/api/fashion-models', { assetId: 'own', name: 'x' }))).status).toBe(401);
-    const row = (await pool.query(`select f.id, f.name, f.shared, f.traits, a.kind, a.owner_id, a.mime, a.id as asset_id from fashion_models f join assets a on a.id = f.asset_id`)).rows[0];
-    expect(row).toMatchObject({ name: 'x', shared: false, kind: 'input', owner_id: ids.ann, mime: 'image/png', traits: { ...DEFAULT_FASHION_TRAITS, gender: 'male' } });
+    const row = (await pool.query(`select f.id, f.name, f.shared, f.traits, a.kind, a.owner_id, a.mime, a.width, a.height, a.id as asset_id from fashion_models f join assets a on a.id = f.asset_id`)).rows[0];
+    expect(row).toMatchObject({ name: 'x', shared: false, kind: 'input', owner_id: ids.ann, mime: 'image/png', width: 90, height: 120, traits: { ...DEFAULT_FASHION_TRAITS, gender: 'male' } });
     expect(row.asset_id).not.toBe('own');
     expect((await pool.query(`select count(*)::int as n from assets where id = 'own' and kind = 'output'`)).rows[0].n).toBe(1);
     expect((await pool.query(`select action, target from audit_entries where action = 'fashion_model.create'`)).rows).toEqual([{ action: 'fashion_model.create', target: `fashion_model:${row.id}` }]);

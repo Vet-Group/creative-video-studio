@@ -1,8 +1,9 @@
 // Duplicate models (migration 0075, owner decision 2026-11-06): the dearer row of a pair carries `twin_of`, the id of the cheaper row. Admin Settings does not list it,
 // and the pickers offer it only in place of its twin while that twin cannot serve. The worker needs nothing: a job names one row.
 import type { Queryable } from '@cvs/core/ledger';
-import { callsPerJob, extraInputUsd, imagePricesFor, promptLimit, usdPerSecondFor, videoRunUsd } from '@cvs/core/models';
+import { callsPerJob, extraInputUsd, type ImageSize, imagePricesFor, promptLimit, usdPerSecondFor, videoRunUsd } from '@cvs/core/models';
 import { videoInputs } from '@cvs/core/providers/fal';
+import { imageSizes } from '@cvs/db/assets';
 import { type ModelStats, modelStats, rank, scoreOf } from '@/lib/model-scores';
 import { overCredit } from '@/lib/provider-credit';
 
@@ -158,7 +159,8 @@ export async function retryTwin(q: Queryable, job: RetryJob, reason?: string, ct
   if (reason === 'real_person' && video && !need.video && need.audioClips === 0) {
     const { rows } = await q.query(`select ${columns} from model_configs where enabled and kind = 'video' and provider not in ('byteplus', 'mock') and $1 = any(features) order by id`, [job.feature]);
     const vertexOn = await vertexUsable(q);
-    const priced = (r: RetryTwin) => twinEstimate(r, { feature: job.feature, params: job.params, duration_s: job.duration_s, inputs: job.input_asset_ids.length });
+    const images = await imageSizes(q, job.input_asset_ids, null);
+    const priced = (r: RetryTwin) => twinEstimate(r, { feature: job.feature, params: job.params, duration_s: job.duration_s, images });
     const fits = (r: RetryTwin & VideoRow & { max_prompt_chars: number }) => {
       const takes = videoInputs(r.endpoint);
       const usd = priced(r);
@@ -184,12 +186,12 @@ export async function retryTwin(q: Queryable, job: RetryJob, reason?: string, ct
 /** The price of re-running a failed job on a twin, as the new job's estimate is made (api/jobs); null when the twin does not price the job's settings. */
 export function twinEstimate(
   twin: { endpoint: string; usd_per_second: string | null; image_prices: Record<string, string> | null; thinking_levels: string[]; thinking_prices: Record<string, Record<string, string>> | null },
-  job: { feature: string; params: Record<string, string>; duration_s: number; inputs: number },
+  job: { feature: string; params: Record<string, string>; duration_s: number; images: readonly ImageSize[] },
 ): string | null {
   if (job.params.resolution !== undefined) {
     const prices = imagePricesFor({ ...twin, image_prices: twin.image_prices ?? {} }, job.params.thinking, job.params.quality);
-    return Object.hasOwn(prices, job.params.resolution) ? ((Number(prices[job.params.resolution]) + extraInputUsd(twin.endpoint, job.inputs)) * callsPerJob(job.feature)).toFixed(4) : null;
+    return Object.hasOwn(prices, job.params.resolution) ? ((Number(prices[job.params.resolution]) + extraInputUsd(twin.endpoint, job.images.length)) * callsPerJob(job.feature)).toFixed(4) : null;
   }
   const perSecond = twin.usd_per_second === null ? undefined : usdPerSecondFor({ endpoint: twin.endpoint, usdPerSecond: twin.usd_per_second }, job.params.audio);
-  return perSecond === undefined ? null : videoRunUsd(twin.endpoint, perSecond, job.duration_s, job.inputs + (job.params.endAssetId ? 1 : 0), 0);
+  return perSecond === undefined ? null : videoRunUsd(twin.endpoint, perSecond, job.duration_s, [...job.images, ...(job.params.endAssetId ? [null] : [])], 0);
 }

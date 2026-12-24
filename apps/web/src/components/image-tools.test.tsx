@@ -25,7 +25,7 @@ test('a pick of 7 images goes up as 4 then 3, the most one POST /api/assets take
 
 test("with no model picked, Try On's garments count too: 13 go to Nano Banana 2.1 even past its image limit, not to the first 5-garment model, which stays pickable", () => {
   const model = (id: string, maxImages: number, recommended = false) =>
-    ({ id, label: id, provider: 'fal', isMock: false, ratios: ['auto'], resolutions: ['1K'], prices: { '1K': '0.0400' }, maxImages, maxPromptChars: 5000, textToImage: false, thinking: [], thinkingPrices: {}, qualityPrices: {}, score: 0, recommended, isNew: false, creditUsd: null, creditShown: false, total: 0 }) satisfies ImageModel;
+    ({ id, label: id, provider: 'fal', isMock: false, ratios: ['auto'], resolutions: ['1K'], prices: { '1K': '0.0400' }, extraImageUsd: 0, maxImages, maxPromptChars: 5000, textToImage: false, thinking: [], thinkingPrices: {}, qualityPrices: {}, score: 0, recommended, isNew: false, creditUsd: null, creditShown: false, total: 0 }) satisfies ImageModel;
   const models = [model('fashn', 16, true), model('nano-banana-pro', 14), model('nano-banana-2.1', 14)];
   function Probe({ images, garments }: { images: number; garments: number }) {
     const { chosen, options } = useImageChoice(models, images, '', (m) => garmentCap(m.id) >= garments);
@@ -35,6 +35,20 @@ test("with no model picked, Try On's garments count too: 13 go to Nano Banana 2.
   expect(html(3, 2)).toContain('data-chosen="fashn" data-supported="fashn nano-banana-pro nano-banana-2.1"'); // the recommended one while it takes them
   expect(html(14, 13)).toContain('data-chosen="nano-banana-2.1" data-supported="fashn nano-banana-pro nano-banana-2.1"'); // a pick of another says why it cannot run
   expect(html(15, 13)).toContain('data-chosen="nano-banana-2.1" data-supported="fashn"'); // the background is the one too many: the form says so, on this model
+});
+
+test('the image pages show the price that is reserved: each input image after the first adds its fee, at the thinking level too', () => {
+  const model = (id: string, extraImageUsd: number): ImageModel =>
+    ({ id, label: id, provider: 'fal', isMock: false, ratios: ['auto'], resolutions: ['1K'], prices: { '1K': '0.0420' }, extraImageUsd, maxImages: 10, maxPromptChars: 5000, textToImage: false, thinking: id === 'thinks' ? ['high'] : [], thinkingPrices: id === 'thinks' ? { high: { '1K': '0.0600' } } : {}, qualityPrices: {}, score: 0, recommended: false, isNew: false, creditUsd: null, creditShown: false, total: 0 });
+  const models = [model('seedream', 0.012), model('thinks', 0.00198), model('flat', 0)];
+  function Probe({ images, pick }: { images: number; pick: string }) {
+    const { estimate, options } = useImageChoice(models, images, pick);
+    return <p>{[estimate, ...options.map((o) => o.estimateUsd)].join(' ')}</p>;
+  }
+  const text = (images: number, pick = 'seedream') => renderToStaticMarkup(<Probe images={images} pick={pick} />).replace(/<[^>]+>/g, '');
+  expect(text(1)).toBe('0.0420 0.0420 0.0420 0.0420');
+  expect(text(4)).toBe('0.0780 0.0780 0.0479 0.0420'); // three more: 0.036 and 0.0059
+  expect(text(4, 'thinks')).toBe('0.0659 0.0780 0.0479 0.0420');
 });
 
 test('a counted slot shows "3/13" and says "3 trên 13 ảnh trang phục" to a screen reader, as the slot group description', () => {

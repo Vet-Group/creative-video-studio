@@ -16,7 +16,7 @@ const FONT_MS = 900;
 /** A model like prod's: it takes up to 14 images, so the strip's count reads "0/14" once the list is in. */
 const MODEL = {
   id: 'nb2-e2e', label: 'Nano Banana 2', provider: 'fal', isMock: false, ratios: ['auto', '1:1', '3:4', '4:3', '9:16', '16:9'], resolutions: ['1K', '2K', '4K'],
-  prices: { '1K': '0.0800', '2K': '0.1200', '4K': '0.1600' }, maxImages: 14, maxPromptChars: 2000, textToImage: true, thinking: [], thinkingPrices: {}, isNew: false,
+  prices: { '1K': '0.0800', '2K': '0.1200', '4K': '0.1600' }, extraImageUsd: 0, maxImages: 14, maxPromptChars: 2000, textToImage: true, thinking: [], thinkingPrices: {}, isNew: false,
   creditUsd: null, creditShown: false, passRate: null, reliability: 1, score: 50, passes: 0, total: 0, typicalSec: null, recommended: true,
 };
 

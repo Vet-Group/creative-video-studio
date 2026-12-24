@@ -50,6 +50,17 @@ export async function keptInputs(
 }
 
 /**
+ * The stored size of each of `ids`, in their order, null where none is known, which prices a video Run's images (core videoRunUsd). `workspaceId` keeps it to that workspace's assets;
+ * null when the ids are a job's own.
+ */
+export async function imageSizes(q: Queryable, ids: readonly string[], workspaceId: string | null): Promise<({ width: number | null; height: number | null } | null)[]> {
+  if (ids.length === 0) return [];
+  const { rows } = await q.query('select id, width, height from assets where id = any($1::text[]) and ($2::text is null or workspace_id = $2)', [ids, workspaceId]);
+  const byId = new Map(rows.map((r) => [r.id as string, { width: r.width as number | null, height: r.height as number | null }]));
+  return ids.map((id) => byId.get(id) ?? null);
+}
+
+/**
  * Records the slot of each input of job `jobId` that has none yet, from the job's feature and the input's place, as migration 0077 did for earlier jobs:
  * Try On's model, garments and background, UGC Marketing Studio's model and product, Unboxing's photos by their roles, Advanced's references, Create video's image and end frame, Image Generation's images.
  */

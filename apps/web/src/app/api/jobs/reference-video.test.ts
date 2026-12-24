@@ -127,6 +127,25 @@ describe('a Run with a reference video', () => {
     }
   });
 
+  test('a stored size prices a MiniMax H3 reference image by its shape, shown and reserved alike; an image without one keeps the 9:16 estimate', async () => {
+    const ids = ['img', 'img2', 'img3', 'img4'];
+    await pool.query(`update model_configs set enabled = true where id = 'minimax-h3-max-reference'`);
+    try {
+      for (const [width, height, usd] of [[1200, 1200, '0.4000'], [2500, 1000, '0.5229'], [null, null, '0.4640']] as const) {
+        await pool.query('update assets set width = $2, height = $3 where id = any($1::text[])', [ids, width, height]);
+        const { models } = (await (await GET_MODELS(call(`/api/models?ratio=9:16&durationSec=5&imageIds=${ids.join(',')}&images=4`))).json()) as { models: { id: string; estimateUsd: string }[] };
+        expect(models.find((m) => m.id === 'minimax-h3-max-reference')?.estimateUsd).toBe(usd);
+        const res = await POST(call('/api/jobs', 'POST', { modelId: 'minimax-h3-max-reference', prompt: 'a creator walks', ratio: '9:16', durationSec: 5, assetIds: ids }));
+        expect(res.status).toBe(201);
+        expect(await estimateOf(res)).toBe(usd);
+      }
+      expect((await GET_MODELS(call('/api/models?ratio=9:16&durationSec=5&imageIds=img,img2&images=1'))).status).toBe(400);
+    } finally {
+      await pool.query('update assets set width = null, height = null where id = any($1::text[])', [ids]);
+      await pool.query(`update model_configs set enabled = false where id = 'minimax-h3-max-reference'`);
+    }
+  });
+
   test('refuses a clip whose picture size or frame rate the model does not take, and lets one whose header cannot be read pass', async () => {
     expect(await errorOf(await advanced({ params: { videoAssetId: 'rv-small' } }))).toBe('the reference video is 320x240, a size this model does not take'); // Seedance 2.0: ~480p to ~720p
     expect(await errorOf(await advanced({ modelId: 'kling-o3-pro', params: { videoAssetId: 'rv-small' } }))).toBe('the reference video is 320x240, a size this model does not take'); // Kling: 720 px and up
