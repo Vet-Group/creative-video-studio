@@ -111,6 +111,21 @@ describe('a Run with a reference video', () => {
     expect(await errorOf(await advanced({ modelId: 'kling-o3-pro', params: { endAssetId: 'img2' } }))).toBe('the model takes no end frame together with a reference video');
   });
 
+  test('MiniMax H3 Reference shows and reserves the fee of its reference images past the free ones', async () => {
+    await pool.query(`update model_configs set enabled = true where id = 'minimax-h3-max-reference'`);
+    try {
+      for (const [assetIds, usd] of [[['img', 'img2'], '0.4000'], [['img', 'img2', 'img3', 'img4'], '0.4640']] as const) {
+        const { models } = (await (await GET_MODELS(call(`/api/models?ratio=9:16&durationSec=5&images=${assetIds.length}`))).json()) as { models: { id: string; estimateUsd: string }[] };
+        expect(models.find((m) => m.id === 'minimax-h3-max-reference')?.estimateUsd).toBe(usd);
+        const res = await POST(call('/api/jobs', 'POST', { modelId: 'minimax-h3-max-reference', prompt: 'a creator walks', ratio: '9:16', durationSec: 5, assetIds }));
+        expect(res.status).toBe(201);
+        expect(await estimateOf(res)).toBe(usd);
+      }
+    } finally {
+      await pool.query(`update model_configs set enabled = false where id = 'minimax-h3-max-reference'`);
+    }
+  });
+
   test('refuses a clip whose picture size or frame rate the model does not take, and lets one whose header cannot be read pass', async () => {
     expect(await errorOf(await advanced({ params: { videoAssetId: 'rv-small' } }))).toBe('the reference video is 320x240, a size this model does not take'); // Seedance 2.0: ~480p to ~720p
     expect(await errorOf(await advanced({ modelId: 'kling-o3-pro', params: { videoAssetId: 'rv-small' } }))).toBe('the reference video is 320x240, a size this model does not take'); // Kling: 720 px and up

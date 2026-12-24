@@ -268,5 +268,16 @@ export const VIDEO_REF_USD: Record<string, { usd: number; billsInput: boolean }>
 export const usdPerSecondWithVideo = (endpoint: string, usdPerSecond: number | string, durationSec: number, refSec: number): number | string =>
   Object.hasOwn(VIDEO_REF_USD, endpoint) ? (VIDEO_REF_USD[endpoint]!.usd * (durationSec + (VIDEO_REF_USD[endpoint]!.billsInput ? refSec : 0))) / durationSec : usdPerSecond;
 
+/**
+ * What `images` reference images add to a Run on MiniMax H3 Max Reference: 4,096 reference tokens are free, then $0.02 per 1,000 (https://fal.ai/models/minimax/h3-max/reference-to-video, read
+ * 2026-12-24). An image is 1,024 tokens when square, 1,376 at 3:4 and 1,824 at 9:16.
+ * shortcut: `assets` holds no picture size, so every image counts as 9:16 (at most $0.144 too much, for nine square ones), and reference audio (80 tokens a second, $0.024 for 15 s) is left out; use the real shapes once assets store them.
+ */
+const refImagesUsd = (endpoint: string, images: number): number => (endpoint === 'minimax/h3-max/reference-to-video' ? (Math.max(0, images * 1824 - 4096) * 0.02) / 1000 : 0);
+
+/** The whole price of a video Run: `usdPerSecond` for its length, with what its reference video (`refSec` seconds, 0 for none) and its images add on this endpoint. */
+export const videoRunUsd = (endpoint: string, usdPerSecond: number | string, durationSec: number, images: number, refSec: number): string =>
+  (Number(estimateUsd(refSec > 0 ? usdPerSecondWithVideo(endpoint, usdPerSecond, durationSec, refSec) : usdPerSecond, durationSec)) + refImagesUsd(endpoint, images)).toFixed(4);
+
 /** The USD a Run of `durationSec` reserves at the model's price, as a 4-decimal string (a mock job books 0 in the ledger regardless). */
 export const estimateUsd = (usdPerSecond: number | string, durationSec: number): string => (Number(usdPerSecond) * durationSec).toFixed(4);

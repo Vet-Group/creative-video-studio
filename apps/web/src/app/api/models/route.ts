@@ -1,4 +1,4 @@
-import { ALWAYS_AUDIO, estimateUsd, promptLimit, usdPerSecondFor, usdPerSecondWithVideo } from '@cvs/core/models';
+import { ALWAYS_AUDIO, estimateUsd, promptLimit, usdPerSecondFor, videoRunUsd } from '@cvs/core/models';
 import { capRowOf } from '@cvs/core/limits';
 import { BYTEPLUS_PACK_MODEL, readBytePlusPack } from '@cvs/core/providers/balances';
 import { videoInputs } from '@cvs/core/providers/fal';
@@ -10,10 +10,10 @@ import { canServe, onePerPair, vertexCreditsLastDay, vertexOnCredits } from '@/l
 import { falBalance, falCreditUsd, overCredit } from '@/lib/provider-credit';
 import { guard } from '@/lib/session';
 
-/** `videoSec` is the length of the reference video, 0 for none: a model that bills it (VIDEO_REF_USD) then prices the Run with it. */
-function audioEstimate(r: { provider: string; endpoint: string; usd_per_second: string }, durationSec: number, videoSec: number): string | null {
+/** `videoSec` is the length of the reference video, 0 for none; a model that bills it, or its reference images, prices the Run with them (videoRunUsd). */
+function audioEstimate(r: { provider: string; endpoint: string; usd_per_second: string }, durationSec: number, images: number, videoSec: number): string | null {
   const perSecond = usdPerSecondFor({ endpoint: r.endpoint, usdPerSecond: r.usd_per_second }, 'on');
-  return perSecond === undefined ? null : r.provider === 'mock' ? '0.0000' : estimateUsd(videoSec > 0 ? usdPerSecondWithVideo(r.endpoint, perSecond, durationSec, videoSec) : perSecond, durationSec);
+  return perSecond === undefined ? null : r.provider === 'mock' ? '0.0000' : videoRunUsd(r.endpoint, perSecond, durationSec, images, videoSec);
 }
 
 const MONTH = `to_char(now() at time zone 'Asia/Ho_Chi_Minh', 'YYYY-MM')`;
@@ -119,9 +119,9 @@ export async function GET(request: Request) {
       resolution: r.output_resolution as string | null,
       isNew: r.is_new as boolean,
       // A mock job books 0 USD, so that is what the picker shows for it.
-      estimateUsd: r.provider === 'mock' ? '0.0000' : estimateUsd(videoSec > 0 ? usdPerSecondWithVideo(serving.endpoint, serving.usd_per_second, durationSec, videoSec) : serving.usd_per_second, durationSec),
+      estimateUsd: r.provider === 'mock' ? '0.0000' : videoRunUsd(serving.endpoint, serving.usd_per_second, durationSec, images, videoSec),
       // With native audio on (Marketing Studio Advanced); null when the endpoint cannot make audio.
-      audioEstimateUsd: audioEstimate(voiced, durationSec, videoSec),
+      audioEstimateUsd: audioEstimate(voiced, durationSec, images, videoSec),
       alwaysAudio: ALWAYS_AUDIO.has(serving.endpoint) && ALWAYS_AUDIO.has(voiced.endpoint),
       ...takes[0],
       endFrame: takes.some((t) => t.endFrame),

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { ALWAYS_AUDIO, BAKEOFF_MODELS, estimateUsd, extraInputUsd, imagePricesFor, PROMPT_CEILING, promptLimit, usdPerSecondFor, usdPerSecondWithVideo, validateRequest } from './models';
+import { ALWAYS_AUDIO, BAKEOFF_MODELS, estimateUsd, extraInputUsd, imagePricesFor, PROMPT_CEILING, promptLimit, usdPerSecondFor, usdPerSecondWithVideo, validateRequest, videoRunUsd } from './models';
 
 describe.each(BAKEOFF_MODELS)('$id', (model) => {
   const ok = { ratio: '9:16', durationSec: 5, imageCount: 1 };
@@ -130,6 +130,18 @@ describe('a reference video prices the Run (fal model pages, read 2026-11-06)', 
   test('an endpoint that does not bill references keeps its own rate', () => {
     expect(usdPerSecondWithVideo('google/gemini-omni-flash/v1.2/reference-to-video', 0.0819, 8, 5)).toBe(0.0819);
     expect(usdPerSecondWithVideo('constructor', 0.5, 8, 5)).toBe(0.5);
+  });
+});
+
+describe('MiniMax H3 Max Reference bills reference images past 4,096 tokens (read 2026-12-24)', () => {
+  test("counts every image as 9:16, fal's table for that shape: 1 and 2 free, then $0.02752, $0.064, $0.10048 and $0.2464 for nine", () => {
+    const usd = (images: number) => videoRunUsd('minimax/h3-max/reference-to-video', '0.0800', 5, images, 0);
+    expect([0, 1, 2, 3, 4, 5, 9].map(usd)).toEqual(['0.4000', '0.4000', '0.4000', '0.4275', '0.4640', '0.5005', '0.6464']);
+  });
+
+  test('no other endpoint charges for images, and a reference video is priced as before', () => {
+    expect(videoRunUsd('minimax/h3-max/image-to-video', '0.0800', 5, 9, 0)).toBe('0.4000');
+    expect(videoRunUsd('bytedance/seedance-2.0/us/reference-to-video', 0.3024, 5, 4, 5)).toBe('1.8570');
   });
 });
 
