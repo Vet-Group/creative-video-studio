@@ -1200,6 +1200,23 @@ describe('an agent connection (Connect AI, owner decision 2026-12-05)', () => {
     expect(await jobsOf(id)).toHaveLength(4);
   });
 
+  test('clip: a retry is confirmed at the price its job reserves on a model that bills its input images', async () => {
+    const a = await pat();
+    const { id, keys } = await rendered(['succeeded', 'failed', 'succeeded']);
+    const was = (await pool.query(`select endpoint from model_configs where id = 'sb-clip'`)).rows[0].endpoint as string;
+    await pool.query(`update model_configs set endpoint = 'xai/grok-imagine-video/reference-to-video' where id = 'sb-clip'`);
+    try {
+      const rev = (await boardOf(id)).rev;
+      const send = (confirm?: string) => clip.POST(bearer(`/api/storyboards/${id}/scenes/${keys[1]}/clip`, { rev }, a.token, confirm), { params: Promise.resolve({ id, key: keys[1]! }) });
+      const { confirmToken, estimateUsd } = (await (await send()).json()) as Dry;
+      expect(estimateUsd).toBe('0.1270'); // 0.125 + 0.002 for the still
+      expect((await send(confirmToken)).status).toBe(201);
+      expect((await pool.query(`select usd::text from cost_entries c join jobs j on j.id = c.job_id where j.params->>'batch' = $1 order by j.created_at desc limit 1`, [id])).rows[0].usd).toBe('0.1270');
+    } finally {
+      await pool.query(`update model_configs set endpoint = $1 where id = 'sb-clip'`, [was]);
+    }
+  });
+
   const createBody = { idea: 'a hoodie for an agent, again', productAssetId: 'prod', aspect: '9:16' };
   const boards = async () => (await pool.query('select count(*)::int as n from storyboards where user_id = $1', [userId])).rows[0].n as number;
 
