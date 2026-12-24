@@ -5,7 +5,11 @@
 import { sendJson, timeout, type Fetch } from './providers/http';
 
 export const ENHANCE_URL = 'https://fal.run/openrouter/router';
-export const ENHANCE_MODEL = 'google/gemini-2.5-flash';
+/**
+ * The same model as OPENAI_MODEL, through OpenRouter: google/gemini-2.5-flash, the model before it, left OpenRouter's list (https://openrouter.ai/api/v1/models, read
+ * 2026-12-24) and fal refused it on 2026-12-01. It reads images too (createFalSuggester), for $0.10 in and $0.50 out per 1M tokens there.
+ */
+export const ENHANCE_MODEL = 'openai/gpt-6-luna';
 export type EnhanceKind = 'video' | 'image' | 'edit';
 /** `maxChars`: the job's model prompt limit (promptLimit in models.ts), which the rewrite is cut to. */
 /** `provider` and `model`: who answered and with what, for the call's ledger row. */
