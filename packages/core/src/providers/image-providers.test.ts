@@ -255,7 +255,7 @@ describe('fal image submit', () => {
     });
 
     describe('Upscale', () => {
-      const topaz = model('fal-ai/topaz/upscale/image', { '2K': '0.08', '4K': '0.08' });
+      const topaz = model('topaz/upscale/image/precision', { '2K': '0.08', '4K': '0.08' });
       const readPng = (width: number, height: number) => async () => ({ bytes: png(width, height), contentType: 'image/png' });
       const upscaleReq = (resolution: string) => req(topaz, { imageUrls: ['asset://a'], resolution, ratio: 'auto' });
       const factor = async (width: number, height: number, resolution: string) =>

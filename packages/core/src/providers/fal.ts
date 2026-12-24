@@ -472,7 +472,7 @@ function seedreamSize(ratio: string, resolution: string): string | { width: numb
 
 /** The pixel target of each Upscale resolution (the Fash menu's 2K and 4K). */
 const UPSCALE_PIXELS: Record<string, number> = { '2K': 2048 * 2048, '4K': 3840 * 2160 };
-/** fal's price is $0.08 per output image up to 24 MP and $0.16 up to 48 MP (model page, read 2026-10-24); the app is priced at the first tier. */
+/** fal's price is $0.08 per output image up to 24 MP and $0.16 up to 48 MP (https://fal.ai/models/topaz/upscale/image/precision, read 2026-12-24); the app is priced at the first tier. */
 const UPSCALE_MAX_PIXELS = 24_000_000;
 
 /**
@@ -546,7 +546,7 @@ const IMAGE_BODIES: Record<string, ImageBody> = {
     return { image_url, image_size: sizeFor(req.ratio, 1_048_576), rendering_speed: 'TURBO', num_images: 1 };
   },
   // The schema has an upscale factor, not a target size, so the factor is worked out from the image's own size to land on the pixel budget of the resolution.
-  'fal-ai/topaz/upscale/image': (req, [image_url]) => {
+  'topaz/upscale/image/precision': (req, [image_url]) => {
     const target = UPSCALE_PIXELS[req.resolution];
     if (!target) throw new ImageReadError(`topaz upscale does not offer resolution ${req.resolution}`);
     return { image_url, upscale_factor: upscaleFactor(image_url!, target), model: 'Standard V2' };
