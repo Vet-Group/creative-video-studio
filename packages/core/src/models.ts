@@ -79,7 +79,7 @@ export const SEAMLESS_RESOLUTIONS = ['1K', '2K'];
  * ($0.0003) (https://fal.ai/models/openai/gpt-image-2.5/flare/edit, read 2026-12-24; sunburst has the same table). At 'auto' the model picks, and fal says the cost can reach the "max" column.
  */
 const GPT_25_QUALITY = { low: { '1K': '0.0182' }, medium: { '1K': '0.0255' }, auto: { '1K': '0.2231' } };
-const QUALITY_PRICES: Record<string, Record<string, Record<string, string>>> = { 'openai/gpt-image-2.5/flare/edit': GPT_25_QUALITY, 'openai/gpt-image-2.5/sunburst/edit': GPT_25_QUALITY };
+export const QUALITY_PRICES: Record<string, Record<string, Record<string, string>>> = { 'openai/gpt-image-2.5/flare/edit': GPT_25_QUALITY, 'openai/gpt-image-2.5/sunburst/edit': GPT_25_QUALITY };
 
 /** An image model row's prices (resolution to USD) at a thinking level: its `thinking_prices` for the level, or for the default (first) level when the job names none; else `image_prices`. A `quality` with its own price on the endpoint comes first. */
 export function imagePricesFor(
