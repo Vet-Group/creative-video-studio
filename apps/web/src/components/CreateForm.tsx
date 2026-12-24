@@ -160,6 +160,8 @@ export type RunStopField = 'images' | 'clips' | 'end' | 'prompt';
 export function runReason(f: {
   loading: boolean;
   modelsLoaded: boolean;
+  /** Whether the model list, and so the price, answers what the form asks now. */
+  priced: 'ready' | 'loading' | 'failed';
   chosen: { supported: boolean; maxImages: number; endMaxSec?: number | null; endMaxImages?: number | null } | undefined;
   images: number;
   wordsOnly: boolean;
@@ -174,6 +176,7 @@ export function runReason(f: {
 }): { text: string; near?: RunStopField } | null {
   const say = (text: string, near?: RunStopField) => ({ text, ...(near && { near }) });
   if (f.loading) return say('Đang tải cài đặt đã dùng...');
+  if (f.priced === 'failed') return say('Không tải được danh sách mô hình.');
   if (!f.chosen) return say(f.modelsLoaded ? 'Chọn một mô hình.' : 'Đang tải danh sách mô hình...');
   if (f.images === 0 && !(f.wordsOnly && !f.preset)) return say(f.wordsOnly ? 'Mẫu cần ít nhất 1 ảnh sản phẩm. Bỏ chọn mẫu để tạo video chỉ từ mô tả.' : 'Tải lên ít nhất 1 ảnh sản phẩm.');
   if (!f.chosen.supported) return say('Mô hình này không tạo được clip với tỉ lệ, thời lượng hoặc đầu vào đang chọn. Hãy đổi lựa chọn hoặc chọn mô hình khác.');
@@ -182,6 +185,7 @@ export function runReason(f: {
   if (f.endOver) return say(`Mô hình này chỉ nhận khung hình cuối cho clip tối đa ${f.chosen.endMaxSec} giây.`, 'end');
   if (f.endImagesOver) return say(`Mô hình này chỉ nhận khung hình cuối khi có tối đa ${f.chosen.endMaxImages} ảnh. Bỏ bớt ảnh hoặc bỏ khung hình cuối.`, 'end');
   if (!f.promptOk) return f.tooLong ? say(f.tooLong, 'prompt') : say('Viết mô tả cho video, hoặc chọn một mẫu.');
+  if (f.priced === 'loading') return say('Đang tải danh sách mô hình...');
   return null;
 }
 
@@ -227,6 +231,7 @@ export function CreateForm({ reuse, preset, model, image, end, seedPrompt, packs
   const [storeId, setStoreId] = useState('');
   const [stores, setStores] = useState<StoreOption[]>([]);
   const [models, setModels] = useState<ModelsResponse | null>(null);
+  const [listed, setListed] = useState<{ query: string; ok: boolean } | null>(null); // the last answered models request; `models` keeps the list before it when that failed
   const [ready, setReady] = useState(!reuse);
   const [source, setSource] = useState<{ from: string; recipe?: boolean } | null>(reuse ? { from: reuse } : null); // what the form refills from; Recreate sets a new one in place. `recipe`: a company example, which fills everything but the store
   const firstSource = useRef(source); // Làm bản HD (`?reuse=` with `?model=`): only the link's own refill takes the HD model; a later in-place Dùng lại keeps its clip's model
@@ -426,16 +431,18 @@ export function CreateForm({ reuse, preset, model, image, end, seedPrompt, packs
   useEffect(() => {
     if (ratio === 'auto' && images.length === 0) setRatio('9:16');
   }, [ratio, images.length]);
+  // The images, an end frame or audio clips may move a duplicate pair onto its fal row (servingRow), and some models bill them, so the list is priced with them.
+  const query = `ratio=${encodeURIComponent(ratio)}&durationSec=${durationSec}${images.length > 0 ? `&images=${images.length}` : ''}${withEnd ? '&endFrame=1' : ''}${clipCount > 0 ? `&audioClips=${clipCount}` : ''}`;
+  const priced = listed?.query !== query ? 'loading' : listed.ok ? 'ready' : 'failed';
   // The picker follows the ratio and duration; the chosen model stays while it supports them, else the server's default takes over.
   useEffect(() => {
     if (!ready || !recall.answered) return;
     let stale = false;
-    // The images, an end frame or audio clips may move a duplicate pair onto its fal row (servingRow), so the list is priced with them.
-    const adds = `${images.length > 0 ? `&images=${images.length}` : ''}${withEnd ? '&endFrame=1' : ''}${clipCount > 0 ? `&audioClips=${clipCount}` : ''}`;
-    api<ModelsResponse>(`/api/models?feature=video&ratio=${encodeURIComponent(ratio)}&durationSec=${durationSec}${adds}`).then(
+    api<ModelsResponse>(`/api/models?feature=video&${query}`).then(
       (r) => {
         if (stale) return;
         setModels(r);
+        setListed({ query, ok: true });
         // A job made on a pair's twin reuses the pair's entry.
         const want = r.models.find((m) => m.id === wanted.current || (wanted.current !== undefined && m.pairIds.includes(wanted.current)));
         wanted.current = undefined;
@@ -474,12 +481,12 @@ export function CreateForm({ reuse, preset, model, image, end, seedPrompt, packs
           .join(' ');
         if (note) setAdjusted({ ratio, durationSec: toDuration, modelId: next, text: note });
       },
-      () => !stale && setError('Không tải được danh sách mô hình.'),
+      () => !stale && setListed({ query, ok: false }),
     );
     return () => {
       stale = true;
     };
-  }, [ready, recall.answered, ratio, durationSec, refetch, withEnd, clipCount, images.length]);
+  }, [ready, recall.answered, query, refetch]);
 
   const chosen = models?.models.find((m) => m.id === modelId);
   const audioOn = (audio || chosen?.alwaysAudio === true) && chosen?.audioEstimateUsd != null;
@@ -518,7 +525,7 @@ export function CreateForm({ reuse, preset, model, image, end, seedPrompt, packs
   const lockedNotes = [...new Set(CAMERA_ANGLES.map(lockedWhy).filter((w) => w !== null))];
   const tooLong = presetId === '' ? promptTooLong(chosen, Math.max(...sent.map((p) => p.trim().length))) : null;
   const promptOk = presetId !== '' || (composed.trim() !== '' && tooLong === null);
-  const reason = runReason({ loading: !ready || !recall.answered, modelsLoaded: models !== null, chosen, images: images.length, wordsOnly, preset: presetId !== '', tooMany, clipsOver, takes, endOver, endImagesOver, promptOk, tooLong });
+  const reason = runReason({ loading: !ready || !recall.answered, modelsLoaded: models !== null, priced, chosen, images: images.length, wordsOnly, preset: presetId !== '', tooMany, clipsOver, takes, endOver, endImagesOver, promptOk, tooLong });
   const canRun = reason === null && !busy;
 
   async function upload(files: File[]) {
@@ -1075,8 +1082,13 @@ export function CreateForm({ reuse, preset, model, image, end, seedPrompt, packs
             />
           </div>
 
-          {(error || notice) && (
+          {(error || notice || priced === 'failed') && (
             <div className="form-message">
+              {priced === 'failed' && (
+                <button type="button" onClick={() => (setListed(null), setRefetch((n) => n + 1))}>
+                  Thử lại
+                </button>
+              )}
               {error && (
                 <p className="error" role="alert">
                   {error}
@@ -1099,7 +1111,7 @@ export function CreateForm({ reuse, preset, model, image, end, seedPrompt, packs
               ) : (
                 <>
                   {picked.length > 0 ? `Tạo ${n} clip` : 'Tạo video'}
-                  {total !== undefined && <span className="run-cost">· {usd(total)}</span>}
+                  {total !== undefined && <span className="run-cost">· {priced === 'ready' ? usd(total) : '…'}</span>}
                 </>
               )}
             </button>
