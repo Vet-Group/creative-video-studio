@@ -253,6 +253,7 @@ export function MarketingStudio({ format = 'ugc', reuse, recipe, wizardDefault =
   const videoSec = advanced && video ? Math.ceil(video.durationMs / 1000) : 0;
   /** The ratios a Run makes, the primary first: each hook is made once in each. */
   const shapes = [ratio, ...extras];
+  /** The photos a Run sends, in the order the prompt names them [Image1]..: Unboxing's model is left out for POV and its packaging comes last. */
   const images = advanced ? refs : unboxing ? [...person, ...product, ...packaging] : [...person, ...product];
   // The request a Run with a video makes may take no end frame (Kling O3): the slot is replaced by a note and the frame is not sent.
   const endAllowed = chosen?.endFrame === true && !(advanced && video !== null && chosen.videoRefs !== null && !chosen.videoRefs.endFrame);
@@ -277,7 +278,6 @@ export function MarketingStudio({ format = 'ugc', reuse, recipe, wizardDefault =
   /** The words of ② Body, or of the free writing box; the own hook (used only while no hook is chosen) and the last shot count in the sections only. */
   const brief = sec ? prompt : freeText;
   const parts = { hookText: sec ? hookText : '', ending: sec ? ending : '' };
-  /** The photos a Run sends, in the order the prompt names them [Image1]..: Unboxing's model is left out for POV and its packaging comes last. */
   const composeFor = (hook: string, brief: string, r = ratio) => {
     const shared = { hook, location, prompt: brief, ...parts, audio: audioOn, ratio: r };
     return advanced
