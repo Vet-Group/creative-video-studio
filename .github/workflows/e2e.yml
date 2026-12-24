@@ -102,6 +102,7 @@ jobs:
       # As in ci.yml: a service container cannot take the `server /data` command.
       - name: Start MinIO
         run: |
+          docker rm -f minio >/dev/null 2>&1 || true # an earlier job on this runner can leave it behind
           docker run -d --name minio -p 9400:9000 -e MINIO_ROOT_USER=cvs -e MINIO_ROOT_PASSWORD=cvs-local-only \
             chainguard/minio@sha256:4692462f35d97d7e82c30371d82f057703c5d9489bcae726010594c812f2d285 server /data
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:9400/minio/health/ready && exit 0; sleep 1; done
