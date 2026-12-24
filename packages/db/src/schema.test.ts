@@ -828,7 +828,7 @@ describe('migration 0075 hide the pricier duplicate models', () => {
   ] as const;
 
   test('points exactly ten dearer rows at the row that replaces each, and leaves the rows that have no like-for-like twin visible', async () => {
-    const { rows } = await pool.query(`select id, twin_of from model_configs where twin_of is not null and id not in ('seedance-2.0-reference', 'seedance-2.5-reference', 'seedance-2.5-image', 'nano-banana-3') order by id`); // 0078 and 0147 pair those
+    const { rows } = await pool.query(`select id, twin_of from model_configs where twin_of is not null and id not in ('seedance-2.0-reference', 'seedance-2.5-reference', 'seedance-2.5-image') order by id`); // 0078 pairs those
     expect(rows.map((r) => [r.id, r.twin_of])).toEqual([...PAIRS].sort((a, b) => a[0].localeCompare(b[0])));
     const { rows: kept } = await pool.query(`select id, twin_of from model_configs where id in ('seedance-1.5-pro', 'nano-banana-pro-face-swap')`);
     expect(kept.every((r) => r.twin_of === null)).toBe(true);
@@ -1477,7 +1477,7 @@ describe('migration 0147 Nano Banana 3 and PixVerse V7', () => {
     expect(await image('nano-banana-3-vertex')).toEqual({ ...(await image('nano-banana-2.1-vertex')), label: 'Nano Banana 3' });
     const { rows } = await pool.query(`select id, provider, endpoint, features, twin_of, enabled from model_configs where id like 'nano-banana-3%' or id = 'pixverse-v7' order by id`);
     expect(rows).toEqual([
-      { id: 'nano-banana-3', provider: 'fal', endpoint: 'google/nano-banana-3/edit', features: ['image'], twin_of: 'nano-banana-3-vertex', enabled: false },
+      { id: 'nano-banana-3', provider: 'fal', endpoint: 'google/nano-banana-3/edit', features: ['image'], twin_of: null, enabled: false },
       { id: 'nano-banana-3-vertex', provider: 'vertex', endpoint: 'gemini-nano-banana-3', features: ['image'], twin_of: null, enabled: false },
       { id: 'pixverse-v7', provider: 'fal', endpoint: 'pixverse/v7/image-to-video', features: ['video'], twin_of: null, enabled: false },
     ]);
