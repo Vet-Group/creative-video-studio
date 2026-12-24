@@ -253,7 +253,9 @@ export function MarketingStudio({ format = 'ugc', reuse, recipe, wizardDefault =
   const videoSec = advanced && video ? Math.ceil(video.durationMs / 1000) : 0;
   /** The ratios a Run makes, the primary first: each hook is made once in each. */
   const shapes = [ratio, ...extras];
-  const key = `${shapes.join(',')}/${durationSec}/${videoSec}`;
+  const images = advanced ? refs : unboxing ? [...person, ...product, ...packaging] : [...person, ...product];
+  // The number of images too: some models bill reference images, and a pair serves more of them on its other row.
+  const key = `${shapes.join(',')}/${durationSec}/${videoSec}/${images.length}`;
   const fresh = list !== null && list.key === key;
   // Advanced: the slot takes up to the chosen model's reference cap (7 at most); a model that takes fewer images than are chosen cannot be picked.
   const maxRefs = Math.min(ADVANCED_MAX_IMAGES, chosen?.maxImages ?? ADVANCED_MAX_IMAGES);
@@ -272,7 +274,6 @@ export function MarketingStudio({ format = 'ugc', reuse, recipe, wizardDefault =
   const brief = sec ? prompt : freeText;
   const parts = { hookText: sec ? hookText : '', ending: sec ? ending : '' };
   /** The photos a Run sends, in the order the prompt names them [Image1]..: Unboxing's model is left out for POV and its packaging comes last. */
-  const images = advanced ? refs : unboxing ? [...person, ...product, ...packaging] : [...person, ...product];
   const composeFor = (hook: string, brief: string, r = ratio) => {
     const shared = { hook, location, prompt: brief, ...parts, audio: audioOn, ratio: r };
     return advanced
@@ -335,11 +336,11 @@ export function MarketingStudio({ format = 'ugc', reuse, recipe, wizardDefault =
     setExtras((cur) => cur.filter((x) => x !== r));
   }
 
-  // The lists (with the estimate for this duration) are fetched again when a ratio or the duration changes, or when the member retries after a failure.
+  // The lists (with the estimate for this duration and number of images) are fetched again when a ratio, the duration or that number changes, or when the member retries after a failure.
   // Each extra ratio has its own list: only it says what the chosen model costs in that ratio and whether it makes it at this length.
   useEffect(() => {
     let stale = false;
-    const get = (r: string) => api<{ models: VideoModel[]; defaultModelId: string | null }>(`/api/models?feature=marketing&ratio=${encodeURIComponent(r)}&durationSec=${durationSec}${videoSec > 0 ? `&videoSec=${videoSec}` : ''}`);
+    const get = (r: string) => api<{ models: VideoModel[]; defaultModelId: string | null }>(`/api/models?feature=marketing&ratio=${encodeURIComponent(r)}&durationSec=${durationSec}${videoSec > 0 ? `&videoSec=${videoSec}` : ''}${images.length > 0 ? `&images=${images.length}` : ''}`);
     Promise.all(shapes.map(get)).then(
       ([r, ...more]) => !stale && (setList({ key, models: r!.models, defaultId: r!.defaultModelId, extra: more.map((m) => m.models) }), setFailed(false)),
       () => !stale && setFailed(true),
