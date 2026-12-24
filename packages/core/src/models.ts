@@ -65,6 +65,9 @@ export const textToImage = (m: { provider: string; endpoint: string }): boolean 
  */
 export const EXTRA_INPUT_IMAGE_USD: Record<string, number> = { 'dola-seedream-5-0-pro-260628': 0.003, 'bytedance/seedream/v5/pro/edit': 0.0045, 'bytedance/seedream/v5.5/edit': 0.012, 'google/nano-banana-2.1/edit': 0.00198, 'gemini-nano-banana-2.1': 0.00168, 'google/nano-banana-3/edit': 0.00198, 'gemini-nano-banana-3': 0.00168, 'openai/gpt-image-2.5/flare/edit': 0.012, 'openai/gpt-image-2.5/sunburst/edit': 0.012 };
 
+/** Models their provider has retired, switched off by migration 0146 (its notes hold the sources): Admin Settings refuses to switch one on again. Add an id here with the migration that switches it off. */
+export const RETIRED_MODELS = ['seedance-1.5-pro', 'seedance-1.0-pro', 'product-recontext-vertex'];
+
 /** What `images` input images add to an image job's price on this endpoint. */
 export const extraInputUsd = (endpoint: string, images: number): number => (Object.hasOwn(EXTRA_INPUT_IMAGE_USD, endpoint) ? Number((EXTRA_INPUT_IMAGE_USD[endpoint]! * Math.max(0, images - 1)).toFixed(4)) : 0);
 

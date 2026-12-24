@@ -12,6 +12,7 @@ interface Model {
   provider: string;
   enabled: boolean;
   priced: boolean;
+  retired: boolean;
 }
 interface Settings {
   monthlyCapUsd: string;
@@ -38,6 +39,9 @@ interface VertexAccount {
 /** A Vertex account's credits as typed: an empty total or date means none. */
 type VertexForm = { creditTotal: string; creditCurrency: string; creditExpiresOn: string; stopWhenCreditsEnd: boolean };
 
+/** Whether a model that is off may be switched on, as the settings route decides it. */
+const canTurnOn = (m: Model) => m.priced && !m.retired;
+
 const PROVIDER_NAME: Record<string, string> = { fal: 'fal.ai', vertex: 'Google Vertex AI', byteplus: 'BytePlus ModelArk', mock: 'Mô hình thử (mock)' };
 /** Lower case without accents, so a search typed without accents still finds a model. */
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -63,7 +67,7 @@ function Field({ label, unit, hint, value, onChange, numeric = false }: { label:
 /** A stored amount as a person types it ("100000.0000" shows as 100000); the server pads it again on save. */
 const plain = (usd: string) => String(Number(usd));
 
-function SettingsForm({ settings, reload }: { settings: Settings; reload: () => void }) {
+export function SettingsForm({ settings, reload }: { settings: Settings; reload: () => void }) {
   const { problem, pending, run } = useAction(reload);
   const [monthly, setMonthly] = useState(plain(settings.monthlyCapUsd));
   const [daily, setDaily] = useState(String(settings.memberDailyClipCap));
@@ -145,7 +149,7 @@ function SettingsForm({ settings, reload }: { settings: Settings; reload: () => 
   const providers = [...new Set(settings.models.map((m) => m.provider))];
   const q = fold(query.trim());
   const matching = settings.models.filter((m) => !q || fold(`${m.label} ${m.id}`).includes(q));
-  const setMany = (models: Model[], on: boolean) => setEnabled((cur) => ({ ...cur, ...Object.fromEntries(models.filter((m) => !on || m.priced || m.enabled).map((m) => [m.id, on])) }));
+  const setMany = (models: Model[], on: boolean) => setEnabled((cur) => ({ ...cur, ...Object.fromEntries(models.filter((m) => !on || canTurnOn(m) || m.enabled).map((m) => [m.id, on])) }));
 
   return (
     <>
@@ -221,11 +225,11 @@ function SettingsForm({ settings, reload }: { settings: Settings; reload: () => 
               <div className="model-checks">
                 {models.map((m) => (
                   <label key={m.id} className="model">
-                    <input type="checkbox" checked={enabled[m.id]} disabled={!m.priced && !m.enabled} onChange={(e) => setEnabled((cur) => ({ ...cur, [m.id]: e.target.checked }))} />
+                    <input type="checkbox" checked={enabled[m.id]} disabled={!canTurnOn(m) && !m.enabled} onChange={(e) => setEnabled((cur) => ({ ...cur, [m.id]: e.target.checked }))} />
                     <span>
                       {m.label}
                       <span className="sr-only"> ({m.provider})</span>
-                      {!m.priced && <span className="tag">Chưa có giá nên chưa bật được</span>}
+                      {m.retired ? <span className="tag">Nhà cung cấp đã ngừng nên không bật được</span> : !m.priced && <span className="tag">Chưa có giá nên chưa bật được</span>}
                     </span>
                   </label>
                 ))}

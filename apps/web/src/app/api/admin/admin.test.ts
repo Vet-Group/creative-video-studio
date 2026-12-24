@@ -456,6 +456,26 @@ describe('settings', () => {
     expect((await put(body)).status).toBe(400);
   });
 
+  test('refuses to switch on a model its provider retired, naming it and changing nothing; one that is still on does not block a save and can be switched off', async () => {
+    const id = 'seedance-1.5-pro';
+    const isOn = async () => (await pool.query('select enabled from model_configs where id = $1', [id])).rows[0].enabled as boolean;
+    const daily = (await pool.query('select member_daily_clip_cap as n from settings where id = 1')).rows[0].n as number;
+    for (const retired of [id, 'product-recontext-vertex']) {
+      const res = await put({ memberDailyClipCap: daily + 1, models: [{ id: retired, enabled: true }] });
+      const label = (await pool.query('select label from model_configs where id = $1', [retired])).rows[0].label;
+      expect([res.status, await res.json()]).toEqual([400, { error: `Nhà cung cấp đã ngừng mô hình này nên không bật được: ${label}.` }]);
+    }
+    expect(await isOn()).toBe(false);
+    expect((await pool.query('select member_daily_clip_cap as n from settings where id = 1')).rows[0].n).toBe(daily);
+    const { models } = (await (await settingsRoute.GET(call(admin.cookie, '/api/admin/settings'))).json()) as { models: { id: string; retired: boolean }[] };
+    expect(models.filter((m) => m.retired).map((m) => m.id).sort()).toEqual(['product-recontext-vertex', id]); // Seedance 1.0 Pro is its pair's hidden row
+
+    await pool.query('update model_configs set enabled = true where id = $1', [id]);
+    expect((await put({ models: [{ id, enabled: true }] })).status).toBe(200);
+    expect((await put({ models: [{ id, enabled: false }] })).status).toBe(200);
+    expect(await isOn()).toBe(false);
+  });
+
   test('disables and enables a model, each audited once; an incomplete model cannot be enabled and nothing else changes', async () => {
     expect((await put({ models: [{ id: 'fal-test', enabled: false }] })).status).toBe(200);
     expect((await audits('model:fal-test')).at(-1)).toEqual({ actor_id: admin.id, action: 'model.set_enabled', old_value: { enabled: true }, new_value: { enabled: false } });
