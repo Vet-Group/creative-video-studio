@@ -75,8 +75,9 @@ jobs:
 
       - name: Shell scripts
         run: |
-          for f in scripts/run/*.sh deploy/linux/cvs-run-gate deploy/linux/install.sh deploy/linux/uninstall.sh .githooks/pre-push; do bash -n "$f"; done
-          shellcheck scripts/run/*.sh deploy/linux/cvs-run-gate deploy/linux/install.sh deploy/linux/uninstall.sh .githooks/pre-push
+          for f in scripts/run/*.sh deploy/linux/cvs-run-gate deploy/linux/install.sh deploy/linux/uninstall.sh .githooks/pre-push scripts/ci/same-tree.sh; do bash -n "$f"; done
+          shellcheck scripts/run/*.sh deploy/linux/cvs-run-gate deploy/linux/install.sh deploy/linux/uninstall.sh .githooks/pre-push scripts/ci/same-tree.sh
+          scripts/ci/same-tree.sh --self-test
 
       # A service container cannot take the `server /data` command, so MinIO (docker-compose.yml's image) starts here.
       - name: Start MinIO
