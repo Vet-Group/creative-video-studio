@@ -191,7 +191,7 @@ describe('migration 0028 prompt limits', () => {
 describe('migration 0015 Fash video models', () => {
   test('adds 22 fal video models, disabled and complete, each with a request builder and its sources', async () => {
     const { rows } = await pool.query(
-      `select id, endpoint, ratios, durations_sec, max_images, output_resolution, usd_per_second::float as usd, sources from model_configs where kind = 'video' and provider = 'fal' and id <> 'kling-o3-pro' and not features && ARRAY['motion_control', 'video_edit'] and (not enabled or id = 'veo-3.1') and id !~ '^minimax-h3-max.*-(480|1080)p$' and id <> 'seedance-2.5-image-1080p' and id !~ '^(veo-3.1-(lite|fast)|minimax-h3-max-turbo.*)$' order by id`, // 0036's and 0094's resolution rows have their own tests; 0075 switches Veo 3.1 on
+      `select id, endpoint, ratios, durations_sec, max_images, output_resolution, usd_per_second::float as usd, sources from model_configs where kind = 'video' and provider = 'fal' and id <> 'kling-o3-pro' and not features && ARRAY['motion_control', 'video_edit'] and (not enabled or id = 'veo-3.1') and id !~ '^minimax-h3-max.*-(480|1080)p$' and id not in ('seedance-2.5-image-1080p', 'pixverse-v7') and id !~ '^(veo-3.1-(lite|fast)|minimax-h3-max-turbo.*)$' order by id`, // 0036's and 0094's resolution rows have their own tests; 0075 switches Veo 3.1 on
     );
     expect(rows).toHaveLength(22);
     for (const r of rows) {
@@ -297,7 +297,7 @@ describe('migration 0031 Vertex models', () => {
     // But the seamless pattern, on the Vertex rows only (0130): its calls need a model that answers at once.
     const { rows } = await pool.query(`select v.id, v.endpoint, v.label, v.kind, v.features, v.ratios, v.max_images, v.max_prompt_chars, v.image_prices, v.enabled,
       v.sources->'imagePrices'->>'readAt' as read_at, f.features = array_remove(v.features, 'seamless_pattern') and f.ratios = v.ratios and f.max_images = v.max_images and f.max_prompt_chars = v.max_prompt_chars as same_as_twin
-      from model_configs v left join model_configs f on f.id = replace(v.id, '-vertex', '') and f.provider = 'fal' where v.provider = 'vertex' and v.kind = 'image' order by v.id`);
+      from model_configs v left join model_configs f on f.id = replace(v.id, '-vertex', '') and f.provider = 'fal' where v.provider = 'vertex' and v.kind = 'image' and v.id <> 'nano-banana-3-vertex' order by v.id`);
     expect(rows.map((r) => [r.id, r.endpoint, r.image_prices, r.same_as_twin])).toEqual([
       ['nano-banana-2-vertex', 'gemini-3.1-flash-image', { '1K': '0.067' }, true],
       ['nano-banana-2.1-vertex', 'gemini-nano-banana-2.1', { '1K': '0.034', '2K': '0.05' }, true],
@@ -360,7 +360,7 @@ describe('migration 0035 user choices', () => {
 
 describe('migration 0007 image models', () => {
   test('seeds the seven fal image models disabled, each with its prices, ratios and features', async () => {
-    const { rows } = await pool.query(`select id, endpoint, features, ratios, durations_sec, max_images, image_prices, usd_per_second, enabled, sources from model_configs where kind = 'image' and cardinality(features) > 0 and not features && ARRAY['character_swap', 'model_swap', 'background_changer', 'reframe', 'image_upscale', 'face_swap', 'background_remover', 'multi_angle', 'area_fix']::text[] and id not like 'gpt-image-2.5%' and id <> 'seedream-5.5' and provider = 'fal' order by id`);
+    const { rows } = await pool.query(`select id, endpoint, features, ratios, durations_sec, max_images, image_prices, usd_per_second, enabled, sources from model_configs where kind = 'image' and cardinality(features) > 0 and not features && ARRAY['character_swap', 'model_swap', 'background_changer', 'reframe', 'image_upscale', 'face_swap', 'background_remover', 'multi_angle', 'area_fix']::text[] and id <> 'nano-banana-3' and id not like 'gpt-image-2.5%' and id <> 'seedream-5.5' and provider = 'fal' order by id`);
     expect(rows.map((r) => [r.id, r.endpoint, r.features, r.image_prices])).toEqual([
       ['fashn-v1.6', 'fal-ai/fashn/tryon/v1.6', ['try_on'], { '1K': '0.075' }],
       ['gpt-image-2', 'openai/gpt-image-2/edit', ['image'], { '1K': '0.281', '2K': '0.301', '4K': '0.530' }],
@@ -553,7 +553,7 @@ describe('migration 0037 references and ratios', () => {
 
 describe('migration 0038 ultra-wide ratios and thinking levels', () => {
   test('gives Nano Banana 2 and 2.1 the four ultra-wide ratios and 2.1 its thinking levels, on fal and Vertex, and lets a job store the ratios', async () => {
-    const { rows } = await pool.query(`select id, ratios, thinking_levels, sources from model_configs where kind = 'image' order by id`);
+    const { rows } = await pool.query(`select id, ratios, thinking_levels, sources from model_configs where kind = 'image' and id not like 'nano-banana-3%' order by id`);
     const wide = ['4:1', '1:4', '8:1', '1:8'];
     const nb2 = ['nano-banana-2', 'nano-banana-2-vertex', 'nano-banana-2.1', 'nano-banana-2.1-vertex'];
     for (const r of rows) {
@@ -828,7 +828,7 @@ describe('migration 0075 hide the pricier duplicate models', () => {
   ] as const;
 
   test('points exactly ten dearer rows at the row that replaces each, and leaves the rows that have no like-for-like twin visible', async () => {
-    const { rows } = await pool.query(`select id, twin_of from model_configs where twin_of is not null and id not in ('seedance-2.0-reference', 'seedance-2.5-reference', 'seedance-2.5-image') order by id`); // 0078 pairs those
+    const { rows } = await pool.query(`select id, twin_of from model_configs where twin_of is not null and id not in ('seedance-2.0-reference', 'seedance-2.5-reference', 'seedance-2.5-image', 'nano-banana-3') order by id`); // 0078 and 0147 pair those
     expect(rows.map((r) => [r.id, r.twin_of])).toEqual([...PAIRS].sort((a, b) => a[0].localeCompare(b[0])));
     const { rows: kept } = await pool.query(`select id, twin_of from model_configs where id in ('seedance-1.5-pro', 'nano-banana-pro-face-swap')`);
     expect(kept.every((r) => r.twin_of === null)).toBe(true);
@@ -1466,5 +1466,24 @@ describe('migration 0146 retired models', () => {
     } finally {
       await pool.query(`update model_configs set enabled = false where id = any($1)`, [ids]);
     }
+  });
+});
+
+describe('migration 0147 Nano Banana 3 and PixVerse V7', () => {
+  test('adds them disabled: Nano Banana 3 with the prices, ratios and levels of 2.1 on each provider, for Image Generation only; PixVerse V7 with sound at its own price', async () => {
+    const image = async (id: string) =>
+      (await pool.query('select label, kind, ratios, thinking_levels, max_images, max_prompt_chars, image_prices, thinking_prices, enabled from model_configs where id = $1', [id])).rows[0];
+    expect(await image('nano-banana-3')).toEqual({ ...(await image('nano-banana-2.1')), label: 'Nano Banana 3' });
+    expect(await image('nano-banana-3-vertex')).toEqual({ ...(await image('nano-banana-2.1-vertex')), label: 'Nano Banana 3' });
+    const { rows } = await pool.query(`select id, provider, endpoint, features, twin_of, enabled from model_configs where id like 'nano-banana-3%' or id = 'pixverse-v7' order by id`);
+    expect(rows).toEqual([
+      { id: 'nano-banana-3', provider: 'fal', endpoint: 'google/nano-banana-3/edit', features: ['image'], twin_of: 'nano-banana-3-vertex', enabled: false },
+      { id: 'nano-banana-3-vertex', provider: 'vertex', endpoint: 'gemini-nano-banana-3', features: ['image'], twin_of: null, enabled: false },
+      { id: 'pixverse-v7', provider: 'fal', endpoint: 'pixverse/v7/image-to-video', features: ['video'], twin_of: null, enabled: false },
+    ]);
+    const { usd } = (await pool.query(`select usd_per_second::float as usd from model_configs where id = 'pixverse-v7'`)).rows[0];
+    expect(AUDIO_USD_PER_SECOND['pixverse/v7/image-to-video']).toBe(usd);
+    await pool.query(`update model_configs set enabled = true where id = any($1)`, [rows.map((r) => r.id)]); // complete enough for the enable check
+    await pool.query(`update model_configs set enabled = false where id = any($1)`, [rows.map((r) => r.id)]);
   });
 });

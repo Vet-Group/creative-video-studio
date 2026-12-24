@@ -213,6 +213,8 @@ export const VIDEO_BODIES: Record<string, VideoBody> = {
   'minimax/h3-max/reference-to-video': { end: 'end_image_url', references: true, text: 'minimax/h3-max/text-to-video', audio: { field: 'reference_audio_urls', max: 3, seconds: 15 }, build: (req, images) => ({ prompt: imageTokens(req.prompt, (n) => `Image ${n}`), reference_image_urls: images, aspect_ratio: req.ratio, duration: req.durationSec, resolution: (req.model.outputResolution ?? '768p').toUpperCase(), prompt_expansion_mode: 'balanced' }) },
   'minimax/h3-max/image-to-video': { crop: true, end: 'end_image_url', text: 'minimax/h3-max/text-to-video', build: (req, images) => ({ prompt: imageTokens(req.prompt, plainImage), ...first(images), duration: req.durationSec, resolution: (req.model.outputResolution ?? '768p').toUpperCase(), prompt_expansion_mode: 'balanced' }) },
   // H3 Max Turbo: the same schema as H3 Max image-to-video (no ratio field, so the crop; no audio switch), read 2026-11-26; each row's output resolution picks 480P, 768P or 1080P.
+  // The image sets the clip's shape (no ratio field); 720p is the resolution of the row's price (schema read 2026-12-24).
+  'pixverse/v7/image-to-video': { crop: true, text: 'pixverse/v7/text-to-video', build: (req, images) => ({ prompt: imageTokens(req.prompt, plainImage), ...first(images), duration: req.durationSec, resolution: '720p', generate_audio_switch: req.audio === true }) },
   'minimax/h3-max-turbo/image-to-video': { crop: true, end: 'end_image_url', text: 'minimax/h3-max-turbo/text-to-video', build: (req, images) => ({ prompt: imageTokens(req.prompt, plainImage), ...first(images), duration: req.durationSec, resolution: (req.model.outputResolution ?? '768p').toUpperCase(), prompt_expansion_mode: 'balanced' }) },
   // A fixed-length clip: the schema has no duration, and the row offers 6 s only, as Fash does.
   'fal-ai/minimax/hailuo-2.3/pro/image-to-video': { crop: true, build: (req, images) => ({ prompt: imageTokens(req.prompt, plainImage), ...first(images) }) },
@@ -240,6 +242,7 @@ export const VIDEO_BODIES: Record<string, VideoBody> = {
   'xai/grok-imagine-video/v1.5/text-to-video': { build: (req) => words(req, req.durationSec, { resolution: '720p' }) },
   'fal-ai/wan/v2.7/text-to-video': { build: (req) => words(req, req.durationSec, { resolution: '720p' }) },
   'minimax/h3-max/text-to-video': { build: (req) => words(req, req.durationSec, { resolution: (req.model.outputResolution ?? '768p').toUpperCase(), prompt_expansion_mode: 'balanced' }) },
+  'pixverse/v7/text-to-video': { build: (req) => words(req, req.durationSec, { resolution: '720p', generate_audio_switch: req.audio === true }) },
   'minimax/h3-max-turbo/text-to-video': { build: (req) => words(req, req.durationSec, { resolution: (req.model.outputResolution ?? '768p').toUpperCase(), prompt_expansion_mode: 'balanced' }) },
 };
 
@@ -518,6 +521,7 @@ const GENFILL = 'fal-ai/bria/genfill';
 const IMAGE_BODIES: Record<string, ImageBody> = {
   'fal-ai/nano-banana-pro/edit': nano(true),
   'google/nano-banana-2.1/edit': nano(true),
+  'google/nano-banana-3/edit': nano(true),
   'fal-ai/nano-banana-2/edit': nano(true),
   // This schema has no resolution input.
   'fal-ai/nano-banana/edit': nano(false),

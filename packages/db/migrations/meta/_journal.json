@@ -1009,6 +1009,13 @@
       "when": 1799700000000,
       "tag": "0146_retired_models",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1799800000000,
+      "tag": "0147_nano_banana_3_pixverse",
+      "breakpoints": true
     }
   ]
 }
