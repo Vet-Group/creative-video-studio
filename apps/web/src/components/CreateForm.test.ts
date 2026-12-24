@@ -5,6 +5,7 @@ import { runReason } from './CreateForm';
 const ok = {
   loading: false,
   modelsLoaded: true,
+  priced: 'ready' as 'ready' | 'loading' | 'failed',
   chosen: { supported: true, maxImages: 4, endMaxSec: 10, endMaxImages: 2 },
   images: 1,
   wordsOnly: false,
@@ -33,6 +34,12 @@ test('each stop names what to do, the earliest in the form first', () => {
   expect(text({ images: 0, wordsOnly: true, preset: true })).toBe('Mẫu cần ít nhất 1 ảnh sản phẩm. Bỏ chọn mẫu để tạo video chỉ từ mô tả.');
   expect(text({ chosen: { ...ok.chosen, supported: false }, tooMany: true })).toMatch(/^Mô hình này không tạo được clip/);
   expect(text({ promptOk: false })).toBe('Viết mô tả cho video, hoặc chọn một mẫu.');
+});
+
+test('Run waits for the price of what the form asks now, and a failed load says so', () => {
+  expect(runReason({ ...ok, priced: 'loading' })?.text).toBe('Đang tải danh sách mô hình...');
+  expect(runReason({ ...ok, images: 0, priced: 'loading' })?.text).toBe('Tải lên ít nhất 1 ảnh sản phẩm.');
+  expect(runReason({ ...ok, chosen: undefined, modelsLoaded: false, priced: 'failed' })?.text).toBe('Không tải được danh sách mô hình.');
 });
 
 test('a stop already shown next to its field is pointed to, not repeated', () => {

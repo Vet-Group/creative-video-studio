@@ -341,7 +341,7 @@ export function MarketingStudio({ format = 'ugc', reuse, recipe, wizardDefault =
   // Each extra ratio has its own list: only it says what the chosen model costs in that ratio and whether it makes it at this length.
   useEffect(() => {
     let stale = false;
-    const get = (r: string) => api<{ models: VideoModel[]; defaultModelId: string | null }>(`/api/models?feature=marketing&ratio=${encodeURIComponent(r)}&durationSec=${durationSec}${videoSec > 0 ? `&videoSec=${videoSec}` : ''}`);
+    const get = (r: string) => api<{ models: VideoModel[]; defaultModelId: string | null }>(`/api/models?feature=marketing&ratio=${encodeURIComponent(r)}&durationSec=${durationSec}${videoSec > 0 ? `&videoSec=${videoSec}` : ''}${adds}`);
     Promise.all(shapes.map(get)).then(
       ([r, ...more]) => !stale && (setList({ key, models: r!.models, defaultId: r!.defaultModelId, extra: more.map((m) => m.models) }), setFailed(false)),
       () => !stale && setFailed(true),
