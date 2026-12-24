@@ -129,7 +129,7 @@ describe('the Seedance token math at 720p, whatever the ratio', () => {
   const perSecond = (w: number, h: number) => (w * h * 24 * 0.014) / 1024 / 1000;
 
   test('1280x720, 720x1280, 834x1112 and 960x960 all land on the flat rate of the model page; 720x720 does not', () => {
-    for (const [w, h] of [[1280, 720], [720, 1280], [834, 1112], [960, 960]] as const) expect(perSecond(w, h)).toBeCloseTo(0.3024, 1);
+    for (const [w, h] of [[1280, 720], [720, 1280], [834, 1112], [960, 960]] as const) expect(perSecond(w, h)).toBeCloseTo(0.3024, 2);
     expect(perSecond(720, 720)).toBeLessThan(0.18);
   });
 
