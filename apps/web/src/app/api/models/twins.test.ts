@@ -335,7 +335,7 @@ describe('a pair that acts as one model (migration 0078)', () => {
       [userId, 'byteplus status: OutputAudioSensitiveContentDetected.PolicyViolation: The request failed because the output audio may be related to copyright restrictions. Request id: 0217'],
     );
     const jobs = ((await (await listJobs(as('/api/jobs?mine'))).json()) as { jobs: { id: string; failureReason: string | null; twin: { label: string; estimateUsd: string } | null }[] }).jobs;
-    expect(jobs.find((j) => j.id === 'oa-1')).toMatchObject({ failureReason: 'output_audio', twin: { label: 'Seedance 2.0 Reference', estimateUsd: '1.8500' } }); // 5 s at fal's $0.37 with sound
+    expect(jobs.find((j) => j.id === 'oa-1')).toMatchObject({ failureReason: 'output_audio', twin: { label: 'Seedance 2.0 Reference', estimateUsd: '1.5120' } }); // 5 s at fal's $0.3024 with sound
     expect((await create({ retryOf: 'oa-1', onTwin: true })).status).toBe(201);
     expect((await pool.query(`select model, params->>'audio' as audio from jobs where retry_of = 'oa-1'`)).rows[0]).toEqual({ model: 'seedance-2.0-reference', audio: 'on' });
   });

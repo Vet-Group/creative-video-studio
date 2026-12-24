@@ -1144,7 +1144,7 @@ describe('migration 0120 cheaper fal models', () => {
       ['minimax-h3-max-turbo', 'minimax/h3-max-turbo/image-to-video', 'MiniMax H3 Max Turbo', '768p', '0.0400', null, 50000],
       ['minimax-h3-max-turbo-1080p', 'minimax/h3-max-turbo/image-to-video', 'MiniMax H3 Max Turbo 1080p', '1080p', '0.0800', null, 50000],
       ['minimax-h3-max-turbo-480p', 'minimax/h3-max-turbo/image-to-video', 'MiniMax H3 Max Turbo 480p', '480p', '0.0250', null, 50000],
-      ['seedream-5.5', 'bytedance/seedream/v5.5/edit', 'Seedream 5.5', null, null, { '1K': '0.042', '2K': '0.0525' }, 2000],
+      ['seedream-5.5', 'bytedance/seedream/v5.5/edit', 'Seedream 5.5', null, null, { '1K': '0.042', '2K': '0.0645' }, 2000],
       ['veo-3.1-fast', 'fal-ai/veo3.1/fast/image-to-video', 'Veo 3.1 Fast', '720p', '0.1000', null, 20000],
       ['veo-3.1-lite', 'fal-ai/veo3.1/lite/image-to-video', 'Veo 3.1 Lite', '720p', '0.0300', null, 20000],
     ]);
@@ -1333,7 +1333,7 @@ describe('migration 0125 video edit', () => {
     );
     expect(rows).toHaveLength(1);
     const [r] = rows;
-    expect(r).toMatchObject({ id: 'kling-o3-edit-standard', provider: 'fal', endpoint: 'fal-ai/kling-video/o3/standard/video-to-video/edit', kind: 'video', features: ['video_edit'], ratios: ['auto'], max_images: 1, max_prompt_chars: 2500, output_resolution: '720p', usd: '0.1400', enabled: false, twin_of: null });
+    expect(r).toMatchObject({ id: 'kling-o3-edit-standard', provider: 'fal', endpoint: 'fal-ai/kling-video/o3/standard/video-to-video/edit', kind: 'video', features: ['video_edit'], ratios: ['auto'], max_images: 1, max_prompt_chars: 2500, output_resolution: '720p', usd: '0.1260', enabled: false, twin_of: null });
     expect(r.durations_sec).toEqual(Array.from({ length: 13 }, (_, i) => i + 3));
     expect(Object.keys(r.sources).sort()).toEqual(['durationsSec', 'maxImages', 'maxPromptChars', 'outputResolution', 'ratios', 'usdPerSecond']);
     expect(VIDEO_BODIES[r.endpoint]).toMatchObject({ upload: true });

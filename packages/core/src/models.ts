@@ -58,10 +58,10 @@ export const textToImage = (m: { provider: string; endpoint: string }): boolean 
 
 /**
  * USD per input image after the first, by endpoint: Seedream 5.0 Pro on BytePlus (https://docs.byteplus.com/en/docs/modelark/model-pricing, read 2026-11-03);
- * Flash input images are free. Seedream 5.5 Edit bills $0.012 for every input image, the first included (https://fal.ai/models/bytedance/seedream/v5.5/edit, read 2026-11-26), so its row stores the price with one input image ($0.03 + $0.012 at 1K) and the rest are charged here. Nano Banana 2.1 bills 1,120 input tokens an image, at $1.764 per million on fal (https://fal.ai/models/google/nano-banana-2.1/edit)
+ * Flash input images are free. Seedream 5.5 Edit bills $0.012 for every input image, the first included (https://fal.ai/models/bytedance/seedream/v5.5/edit, read 2026-11-26), so its row stores the price with one input image ($0.03 + $0.012 at 1K, $0.0525 + $0.012 at 2K) and the rest are charged here. Seedream 5.0 Pro Edit on fal bills $0.0045 for every input image after the first (https://fal.ai/models/bytedance/seedream/v5/pro/edit, read 2026-12-24). Nano Banana 2.1 bills 1,120 input tokens an image, at $1.764 per million on fal (https://fal.ai/models/google/nano-banana-2.1/edit)
  * and $1.50 on Vertex (https://cloud.google.com/vertex-ai/generative-ai/pricing), both read 2026-11-20: small for one garment, a quarter more for Try On's 14.
  */
-export const EXTRA_INPUT_IMAGE_USD: Record<string, number> = { 'dola-seedream-5-0-pro-260628': 0.003, 'bytedance/seedream/v5.5/edit': 0.012, 'google/nano-banana-2.1/edit': 0.00198, 'gemini-nano-banana-2.1': 0.00168 };
+export const EXTRA_INPUT_IMAGE_USD: Record<string, number> = { 'dola-seedream-5-0-pro-260628': 0.003, 'bytedance/seedream/v5/pro/edit': 0.0045, 'bytedance/seedream/v5.5/edit': 0.012, 'google/nano-banana-2.1/edit': 0.00198, 'gemini-nano-banana-2.1': 0.00168 };
 
 /** What `images` input images add to an image job's price on this endpoint. */
 export const extraInputUsd = (endpoint: string, images: number): number => (Object.hasOwn(EXTRA_INPUT_IMAGE_USD, endpoint) ? Number((EXTRA_INPUT_IMAGE_USD[endpoint]! * Math.max(0, images - 1)).toFixed(4)) : 0);
@@ -199,8 +199,8 @@ export const AUDIO_USD_PER_SECOND: Record<string, number> = {
   'fal-ai/veo3.1/lite/image-to-video': 0.05,
   'fal-ai/veo3.1/fast/image-to-video': 0.15,
   'fal-ai/bytedance/seedance/v1.5/pro/image-to-video': 0.0518,
-  'bytedance/seedance-2.0/us/image-to-video': 0.3034,
-  'bytedance/seedance-2.0/us/reference-to-video': 0.37,
+  'bytedance/seedance-2.0/us/image-to-video': 0.3024,
+  'bytedance/seedance-2.0/us/reference-to-video': 0.3024,
   'bytedance/seedance-2.5/us/image-to-video': 0.473,
   'bytedance/seedance-2.5/us/reference-to-video': 0.473,
   'blackforestlabs/flux-3/image-to-video': 0.29,
@@ -233,8 +233,8 @@ export const usdPerSecondFor = (model: { endpoint: string; usdPerSecond: number 
 /**
  * What a reference video (params.videoAssetId) does to a Run's price, by endpoint, from the fal model pages (read 2026-11-06, https://fal.ai/models/<endpoint>):
  * `usd` is the price per second at 720p with a video given, `billsInput` that the reference's seconds are billed too.
- * Seedance 2.0 US Reference: $0.0168 per 1,000 tokens, tokens = height x width x (input s + output s) x 24 / 1024, x0.6 with a video input, "roughly $0.222 per
- * second" with video inputs at 720p (the $0.37 audio-on price x 0.6; the page does not say which seconds that figure counts, the formula counts input and output).
+ * Seedance 2.0 US Reference (read again 2026-12-24): $0.014 per 1,000 tokens, tokens = height x width x (input s + output s) x 24 / 1024, x0.614 with a video input,
+ * "roughly $0.1857 per second" with video inputs at 720p (the $0.3024 price x 0.614; the page does not say which seconds that figure counts, the formula counts input and output).
  * Seedance 2.5 US Reference: $0.0214 per 1,000 tokens, the same formula, "roughly $0.2838 per second of generated video" at 720p with video (the $0.473 x 0.6), and
  * "with video references, you will be charged for both input and output videos". Kling O3 Pro Video to Video Reference
  * (https://fal.ai/models/fal-ai/kling-video/o3/pro/video-to-video/reference): "for every second of video you generated you will be charged $0.168", with no audio
@@ -243,7 +243,7 @@ export const usdPerSecondFor = (model: { endpoint: string; usdPerSecond: number 
  * The Kling key is the image row's endpoint: the request builder switches to the video-to-video sibling when a video is given (fal.ts).
  */
 export const VIDEO_REF_USD: Record<string, { usd: number; billsInput: boolean }> = {
-  'bytedance/seedance-2.0/us/reference-to-video': { usd: 0.222, billsInput: true },
+  'bytedance/seedance-2.0/us/reference-to-video': { usd: 0.1857, billsInput: true },
   'bytedance/seedance-2.5/us/reference-to-video': { usd: 0.2838, billsInput: true },
   'fal-ai/kling-video/o3/pro/reference-to-video': { usd: 0.168, billsInput: false },
 };

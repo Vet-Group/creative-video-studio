@@ -76,11 +76,11 @@ describe('Veo 3.1 Lite and Fast, H3 Max Turbo and Seedream 5.5 Edit (fal model p
     expect(['0.0250', '0.0400', '0.0800'].map((usd) => estimateUsd(usdPerSecondFor({ endpoint: turbo, usdPerSecond: usd }, 'off')!, 5))).toEqual(['0.1250', '0.2000', '0.4000']);
   });
 
-  test('Seedream 5.5 Edit: the row stores one input image ($0.042 at 1K, $0.0525 at 2K) and each further image adds $0.012', () => {
+  test('Seedream 5.5 Edit: the row stores one input image ($0.042 at 1K, $0.0645 at 2K) and each further image adds $0.012', () => {
     const edit = 'bytedance/seedream/v5.5/edit';
-    const row = { image_prices: { '1K': '0.042', '2K': '0.0525' }, thinking_levels: [], thinking_prices: null };
+    const row = { image_prices: { '1K': '0.042', '2K': '0.0645' }, thinking_levels: [], thinking_prices: null };
     const price = (res: '1K' | '2K', images: number) => (Number(imagePricesFor(row)[res]) + extraInputUsd(edit, images)).toFixed(4);
-    expect([price('1K', 1), price('1K', 2), price('1K', 10), price('2K', 1), price('2K', 2)]).toEqual(['0.0420', '0.0540', '0.1500', '0.0525', '0.0645']);
+    expect([price('1K', 1), price('1K', 2), price('1K', 10), price('2K', 1), price('2K', 2)]).toEqual(['0.0420', '0.0540', '0.1500', '0.0645', '0.0765']);
   });
 });
 
@@ -100,16 +100,16 @@ test('an image job is priced at its thinking level, the default (first) level wh
 
 describe('Nano Banana 2.1 input images (1,120 tokens each, read 2026-11-20)', () => {
   test("Try On's 14 photos add 13 input images to the estimate on fal and on Vertex; one image adds nothing, and Pro adds nothing", () => {
-    expect([extraInputUsd('google/nano-banana-2.1/edit', 14), extraInputUsd('gemini-nano-banana-2.1', 14)]).toEqual([0.0257, 0.0218]);
+    expect([extraInputUsd('google/nano-banana-2.1/edit', 14), extraInputUsd('gemini-nano-banana-2.1', 14), extraInputUsd('bytedance/seedream/v5/pro/edit', 4)]).toEqual([0.0257, 0.0218, 0.0135]);
     expect([extraInputUsd('google/nano-banana-2.1/edit', 1), extraInputUsd('fal-ai/nano-banana-pro/edit', 14)]).toEqual([0, 0]);
   });
 });
 
 describe('a reference video prices the Run (fal model pages, read 2026-11-06)', () => {
-  const bill = (endpoint: string, out: number, ref: number) => estimateUsd(usdPerSecondWithVideo(endpoint, 0.37, out, ref), out);
+  const bill = (endpoint: string, out: number, ref: number) => estimateUsd(usdPerSecondWithVideo(endpoint, 0.3024, out, ref), out);
 
-  test('Seedance bills the input seconds too, at the x0.6 video rate', () => {
-    expect(bill('bytedance/seedance-2.0/us/reference-to-video', 8, 5)).toBe('2.8860'); // 0.222 x (8 + 5)
+  test('Seedance bills the input seconds too, at the lower video rate', () => {
+    expect(bill('bytedance/seedance-2.0/us/reference-to-video', 8, 5)).toBe('2.4141'); // 0.1857 x (8 + 5)
     expect(bill('bytedance/seedance-2.5/us/reference-to-video', 10, 3)).toBe('3.6894'); // 0.2838 x (10 + 3)
   });
 
@@ -124,16 +124,16 @@ describe('a reference video prices the Run (fal model pages, read 2026-11-06)', 
 });
 
 describe('the Seedance token math at 720p, whatever the ratio', () => {
-  // fal's schema gives no output size per ratio; its own limits text calls a 3:4 clip "~720p (834x1112)", about 0.93 Mpx, and the page's "$0.37/second" fits 1280x720 (0.92 Mpx).
+  // fal's schema gives no output size per ratio; its own limits text calls a 3:4 clip "~720p (834x1112)", about 0.93 Mpx, and the page's "$0.3024/second" fits 1280x720 (0.92 Mpx).
   // So "720p" is a pixel-area tier shared by every ratio (a 1:1 clip is 960x960 per Leonardo's Seedance 2.0 size table, https://docs.leonardo.ai/v1.0/docs/seedance-20), not a 720 px side: 720x720 would be 45% cheaper than the flat rate.
-  const perSecond = (w: number, h: number) => (w * h * 24 * 0.0168) / 1024 / 1000;
+  const perSecond = (w: number, h: number) => (w * h * 24 * 0.014) / 1024 / 1000;
 
   test('1280x720, 720x1280, 834x1112 and 960x960 all land on the flat rate of the model page; 720x720 does not', () => {
-    for (const [w, h] of [[1280, 720], [720, 1280], [834, 1112], [960, 960]] as const) expect(perSecond(w, h)).toBeCloseTo(0.37, 1);
-    expect(perSecond(720, 720)).toBeLessThan(0.21);
+    for (const [w, h] of [[1280, 720], [720, 1280], [834, 1112], [960, 960]] as const) expect(perSecond(w, h)).toBeCloseTo(0.3024, 2);
+    expect(perSecond(720, 720)).toBeLessThan(0.18);
   });
 
   test('so the estimate is the same for 9:16, 1:1 and 16:9', () => {
-    expect(estimateUsd(usdPerSecondWithVideo('bytedance/seedance-2.0/us/reference-to-video', 0.37, 5, 5), 5)).toBe('2.2200');
+    expect(estimateUsd(usdPerSecondWithVideo('bytedance/seedance-2.0/us/reference-to-video', 0.3024, 5, 5), 5)).toBe('1.8570');
   });
 });
