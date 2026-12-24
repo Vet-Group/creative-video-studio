@@ -124,7 +124,7 @@ interface VideoBody {
   /**
    * The body field of an end frame, the image the clip ends on (schemas read 2026-10-30); Create Video offers the End frame slot only on these. The
    * model pages (https://fal.ai/models/<endpoint>, read 2026-10-30) price by output seconds or output tokens, so it costs nothing more, except on
-   * Minimax H3 Max Reference: there it counts toward the 4,096 free reference tokens (576 to about 1,008 at 768P), past which the estimate is short.
+   * Minimax H3 Max Reference: there it counts toward the 4,096 free reference tokens (576 to about 1,008 at 768P), and videoRunUsd counts it.
    */
   end?: string;
   /** The longest clip, in seconds, that takes an end frame (Gemini Omni Flash 1.2: "At most 10 seconds when an end image is provided", schema read 2026-11-06). */

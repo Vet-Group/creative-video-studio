@@ -1,6 +1,6 @@
 import { reserve, withTransaction } from '@cvs/core/ledger';
 import { checkCaps, dailyClips } from '@cvs/core/limits';
-import { callsPerJob, estimateUsd, extraInputUsd, FEATURE_PROMPTS, imagePricesFor, MOTION_IMAGE_MAX_SEC, PRODUCT_VIEWS, PROMPT_CEILING, promptLimit, SEAMLESS_RESOLUTIONS, textToImage, usdPerSecondFor, usdPerSecondWithVideo } from '@cvs/core/models';
+import { callsPerJob, estimateUsd, extraInputUsd, FEATURE_PROMPTS, imagePricesFor, MOTION_IMAGE_MAX_SEC, PRODUCT_VIEWS, PROMPT_CEILING, promptLimit, SEAMLESS_RESOLUTIONS, textToImage, usdPerSecondFor, videoRunUsd } from '@cvs/core/models';
 import { videoInputs, videoRefProblem } from '@cvs/core/providers/fal';
 import { VIDEO_QUEUE, videoSendOptions } from '@cvs/core/queue';
 import { ASPECTS, COMPANY_WORKSPACE_ID, ERP_PERSONAL_WORKSPACE, FEATURES } from '@cvs/db';
@@ -667,7 +667,7 @@ export async function POST(request: Request) {
     const provider = onTwin || rerunOf !== null ? model.provider : (original?.provider ?? model.provider);
     const perSecond = isImage ? null : usdPerSecondFor({ endpoint: model.endpoint, usdPerSecond: model.usd_per_second }, params.audio);
     if (!isImage && perSecond === undefined) return bad('the model cannot generate audio');
-    const estimate = isImage ? ((Number(imagePrice) + extraInputUsd(model.endpoint, assetIds.length)) * callsPerJob(feature)).toFixed(4) : estimateUsd(refSec > 0 ? usdPerSecondWithVideo(model.endpoint, perSecond!, durationSec, refSec) : perSecond!, durationSec);
+    const estimate = isImage ? ((Number(imagePrice) + extraInputUsd(model.endpoint, assetIds.length)) * callsPerJob(feature)).toFixed(4) : videoRunUsd(model.endpoint, perSecond!, durationSec, assetIds.length + (params.endAssetId ? 1 : 0), refSec);
     // A paid storyboard route's job may not cost more than its share of the total its agent confirmed: a price risen since is refused, with nothing reserved.
     const ceiling = chargedRequests.get(request);
     if (ceiling !== undefined && provider !== 'mock' && Number(estimate) > Number(ceiling) + 1e-9) return Response.json({ error: 'confirm_stale', estimateUsd: estimate }, { status: 409 });

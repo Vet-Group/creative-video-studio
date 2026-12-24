@@ -1,7 +1,7 @@
 // Duplicate models (migration 0075, owner decision 2026-11-06): the dearer row of a pair carries `twin_of`, the id of the cheaper row. Admin Settings does not list it,
 // and the pickers offer it only in place of its twin while that twin cannot serve. The worker needs nothing: a job names one row.
 import type { Queryable } from '@cvs/core/ledger';
-import { callsPerJob, estimateUsd, extraInputUsd, imagePricesFor, promptLimit, usdPerSecondFor } from '@cvs/core/models';
+import { callsPerJob, extraInputUsd, imagePricesFor, promptLimit, usdPerSecondFor, videoRunUsd } from '@cvs/core/models';
 import { videoInputs } from '@cvs/core/providers/fal';
 import { type ModelStats, modelStats, rank, scoreOf } from '@/lib/model-scores';
 import { overCredit } from '@/lib/provider-credit';
@@ -191,5 +191,5 @@ export function twinEstimate(
     return Object.hasOwn(prices, job.params.resolution) ? ((Number(prices[job.params.resolution]) + extraInputUsd(twin.endpoint, job.inputs)) * callsPerJob(job.feature)).toFixed(4) : null;
   }
   const perSecond = twin.usd_per_second === null ? undefined : usdPerSecondFor({ endpoint: twin.endpoint, usdPerSecond: twin.usd_per_second }, job.params.audio);
-  return perSecond === undefined ? null : estimateUsd(perSecond, job.duration_s);
+  return perSecond === undefined ? null : videoRunUsd(twin.endpoint, perSecond, job.duration_s, job.inputs + (job.params.endAssetId ? 1 : 0), 0);
 }
