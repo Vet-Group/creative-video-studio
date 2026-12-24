@@ -191,5 +191,5 @@ export function twinEstimate(
     return Object.hasOwn(prices, job.params.resolution) ? ((Number(prices[job.params.resolution]) + extraInputUsd(twin.endpoint, job.inputs)) * callsPerJob(job.feature)).toFixed(4) : null;
   }
   const perSecond = twin.usd_per_second === null ? undefined : usdPerSecondFor({ endpoint: twin.endpoint, usdPerSecond: twin.usd_per_second }, job.params.audio);
-  return perSecond === undefined ? null : videoRunUsd(twin.endpoint, perSecond, job.duration_s, job.inputs, 0);
+  return perSecond === undefined ? null : videoRunUsd(twin.endpoint, perSecond, job.duration_s, job.inputs + (job.params.endAssetId ? 1 : 0), 0);
 }

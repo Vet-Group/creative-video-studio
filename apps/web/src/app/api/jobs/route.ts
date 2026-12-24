@@ -667,7 +667,7 @@ export async function POST(request: Request) {
     const provider = onTwin || rerunOf !== null ? model.provider : (original?.provider ?? model.provider);
     const perSecond = isImage ? null : usdPerSecondFor({ endpoint: model.endpoint, usdPerSecond: model.usd_per_second }, params.audio);
     if (!isImage && perSecond === undefined) return bad('the model cannot generate audio');
-    const estimate = isImage ? ((Number(imagePrice) + extraInputUsd(model.endpoint, assetIds.length)) * callsPerJob(feature)).toFixed(4) : videoRunUsd(model.endpoint, perSecond!, durationSec, assetIds.length, refSec);
+    const estimate = isImage ? ((Number(imagePrice) + extraInputUsd(model.endpoint, assetIds.length)) * callsPerJob(feature)).toFixed(4) : videoRunUsd(model.endpoint, perSecond!, durationSec, assetIds.length + (params.endAssetId ? 1 : 0), refSec);
     // A paid storyboard route's job may not cost more than its share of the total its agent confirmed: a price risen since is refused, with nothing reserved.
     const ceiling = chargedRequests.get(request);
     if (ceiling !== undefined && provider !== 'mock' && Number(estimate) > Number(ceiling) + 1e-9) return Response.json({ error: 'confirm_stale', estimateUsd: estimate }, { status: 409 });

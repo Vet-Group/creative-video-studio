@@ -12,8 +12,8 @@ test("prices a rerun on a twin as POST /api/jobs estimates it: a seamless patter
 
 test('prices a rerun on MiniMax H3 Reference with its reference image fee, or the retry would be refused as out of date', () => {
   const h3 = { ...twin, endpoint: 'minimax/h3-max/reference-to-video', usd_per_second: '0.0800', image_prices: null };
-  const job = (inputs: number) => ({ feature: 'video', params: {}, duration_s: 5, inputs });
-  expect([twinEstimate(h3, job(2)), twinEstimate(h3, job(4))]).toEqual(['0.4000', '0.4640']);
+  const job = (inputs: number, params: Record<string, string> = {}) => ({ feature: 'video', params, duration_s: 5, inputs });
+  expect([twinEstimate(h3, job(2)), twinEstimate(h3, job(4)), twinEstimate(h3, job(3, { endAssetId: 'end' }))]).toEqual(['0.4000', '0.4640', '0.4640']);
 });
 
 test('prices a rerun on a twin at the quality the job named, as POST /api/jobs does', () => {

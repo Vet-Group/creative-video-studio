@@ -270,12 +270,12 @@ export const usdPerSecondWithVideo = (endpoint: string, usdPerSecond: number | s
 
 /**
  * What `images` reference images add to a Run on MiniMax H3 Max Reference: 4,096 reference tokens are free, then $0.02 per 1,000 (https://fal.ai/models/minimax/h3-max/reference-to-video, read
- * 2026-12-24). An image is 1,024 tokens when square, 1,376 at 3:4 and 1,824 at 9:16.
- * shortcut: `assets` holds no picture size, so every image counts as 9:16 (at most $0.144 too much, for nine square ones), and reference audio (80 tokens a second, $0.024 for 15 s) is left out; use the real shapes once assets store them.
+ * 2026-12-24). An image is 1,024 tokens when square, 1,376 at 3:4 and 1,824 at 9:16. The end frame uses the same allowance, at the output's width x height / 1,024 (1,008 at 16:9 768p).
+ * shortcut: `assets` holds no picture size, so every image, the end frame included, counts as 9:16 (at most $0.144 too much for nine square ones, and up to $0.02 too little for the end frame of a 1080p clip), and reference audio (80 tokens a second, $0.024 for 15 s) is left out; use the real shapes once assets store them.
  */
 const refImagesUsd = (endpoint: string, images: number): number => (endpoint === 'minimax/h3-max/reference-to-video' ? (Math.max(0, images * 1824 - 4096) * 0.02) / 1000 : 0);
 
-/** The whole price of a video Run: `usdPerSecond` for its length, with what its reference video (`refSec` seconds, 0 for none) and its images add on this endpoint. */
+/** The whole price of a video Run: `usdPerSecond` for its length, with what its reference video (`refSec` seconds, 0 for none) and its images (the end frame is one more) add on this endpoint. */
 export const videoRunUsd = (endpoint: string, usdPerSecond: number | string, durationSec: number, images: number, refSec: number): string =>
   (Number(estimateUsd(refSec > 0 ? usdPerSecondWithVideo(endpoint, usdPerSecond, durationSec, refSec) : usdPerSecond, durationSec)) + refImagesUsd(endpoint, images)).toFixed(4);
 
