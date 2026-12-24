@@ -180,7 +180,7 @@ describe('fal image submit', () => {
   });
 
   test('Seedream 5.5 Edit takes the Pro body at its own endpoint, with sizes inside its 921,600 to 4,624,220 pixels and the 2K price tier above 2,610,000', async () => {
-    const seed = model('bytedance/seedream/v5.5/edit', { '1K': '0.042', '2K': '0.0525' });
+    const seed = model('bytedance/seedream/v5.5/edit', { '1K': '0.042', '2K': '0.0645' });
     expect(await bodyFor(req(seed, { ratio: 'auto', resolution: '1K' }))).toMatchObject({
       url: 'https://queue.fal.run/bytedance/seedream/v5.5/edit',
       body: { prompt: 'a bottle on a table', image_urls: ['https://img/1.jpg', 'https://img/2.jpg'], image_size: 'auto_1K', num_images: 1, output_format: 'png' },

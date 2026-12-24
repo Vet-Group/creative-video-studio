@@ -658,12 +658,12 @@ describe('Video edit', () => {
 });
 
 describe('Marketing Studio reference video price', () => {
-  test('the submit and the status that settles the job both see the rate that includes the clip: $0.222 x (5 s out + 5 s reference) / 5 s on Seedance 2.0 Reference', async () => {
+  test('the submit and the status that settles the job both see the rate that includes the clip: $0.1857 x (5 s out + 5 s reference) / 5 s on Seedance 2.0 Reference', async () => {
     const rates: [string, number][] = [];
     await start(counting(300, (inner) => ({ ...inner, submit: async (req) => (rates.push(['submit', req.model.usdPerSecond]), inner.submit(req)), status: async (job) => (rates.push(['status', job.model.usdPerSecond]), inner.status(job)) })));
     await pool.query(
       `insert into model_configs (id, provider, endpoint, label, ratios, durations_sec, max_images, output_resolution, usd_per_second, sources, enabled)
-       values ('mock-seedance-ref', 'mock', 'bytedance/seedance-2.0/us/reference-to-video', 'Mock Seedance', '{9:16}', '{5}', 4, '720p', 0.37, '{}', true)`,
+       values ('mock-seedance-ref', 'mock', 'bytedance/seedance-2.0/us/reference-to-video', 'Mock Seedance', '{9:16}', '{5}', 4, '720p', 0.3024, '{}', true)`,
     );
     await storeClip('ref-clip', 4.2, 4200);
     const guided = await newJob('u1', { prompt: 'priced', model: 'mock-seedance-ref' });
@@ -671,7 +671,7 @@ describe('Marketing Studio reference video price', () => {
     await send(guided, 'u1');
     await waitFor('the job to finish', async () => (await status(guided)) === 'succeeded');
     expect(rates.length).toBeGreaterThanOrEqual(2);
-    for (const [, rate] of rates) expect(rate).toBeCloseTo((0.222 * (5 + 5)) / 5, 6); // 4.2 s counts as 5
+    for (const [, rate] of rates) expect(rate).toBeCloseTo((0.1857 * (5 + 5)) / 5, 6); // 4.2 s counts as 5
     expect(new Set(rates.map(([at]) => at))).toEqual(new Set(['submit', 'status']));
   });
 

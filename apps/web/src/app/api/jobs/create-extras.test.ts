@@ -173,7 +173,7 @@ describe('reference audio', () => {
     expect(res.status).toBe(201);
     const { id } = (await res.json()) as { id: string };
     expect((await pool.query('select params, input_asset_ids from jobs where id = $1', [id])).rows[0]).toEqual({ params: { audioAssetIds: 'c5a,c5b,c5c' }, input_asset_ids: ['img'] });
-    expect((await pool.query(`select usd::text from cost_entries where job_id = $1`, [id])).rows).toEqual([{ usd: '1.8500' }]);
+    expect((await pool.query(`select usd::text from cost_entries where job_id = $1`, [id])).rows).toEqual([{ usd: '1.5120' }]);
     expect((await run({ modelId: 'seedance-2.5-reference', params: { audioAssetIds: 'c5a,c5b,c5c,c2' } })).status).toBe(201); // 4 clips, 17 s: within Seedance 2.5's 10 and 30 s
   });
 

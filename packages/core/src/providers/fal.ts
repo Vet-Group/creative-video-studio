@@ -139,7 +139,7 @@ interface VideoBody {
   /**
    * The text-to-video endpoint of the same app, where a Run with no image goes (as on Fash, the model runs from the prompt). Set only where its model
    * page (https://fal.ai/models/<endpoint>, read 2026-10-30) gives the same price as the row's, audio on and off, at the resolution the builders ask
-   * for, and its schema takes every ratio and duration of the rows. Left out: Seedance 2.0 Image ($0.3034/s, its text endpoint $0.37), Grok Imagine
+   * for, and its schema takes every ratio and duration of the rows. Left out: Seedance 2.0 Image (no twin checked since its price changed), Grok Imagine
    * Reference ($0.07, text $0.14), Hailuo 2.3 (its text schema has no ratio) and Kling O1 and Motion Control (no twin checked).
    */
   text?: string;
