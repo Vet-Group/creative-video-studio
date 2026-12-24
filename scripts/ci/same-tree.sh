@@ -117,9 +117,9 @@ self_test() {
   local GITHUB_REPOSITORY=o/r GITHUB_SHA=$sha BEFORE=cccc GH_TOKEN=test-token GITHUB_API_URL=https://api.test scenario check_runs
   # built here: gather has its own local runs, which would hide this one from the fake
   check_runs='{"check_runs":'$(jq -sc . <<<"$runs")'}'
-  # shellcheck disable=SC2329 # called by the script under test
+  # shellcheck disable=SC2317,SC2329 # called by the script under test
   gh() { echo "gh: command not found" >&2; return 127; }
-  # shellcheck disable=SC2329 # called by api
+  # shellcheck disable=SC2317,SC2329 # called by api
   curl() {
     local url=${!#} headers=/dev/null status=200 body='' link='' next='<https://api.test/next?page=2>; rel="next"'
     [[ $* != *test-token* && $(cat) == "Authorization: Bearer test-token" ]] || return 2
@@ -139,7 +139,7 @@ self_test() {
     printf 'link: %s\r\n' "$link" >"$headers"
     printf '%s\n%s' "$body" "$status"
   }
-  # shellcheck disable=SC2329 # called through $check
+  # shellcheck disable=SC2317,SC2329 # called through $check
   fake() { scenario=$1; gather; }
   check=fake
   expect true "queue run on the second page, no gh" second-page
