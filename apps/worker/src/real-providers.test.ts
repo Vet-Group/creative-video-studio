@@ -36,7 +36,7 @@ describe('realProviders', () => {
     expect(await both.suggest!({ field: 'brief', text: '', context: '', max: 100 })).toMatchObject({ provider: 'openai', model: 'gpt-6-luna' });
     expect(Object.keys(both.providers)).toEqual(['fal']); // the video models stay on fal
     const fal = realProviders(pool([]), { FAL_KEY: 'k' });
-    expect(await fal.enhance!('p', 'video', 100)).toMatchObject({ provider: 'fal', model: 'google/gemini-2.5-flash' });
+    expect(await fal.enhance!('p', 'video', 100)).toMatchObject({ provider: 'fal', model: 'openai/gpt-6-luna' });
     expect(await fal.suggest!({ field: 'brief', text: '', context: '', max: 100 })).toMatchObject({ provider: 'fal' });
     expect(urls).toEqual([...Array(4).fill('https://api.openai.com/v1/chat/completions'), ...Array(4).fill('https://fal.run/openrouter/router')]); // enhance, then 3 directions
     const none = realProviders(pool([]), {});

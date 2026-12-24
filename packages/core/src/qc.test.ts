@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { ENHANCE_MODEL, ENHANCE_URL } from './enhance';
+import { ENHANCE_URL } from './enhance';
 import { createFalChecker, PaidQcError, parseQc, QC_MODEL, qcPrompt, type QcInput, VISIBLE_SIDES } from './qc';
 
 const listing: QcInput = { feature: 'listing_set', params: {} };
@@ -112,8 +112,8 @@ test('the fal checker posts the product(s) then the result to the vision endpoin
   expect(verdict).toMatchObject({ status: 'flagged', reasons: ['print_changed'], costUsd: 0.0021, provider: 'fal', model: QC_MODEL });
   expect(calls).toHaveLength(1);
   expect(calls[0]!.url).toBe(`${ENHANCE_URL}/vision`);
-  // gemini-2.5-flash (ENHANCE_MODEL) is no longer served on fal's OpenRouter, so the check must not default to it
-  expect(QC_MODEL).not.toBe(ENHANCE_MODEL);
+  // gemini-2.5-flash is no longer served on fal's OpenRouter, so the check must not default to it
+  expect(QC_MODEL).not.toBe('google/gemini-2.5-flash');
   expect(calls[0]!.body).toMatchObject({ model: QC_MODEL, temperature: 0, max_tokens: 300, image_urls: ['data:image/jpeg;base64,AAA', 'data:image/jpeg;base64,BBB', 'data:image/jpeg;base64,OUT'] });
 });
 
