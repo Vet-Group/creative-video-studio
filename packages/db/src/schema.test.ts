@@ -374,7 +374,7 @@ describe('migration 0007 image models', () => {
       expect(r.enabled).toBe(false);
       expect(r.durations_sec).toEqual([]);
       expect(r.usd_per_second).toBeNull();
-      expect(r.sources.imagePrices.readAt).toBe(r.id === 'gpt-image-2' ? '2026-11-04' : '2026-10-24');
+      expect(r.sources.imagePrices.readAt).toBe(r.id === 'gpt-image-2' ? '2026-11-04' : r.id === 'topaz-upscale' ? '2026-12-24' : '2026-10-24');
       expect(r.sources.ratios.url).toContain(`endpoint_id=${r.endpoint}`);
     }
   });
@@ -418,11 +418,11 @@ describe('migration 0009 image app models', () => {
       ['nano-banana-pro-character-swap', 'fal-ai/nano-banana-pro/edit', ['character_swap'], 2, { '1K': '0.15' }],
       ['nano-banana-pro-face-swap', 'fal-ai/nano-banana-pro/edit', ['face_swap'], 2, { '1K': '0.15' }],
       ['nano-banana-pro-model-swap', 'fal-ai/nano-banana-pro/edit', ['model_swap'], 2, { '1K': '0.15' }],
-      ['topaz-upscale', 'fal-ai/topaz/upscale/image', ['image_upscale'], 1, { '2K': '0.08', '4K': '0.08' }],
+      ['topaz-upscale', 'topaz/upscale/image/precision', ['image_upscale'], 1, { '2K': '0.08', '4K': '0.08' }],
     ]);
     for (const r of rows) {
       expect(r.enabled).toBe(false);
-      expect(r.sources.imagePrices.readAt).toBe(r.id === 'gpt-image-2' ? '2026-11-04' : '2026-10-24');
+      expect(r.sources.imagePrices.readAt).toBe(r.id === 'gpt-image-2' ? '2026-11-04' : r.id === 'topaz-upscale' ? '2026-12-24' : '2026-10-24');
       expect(r.sources.ratios.url).toBe(`https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=${r.endpoint}`);
     }
     expect(rows.find((r) => r.id === 'topaz-upscale').sources.imagePrices.note).toContain('up to 24 MP');
@@ -1444,5 +1444,27 @@ describe('migration 0140 angle grid', () => {
     await pool.query(`update jobs set feature = 'angle_grid' where id = $1`, [id]);
     await pool.query(`update jobs set feature = 'area_fix' where id = $1`, [id]); // the features before it stay allowed
     await expect(pool.query(`update jobs set feature = 'angle' where id = $1`, [id])).rejects.toThrow(/jobs_feature_check/);
+  });
+});
+
+describe('migration 0146 retired models', () => {
+  test('switches off the rows whose model is gone, even when an Admin had them on, and moves Topaz to its successor with its switch and price kept', async () => {
+    const ids = ['product-recontext-vertex', 'seedance-1.0-pro', 'seedance-1.0-pro-byteplus', 'seedance-1.5-pro', 'topaz-upscale'];
+    await pool.query(`update model_configs set enabled = true where id = any($1)`, [ids]);
+    try {
+      await pool.query(`update model_configs set endpoint = 'fal-ai/topaz/upscale/image' where id = 'topaz-upscale'`);
+      for (const step of readFileSync(new URL('../migrations/0146_retired_models.sql', import.meta.url), 'utf8').split('--> statement-breakpoint')) await pool.query(step);
+      const { rows } = await pool.query(`select id, enabled, endpoint, image_prices from model_configs where id = any($1) order by id`, [ids]);
+      expect(rows.map((r) => [r.id, r.enabled])).toEqual([
+        ['product-recontext-vertex', false],
+        ['seedance-1.0-pro', false],
+        ['seedance-1.0-pro-byteplus', true],
+        ['seedance-1.5-pro', false],
+        ['topaz-upscale', true],
+      ]);
+      expect(rows.at(-1)).toMatchObject({ endpoint: 'topaz/upscale/image/precision', image_prices: { '2K': '0.08', '4K': '0.08' } });
+    } finally {
+      await pool.query(`update model_configs set enabled = false where id = any($1)`, [ids]);
+    }
   });
 });
