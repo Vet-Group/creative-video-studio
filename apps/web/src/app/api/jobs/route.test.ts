@@ -613,6 +613,21 @@ describe('POST /api/jobs for an image feature', () => {
     expect(await usd(((await retry.json()) as { id: string }).id)).toEqual([{ usd: '0.0618' }]);
   });
 
+  test('reserves GPT Image 2.5 at the price of the quality the job names', async () => {
+    const m = await newMember();
+    await pool.query(`update model_configs set endpoint = 'openai/gpt-image-2.5/flare/edit' where id = 'img-think'`);
+    try {
+      for (const [quality, want] of [['low', '0.0182'], ['auto', '0.2231']] as const) {
+        const r = await runImage(m, { modelId: 'img-think', ratio: 'auto', params: { resolution: '1K', quality } });
+        expect(r.status).toBe(201);
+        const { id } = (await r.json()) as { id: string };
+        expect((await pool.query('select usd::text from cost_entries where job_id = $1', [id])).rows, quality).toEqual([{ usd: want }]);
+      }
+    } finally {
+      await pool.query(`update model_configs set endpoint = 'google/nano-banana-2.1/edit' where id = 'img-think'`);
+    }
+  });
+
   test.each([
     ['a model that does not list the feature', { modelId: 'img-only', feature: 'try_on', two: true }, /does not offer this feature/],
     ['a video model', { modelId: 'fal-test' }, /does not offer this feature/],
