@@ -50,6 +50,8 @@ export interface ImageModel {
   thinking: string[];
   /** USD per image by level and resolution, as `prices` is at the first level; empty for none. */
   thinkingPrices: Record<string, Record<string, string>>;
+  /** USD per image by quality and resolution, for the qualities that have their own price (GPT Image 2.5); empty for none. */
+  qualityPrices: Record<string, Record<string, string>>;
   /** The recommendation score (0-100) for this feature, and whether it is the one to recommend. */
   score: number;
   recommended: boolean;

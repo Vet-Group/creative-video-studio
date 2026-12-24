@@ -214,12 +214,12 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     }
   }
 
-  /** The model as a job at `thinking` sees it: its prices are that level's, so the booked cost follows the level the jobs API estimated. */
-  async function loadImageModel(modelId: string, thinking: string | undefined): Promise<ImageModelConfig> {
+  /** The model as a job at `thinking` and `quality` sees it: its prices are for those, so the booked cost follows what the jobs API estimated. */
+  async function loadImageModel(modelId: string, thinking: string | undefined, quality?: string): Promise<ImageModelConfig> {
     const { rows } = await pool.query('select * from model_configs where id = $1', [modelId]);
     const r = rows[0];
     if (!r || r.kind !== 'image' || r.image_prices == null || r.max_images == null) throw new Error(`model ${modelId} has no image prices or limits`);
-    return { id: r.id, provider: r.provider, endpoint: r.endpoint, label: r.label, ratios: r.ratios, maxImages: r.max_images, imagePrices: imagePricesFor(r, thinking), features: r.features };
+    return { id: r.id, provider: r.provider, endpoint: r.endpoint, label: r.label, ratios: r.ratios, maxImages: r.max_images, imagePrices: imagePricesFor(r, thinking, quality), features: r.features };
   }
 
   /** The status and cancel calls of a job that has a provider id: the model's kind picks the image or the video adapter. Undefined without an adapter. */
@@ -234,7 +234,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
             ? printTrue[row.provider]
             : imageProviders[row.provider];
       if (!provider) return undefined;
-      const job: ImageProviderJob = { providerJobId: row.provider_job_id, model: await loadImageModel(row.model, row.params.thinking), resolution: row.params.resolution! };
+      const job: ImageProviderJob = { providerJobId: row.provider_job_id, model: await loadImageModel(row.model, row.params.thinking, row.params.quality), resolution: row.params.resolution! };
       return { status: (): Promise<ProviderStatus> => provider.status(job), cancel: () => provider.cancel(job), release: async (): Promise<void> => provider.release?.(job) };
     }
     const provider = providers[row.provider];
@@ -300,7 +300,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
         if (job.kind === 'image') {
           const provider = imageProviders[job.provider];
           if (!provider) throw new Error(`no adapter for provider ${job.provider}`);
-          const model = await loadImageModel(job.model, job.params.thinking);
+          const model = await loadImageModel(job.model, job.params.thinking, job.params.quality);
           // On 'auto' Nano Banana Pro took the garment photo's ratio and reframed the person (Try On bake-off, 2026-10-29), so a job that keeps one
           // input's frame asks for that input's ratio.
           const kept = KEPT_INPUT[job.feature];

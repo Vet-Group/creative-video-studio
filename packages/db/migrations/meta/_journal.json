@@ -1016,6 +1016,13 @@
       "when": 1799800000000,
       "tag": "0147_nano_banana_3_pixverse",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1799900000000,
+      "tag": "0148_gpt_image_2_5_price",
+      "breakpoints": true
     }
   ]
 }

@@ -282,11 +282,11 @@ describe('migrations 0018 and 0019 Motion Control', () => {
 });
 
 describe('migration 0017 GPT Image 2.5', () => {
-  test('adds Flare and Sunburst disabled, with the price and ratios of GPT Image 2', async () => {
+  test('adds Flare and Sunburst disabled, with the ratios of GPT Image 2 and (0148) the price at the high quality the app sends', async () => {
     const { rows } = await pool.query(`select id, endpoint, features, ratios, max_images, image_prices, enabled from model_configs where id like 'gpt-image-2.5%' order by id`);
     expect(rows.map((r) => [r.id, r.endpoint, r.features, r.image_prices, r.max_images, r.enabled])).toEqual([
-      ['gpt-image-2.5-flare', 'openai/gpt-image-2.5/flare/edit', ['image'], { '1K': '0.21' }, 4, false],
-      ['gpt-image-2.5-sunburst', 'openai/gpt-image-2.5/sunburst/edit', ['image'], { '1K': '0.21' }, 4, false],
+      ['gpt-image-2.5-flare', 'openai/gpt-image-2.5/flare/edit', ['image'], { '1K': '0.065' }, 4, false],
+      ['gpt-image-2.5-sunburst', 'openai/gpt-image-2.5/sunburst/edit', ['image'], { '1K': '0.065' }, 4, false],
     ]);
     for (const r of rows) expect(r.ratios).toEqual(['auto', '1:1', '9:16', '16:9', '3:4', '4:3']);
   });

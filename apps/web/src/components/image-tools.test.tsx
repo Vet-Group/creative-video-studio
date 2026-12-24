@@ -25,7 +25,7 @@ test('a pick of 7 images goes up as 4 then 3, the most one POST /api/assets take
 
 test("with no model picked, Try On's garments count too: 13 go to Nano Banana 2.1 even past its image limit, not to the first 5-garment model, which stays pickable", () => {
   const model = (id: string, maxImages: number, recommended = false) =>
-    ({ id, label: id, provider: 'fal', isMock: false, ratios: ['auto'], resolutions: ['1K'], prices: { '1K': '0.0400' }, maxImages, maxPromptChars: 5000, textToImage: false, thinking: [], thinkingPrices: {}, score: 0, recommended, isNew: false, creditUsd: null, creditShown: false, total: 0 }) satisfies ImageModel;
+    ({ id, label: id, provider: 'fal', isMock: false, ratios: ['auto'], resolutions: ['1K'], prices: { '1K': '0.0400' }, maxImages, maxPromptChars: 5000, textToImage: false, thinking: [], thinkingPrices: {}, qualityPrices: {}, score: 0, recommended, isNew: false, creditUsd: null, creditShown: false, total: 0 }) satisfies ImageModel;
   const models = [model('fashn', 16, true), model('nano-banana-pro', 14), model('nano-banana-2.1', 14)];
   function Probe({ images, garments }: { images: number; garments: number }) {
     const { chosen, options } = useImageChoice(models, images, '', (m) => garmentCap(m.id) >= garments);

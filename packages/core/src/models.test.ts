@@ -98,6 +98,16 @@ test('an image job is priced at its thinking level, the default (first) level wh
   expect(imagePricesFor({ ...row, thinking_levels: [], thinking_prices: null })).toEqual(row.image_prices);
 });
 
+test("GPT Image 2.5 has a price per quality: the row's at 'high' and when a job names none, fal's table at the others; another endpoint ignores the quality", () => {
+  const row = { image_prices: { '1K': '0.065' }, thinking_levels: [], thinking_prices: null };
+  for (const endpoint of ['openai/gpt-image-2.5/flare/edit', 'openai/gpt-image-2.5/sunburst/edit']) {
+    const usd = (quality?: string) => imagePricesFor({ ...row, endpoint }, undefined, quality)['1K'];
+    expect([usd(), usd('high'), usd('low'), usd('medium'), usd('auto'), usd('constructor')], endpoint).toEqual(['0.065', '0.065', '0.0182', '0.0255', '0.2231', '0.065']);
+    expect([extraInputUsd(endpoint, 1), extraInputUsd(endpoint, 4)], endpoint).toEqual([0, 0.036]);
+  }
+  expect(imagePricesFor({ ...row, endpoint: 'openai/gpt-image-2/edit' }, undefined, 'auto')).toEqual(row.image_prices);
+});
+
 describe('Nano Banana 2.1 input images (1,120 tokens each, read 2026-11-20)', () => {
   test("Try On's 14 photos add 13 input images to the estimate on fal and on Vertex; one image adds nothing, and Pro adds nothing", () => {
     expect([extraInputUsd('google/nano-banana-2.1/edit', 14), extraInputUsd('gemini-nano-banana-2.1', 14), extraInputUsd('bytedance/seedream/v5/pro/edit', 4), extraInputUsd('google/nano-banana-3/edit', 14), extraInputUsd('gemini-nano-banana-3', 14)]).toEqual([0.0257, 0.0218, 0.0135, 0.0257, 0.0218]);

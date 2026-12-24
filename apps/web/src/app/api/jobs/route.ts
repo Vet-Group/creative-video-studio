@@ -627,7 +627,7 @@ export async function POST(request: Request) {
       if (assetIds.length - 1 > (takes.maxImages ?? 0)) return bad('the model takes no product photo with the clip');
     }
     // Own keys only, with a plain decimal price: `in` would also accept "constructor" and friends.
-    const prices = isImage ? imagePricesFor(model, params.thinking) : {};
+    const prices = isImage ? imagePricesFor(model, params.thinking, params.quality) : {};
     const imagePrice = isImage && Object.hasOwn(prices, params.resolution!) ? String(prices[params.resolution!]) : null;
     // Marketing Studio offers 9:16, 1:1 and 16:9 only (api/models), though its rows list more.
     if (feature === 'marketing' && ![...ASPECTS, '16:9'].includes(ratio as never)) return bad('Marketing Studio takes the ratios 9:16, 1:1 and 16:9');

@@ -117,6 +117,7 @@ export interface CustomAppSettings {
   inputCount: number;
   audio?: string;
   resolution?: string;
+  quality?: string;
   thinking?: string;
   /** The source result, as a card shows it. */
   art: { video: string | null; poster: string | null };
@@ -159,6 +160,7 @@ export function toAppConfig(row: CustomAppRow, pairIds: string[]): CustomAppConf
       inputCount: row.inputs.length,
       audio: row.params.audio,
       resolution: row.params.resolution,
+      quality: row.params.quality,
       thinking: row.params.thinking,
       art: video ? { video: `/api/assets/${row.outputAssetId}/content`, poster: row.posterAssetId ? thumbUrl(row.posterAssetId) : null } : { video: null, poster: thumbUrl(row.outputAssetId) },
     },

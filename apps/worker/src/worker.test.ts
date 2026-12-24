@@ -1354,6 +1354,20 @@ describe('image jobs', () => {
     }
   });
 
+  test('books GPT Image 2.5 at the price of the job’s quality, not at the row’s price for high', async () => {
+    const { endpoint } = (await pool.query(`select endpoint from model_configs where id = 'mock-image'`)).rows[0];
+    await pool.query(`update model_configs set endpoint = 'openai/gpt-image-2.5/flare/edit' where id = 'mock-image'`);
+    try {
+      const id = await newImageJob('u1', { quality: 'low', estimate: '0.0182' });
+      await startImages(recording([]));
+      await send(id, 'u1');
+      await waitFor('the job to succeed', async () => (await status(id)) === 'succeeded');
+      expect(await total(id)).toEqual({ usd: '0.0182', is_final: true });
+    } finally {
+      await pool.query(`update model_configs set endpoint = $1 where id = 'mock-image'`, [endpoint]);
+    }
+  });
+
   test('an angle grid job makes one provider call with its saved prompt and its grid ratio, and books one image', async () => {
     const photo = randomUUID();
     await putObject(`assets/${photo}`, await sharp({ create: { width: 600, height: 800, channels: 3, background: '#ccc' } }).png().toBuffer(), 'image/png');

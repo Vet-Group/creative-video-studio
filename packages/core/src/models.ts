@@ -61,8 +61,9 @@ export const textToImage = (m: { provider: string; endpoint: string }): boolean 
  * USD per input image after the first, by endpoint: Seedream 5.0 Pro on BytePlus (https://docs.byteplus.com/en/docs/modelark/model-pricing, read 2026-11-03);
  * Flash input images are free. Seedream 5.5 Edit bills $0.012 for every input image, the first included (https://fal.ai/models/bytedance/seedream/v5.5/edit, read 2026-11-26), so its row stores the price with one input image ($0.03 + $0.012 at 1K, $0.0525 + $0.012 at 2K) and the rest are charged here. Seedream 5.0 Pro Edit on fal bills $0.0045 for every input image after the first (https://fal.ai/models/bytedance/seedream/v5/pro/edit, read 2026-12-24). Nano Banana 2.1 bills 1,120 input tokens an image, at $1.764 per million on fal (https://fal.ai/models/google/nano-banana-2.1/edit)
  * and $1.50 on Vertex (https://cloud.google.com/vertex-ai/generative-ai/pricing), both read 2026-11-20, and Nano Banana 3 the same (read 2026-12-24): small for one garment, a quarter more for Try On's 14.
+ * GPT Image 2.5 bills a reference image about $0.008 up to 1024x1024 and $0.012 at 3840x2160 (https://fal.ai/models/openai/gpt-image-2.5/flare/edit, read 2026-12-24); the app does not know the size here, so it takes the higher.
  */
-export const EXTRA_INPUT_IMAGE_USD: Record<string, number> = { 'dola-seedream-5-0-pro-260628': 0.003, 'bytedance/seedream/v5/pro/edit': 0.0045, 'bytedance/seedream/v5.5/edit': 0.012, 'google/nano-banana-2.1/edit': 0.00198, 'gemini-nano-banana-2.1': 0.00168, 'google/nano-banana-3/edit': 0.00198, 'gemini-nano-banana-3': 0.00168 };
+export const EXTRA_INPUT_IMAGE_USD: Record<string, number> = { 'dola-seedream-5-0-pro-260628': 0.003, 'bytedance/seedream/v5/pro/edit': 0.0045, 'bytedance/seedream/v5.5/edit': 0.012, 'google/nano-banana-2.1/edit': 0.00198, 'gemini-nano-banana-2.1': 0.00168, 'google/nano-banana-3/edit': 0.00198, 'gemini-nano-banana-3': 0.00168, 'openai/gpt-image-2.5/flare/edit': 0.012, 'openai/gpt-image-2.5/sunburst/edit': 0.012 };
 
 /** What `images` input images add to an image job's price on this endpoint. */
 export const extraInputUsd = (endpoint: string, images: number): number => (Object.hasOwn(EXTRA_INPUT_IMAGE_USD, endpoint) ? Number((EXTRA_INPUT_IMAGE_USD[endpoint]! * Math.max(0, images - 1)).toFixed(4)) : 0);
@@ -73,11 +74,21 @@ export const callsPerJob = (feature: string): number => (feature === 'seamless_p
 /** The resolutions a seamless pattern is made at: at 4K each of the several RGB pictures a job holds at once is 50 MB, and five jobs may run together. */
 export const SEAMLESS_RESOLUTIONS = ['1K', '2K'];
 
-/** An image model row's prices (resolution to USD) at a thinking level: its `thinking_prices` for the level, or for the default (first) level when the job names none; else `image_prices`. */
+/**
+ * GPT Image 2.5's prices at the qualities a job can name besides 'high', the default, whose price the row carries: the square 1K picture, the largest, with one reference image ($0.012) and a prompt
+ * ($0.0003) (https://fal.ai/models/openai/gpt-image-2.5/flare/edit, read 2026-12-24; sunburst has the same table). At 'auto' the model picks, and fal says the cost can reach the "max" column.
+ */
+const GPT_25_QUALITY = { low: { '1K': '0.0182' }, medium: { '1K': '0.0255' }, auto: { '1K': '0.2231' } };
+export const QUALITY_PRICES: Record<string, Record<string, Record<string, string>>> = { 'openai/gpt-image-2.5/flare/edit': GPT_25_QUALITY, 'openai/gpt-image-2.5/sunburst/edit': GPT_25_QUALITY };
+
+/** An image model row's prices (resolution to USD) at a thinking level: its `thinking_prices` for the level, or for the default (first) level when the job names none; else `image_prices`. A `quality` with its own price on the endpoint comes first. */
 export function imagePricesFor(
-  m: { image_prices: Record<string, string>; thinking_levels: string[]; thinking_prices: Record<string, Record<string, string>> | null },
+  m: { endpoint?: string; image_prices: Record<string, string>; thinking_levels: string[]; thinking_prices: Record<string, Record<string, string>> | null },
   thinking?: string,
+  quality?: string,
 ): Record<string, string> {
+  const byQuality = QUALITY_PRICES[m.endpoint ?? ''];
+  if (quality !== undefined && byQuality && Object.hasOwn(byQuality, quality)) return byQuality[quality]!;
   const level = thinking ?? m.thinking_levels[0];
   // Own keys only: `in` would also accept "constructor" and friends.
   return level !== undefined && m.thinking_prices && Object.hasOwn(m.thinking_prices, level) ? m.thinking_prices[level]! : m.image_prices;

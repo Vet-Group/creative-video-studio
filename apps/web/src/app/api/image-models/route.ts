@@ -1,4 +1,4 @@
-import { callsPerJob, imagePricesFor, promptLimit, SEAMLESS_RESOLUTIONS, textToImage } from '@cvs/core/models';
+import { callsPerJob, imagePricesFor, promptLimit, QUALITY_PRICES, SEAMLESS_RESOLUTIONS, textToImage } from '@cvs/core/models';
 import { COMPANY_WORKSPACE_ID, FEATURES } from '@cvs/db';
 import { pool } from '@/lib/auth';
 import { modelStats, rank, runTimes, scoreOf } from '@/lib/model-scores';
@@ -55,6 +55,7 @@ export async function GET(request: Request) {
       textToImage: textToImage(r),
       thinking: r.thinking_levels as string[],
       thinkingPrices: Object.fromEntries((r.thinking_levels as string[]).map((t) => [t, Object.fromEntries(shown(imagePricesFor(r, t)))])),
+      qualityPrices: Object.fromEntries(Object.entries(QUALITY_PRICES[r.endpoint] ?? {}).map(([q, p]) => [q, Object.fromEntries(shown(p))])),
       isNew: r.is_new as boolean,
       creditUsd: r.provider === 'fal' && company ? falCredit : null,
       creditShown: g.session.user.role === 'admin' && company, // members see that a model is out of budget, not the provider's balance
