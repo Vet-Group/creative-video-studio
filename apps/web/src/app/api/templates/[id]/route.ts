@@ -29,8 +29,8 @@ async function copiesOf(ids: string[], authorId: string, viewerId: string, works
         const id = copyId(r.id);
         await copyObject(r.s3_key, `assets/${id}`);
         await pool.query(
-          `insert into assets (id, owner_id, kind, s3_key, filename, mime, bytes, duration_ms, workspace_id)
-             select $1, $2, kind, $3, filename, mime, bytes, duration_ms, workspace_id from assets where id = $4 and workspace_id = $5 on conflict (id) do nothing`,
+          `insert into assets (id, owner_id, kind, s3_key, filename, mime, bytes, duration_ms, width, height, workspace_id)
+             select $1, $2, kind, $3, filename, mime, bytes, duration_ms, width, height, workspace_id from assets where id = $4 and workspace_id = $5 on conflict (id) do nothing`,
           [id, viewerId, `assets/${id}`, r.id, workspaceId],
         );
       }),

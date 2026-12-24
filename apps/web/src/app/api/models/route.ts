@@ -67,8 +67,10 @@ export async function GET(request: Request) {
   if (!Number.isInteger(images) || images < 0 || images > 20) return Response.json({ error: 'images must be a whole number from 0 to 20' }, { status: 400 });
   const imageIds = (q.get('imageIds') ?? '').split(',').filter(Boolean);
   if (imageIds.length > images) return Response.json({ error: 'imageIds must name at most `images` images' }, { status: 400 });
+  if (imageIds.some((id) => !/^[\w-]{1,100}$/.test(id))) return Response.json({ error: 'imageIds must be asset ids' }, { status: 400 });
   const sizes = await imageSizes(pool, imageIds, g.workspaceId);
-  const billedImages = [...Array.from({ length: images }, (_, i) => sizes[i] ?? null), ...(endFrame ? [null] : [])]; // as POST /api/jobs counts them
+  // As POST /api/jobs counts them: the end frame only on a model that takes one, since the form leaves it out for the others.
+  const billedImages = (endpoint: string) => [...Array.from({ length: images }, (_, i) => sizes[i] ?? null), ...(endFrame && videoInputs(endpoint).endFrame ? [null] : [])];
   const userId = g.session.user.id;
   // `auto` follows the input image, so a Run with none cannot ask for it (Motion Control's own `auto` follows its reference video).
   const followsImage = ratio !== 'auto' || feature === 'motion_control' || images > 0;
@@ -125,9 +127,9 @@ export async function GET(request: Request) {
       resolution: r.output_resolution as string | null,
       isNew: r.is_new as boolean,
       // A mock job books 0 USD, so that is what the picker shows for it.
-      estimateUsd: r.provider === 'mock' ? '0.0000' : videoRunUsd(serving.endpoint, serving.usd_per_second, durationSec, billedImages, videoSec),
+      estimateUsd: r.provider === 'mock' ? '0.0000' : videoRunUsd(serving.endpoint, serving.usd_per_second, durationSec, billedImages(serving.endpoint), videoSec),
       // With native audio on (Marketing Studio Advanced); null when the endpoint cannot make audio.
-      audioEstimateUsd: audioEstimate(voiced, durationSec, billedImages, videoSec),
+      audioEstimateUsd: audioEstimate(voiced, durationSec, billedImages(voiced.endpoint), videoSec),
       alwaysAudio: ALWAYS_AUDIO.has(serving.endpoint) && ALWAYS_AUDIO.has(voiced.endpoint),
       ...takes[0],
       endFrame: takes.some((t) => t.endFrame),

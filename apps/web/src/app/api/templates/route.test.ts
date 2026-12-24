@@ -180,6 +180,7 @@ describe('/api/templates', () => {
     const video = { feature: 'video', name: 'Spin', data: { images: [a.asset, deleted, purged], endFrame: a.asset, clips: [clip], prompt: 'spin' } };
     const shared = ((await (await save(a, { ...video, storeId: 'st-copy' })).json()) as { id: string }).id;
     const personal = ((await (await save(a, video)).json()) as { id: string }).id;
+    await pool.query('update assets set width = 1200, height = 900 where id = $1', [a.asset]);
     // An upload deleted since, or gone with the retention purge, is left out, as before.
     await pool.query('update assets set deleted_at = now() where id = $1', [deleted]);
     await pool.query('delete from assets where id = $1', [purged]);
@@ -192,6 +193,8 @@ describe('/api/templates', () => {
     expect(got.endFrame!.id).toBe(photo); // the same photo twice is one copy
     expect([photo, sound]).not.toContain(a.asset);
     // B's own live inputs now, each in its own object, so the jobs and templates routes take them as B's uploads.
+    // The copy keeps the photo's size, which prices it on a model that bills an image by its shape.
+    expect((await pool.query('select width, height from assets where id = $1', [photo])).rows[0]).toEqual({ width: 1200, height: 900 });
     const mine = await pool.query(`select id from assets where owner_id = $1 and kind = 'input' and deleted_at is null`, [b.id]);
     expect(mine.rows.map((r) => r.id).sort()).toEqual([b.asset, photo, sound].sort());
     expect(new Uint8Array(await new Response(await getObject(`assets/${photo}`)).arrayBuffer())).toEqual(new Uint8Array([a.id.length]));

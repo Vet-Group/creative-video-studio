@@ -667,7 +667,7 @@ export async function POST(request: Request) {
     const provider = onTwin || rerunOf !== null ? model.provider : (original?.provider ?? model.provider);
     const perSecond = isImage ? null : usdPerSecondFor({ endpoint: model.endpoint, usdPerSecond: model.usd_per_second }, params.audio);
     if (!isImage && perSecond === undefined) return bad('the model cannot generate audio');
-    // What a model that bills an image by its shape gets: the photos as uploaded, or padded to 9:16 for a hook effect (the shape an unknown size counts as), then the end frame.
+    // What a model that bills an image by its shape gets: the photos as uploaded, then the end frame. A hook effect's photo and its end frame at 480p stay under H3's free tokens at any shape, so its photo counts as one of unknown size.
     const sizes = isImage ? [] : [...(feature === 'hook_effect' ? assetIds.map(() => null) : await imageSizes(tx, assetIds, g.workspaceId)), ...(params.endAssetId ? [null] : [])];
     const estimate = isImage ? ((Number(imagePrice) + extraInputUsd(model.endpoint, assetIds.length)) * callsPerJob(feature)).toFixed(4) : videoRunUsd(model.endpoint, perSecond!, durationSec, sizes, refSec);
     // A paid storyboard route's job may not cost more than its share of the total its agent confirmed: a price risen since is refused, with nothing reserved.
