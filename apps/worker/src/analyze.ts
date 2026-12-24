@@ -222,7 +222,7 @@ export async function closeStaleAnalyses(pool: Pool, staleAfterMs = STALE_AFTER_
 }
 
 /**
- * A rough cost of one analysis' two calls at gpt-6-luna prices (fal's Gemini answers cost about four times more). The sample breakdown.json's one shot
+ * A rough cost of one analysis' two calls at gpt-6-luna prices. The sample breakdown.json's one shot
  * sends the writer about 1,260 characters (250 of them Chinese), some 500 tokens; a 120-word prompt is about 200 tokens with its JSON, and its Vietnamese
  * reading about 300. The two system prompts and the video's header add some 600 tokens.
  */

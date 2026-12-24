@@ -5,14 +5,13 @@ test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true
 
 test('a phone can play and download a clip', async ({ page }) => {
   await signIn(page, 'member3');
-  await runViaApi(page);
+  const id = await runViaApi(page);
+  // The clip first, then the page: a loaded CI machine can take longer than a reload loop waits for the grid.
+  await expect.poll(async () => ((await (await page.request.get('/api/jobs?mine')).json()) as { jobs: { id: string; status: string }[] }).jobs.find((j) => j.id === id)?.status, { timeout: 120_000 }).toBe('succeeded');
 
   const card = page.getByRole('article').filter({ hasText: 'E2E Member 3' });
   await page.goto('/library');
-  await expect(async () => {
-    await page.reload();
-    await expect(card).toHaveCount(1, { timeout: 3_000 });
-  }).toPass({ timeout: 60_000 });
+  await expect(card).toHaveCount(1);
 
   // Nothing pushes the page sideways.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
