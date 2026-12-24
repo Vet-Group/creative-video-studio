@@ -4,7 +4,8 @@
 # merged PR's head. It writes `skip=true` or `skip=false` to $GITHUB_OUTPUT (stdout when unset).
 # It fails safe: anything unexpected (API error, no PR, several commits, partial results) means skip=false, so the shards run.
 #
-#   same-tree.sh              needs GITHUB_REPOSITORY, GITHUB_SHA, BEFORE (the push's previous main tip), GH_TOKEN
+#   same-tree.sh              needs GITHUB_REPOSITORY, GITHUB_SHA, BEFORE (the push's previous main tip), GH_TOKEN,
+#                             curl and jq (the self-hosted runners have no gh)
 #   same-tree.sh --self-test  offline checks of the decision against fixtures
 set -uo pipefail
 
@@ -36,20 +37,38 @@ decide() {
   echo "same tree $push_tree already passed all 6 E2E shards on the PR head"
 }
 
+# api <path>: GET on the GitHub REST API, printing the body of every page (Link rel="next"). A curl error or a status other than
+# 200 on any page returns 1, so a cut-off list is never used. The token reaches curl on stdin, not in its arguments.
+api() {
+  local base=${GITHUB_API_URL:-https://api.github.com} url headers page rc=0
+  url=$base/$1
+  headers=$(mktemp) || return 1
+  while [[ -n $url ]]; do
+    page=$(curl -sS --max-time 30 -H @- -H 'Accept: application/vnd.github+json' -D "$headers" -w '\n%{http_code}' "$url" \
+      <<<"Authorization: Bearer ${GH_TOKEN:?}") || { rc=1; break; }
+    [[ ${page##*$'\n'} == 200 ]] || { echo "HTTP ${page##*$'\n'} from $url" >&2; rc=1; break; }
+    printf '%s\n' "${page%$'\n'*}"
+    url=$(sed -n 's/^link:.*<\([^>]*\)>; *rel="next".*/\1/Ip' "$headers")
+    [[ -z $url || $url == "$base"/* ]] || { echo "next page outside the API: $url" >&2; rc=1; break; }
+  done
+  rm -f "$headers"
+  return $rc
+}
+
 gather() {
   local r=$GITHUB_REPOSITORY sha=$GITHUB_SHA queue reason pulls head push_tree head_tree runs commits
-  if queue=$(gh api "repos/$r/actions/runs?head_sha=$sha&event=merge_group" --paginate --jq '.workflow_runs[]') && reason=$(queue_passed "$sha" "$queue"); then
+  if queue=$(api "repos/$r/actions/runs?head_sha=$sha&event=merge_group&per_page=100" | jq '.workflow_runs[]') && reason=$(queue_passed "$sha" "$queue"); then
     echo "$reason"
     return 0
   fi
   echo "${reason:-cannot list the merge_group runs of $sha}; checking the merged PR's head" >&2
-  pulls=$(gh api "repos/$r/commits/$sha/pulls" --paginate --jq '.[]') || { echo "cannot list the PRs of $sha"; return 1; }
+  pulls=$(api "repos/$r/commits/$sha/pulls?per_page=100" | jq '.[]') || { echo "cannot list the PRs of $sha"; return 1; }
   head=$(jq -rs --arg sha "$sha" '[.[] | select(.merge_commit_sha == $sha) | .head.sha] | first // empty' <<<"$pulls") || return 1
   [[ $head =~ ^[0-9a-f]{40}$ ]] || { echo "no PR head found for $sha"; return 1; }
-  push_tree=$(gh api "repos/$r/git/commits/$sha" --jq .tree.sha) || { echo "cannot read the tree of $sha"; return 1; }
-  head_tree=$(gh api "repos/$r/git/commits/$head" --jq .tree.sha) || { echo "cannot read the tree of $head"; return 1; }
-  runs=$(gh api "repos/$r/commits/$head/check-runs" --paginate --jq '.check_runs[]') || { echo "cannot list the check-runs of $head"; return 1; }
-  commits=$(gh api "repos/$r/compare/${BEFORE:?}...$sha" --jq .total_commits) || { echo "cannot compare the push"; return 1; }
+  push_tree=$(api "repos/$r/git/commits/$sha" | jq -er .tree.sha) || { echo "cannot read the tree of $sha"; return 1; }
+  head_tree=$(api "repos/$r/git/commits/$head" | jq -er .tree.sha) || { echo "cannot read the tree of $head"; return 1; }
+  runs=$(api "repos/$r/commits/$head/check-runs?per_page=100" | jq '.check_runs[]') || { echo "cannot list the check-runs of $head"; return 1; }
+  commits=$(api "repos/$r/compare/${BEFORE:?}...$sha" | jq -er .total_commits) || { echo "cannot compare the push"; return 1; }
   echo "PR head $head" >&2
   decide "$sha" "$pulls" "$push_tree" "$head_tree" "$runs" "$commits"
 }
@@ -93,6 +112,43 @@ self_test() {
   expect false "E2E passed in the queue on another commit" bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb "$q"
   expect false "no merge_group runs" "$sha" ""
   expect false "garbage merge_group runs" "$sha" "not json"
+
+  # gather end to end against a fake API. gh is faked as missing, as on the self-hosted runners.
+  local GITHUB_REPOSITORY=o/r GITHUB_SHA=$sha BEFORE=cccc GH_TOKEN=test-token GITHUB_API_URL=https://api.test scenario check_runs
+  # built here: gather has its own local runs, which would hide this one from the fake
+  check_runs='{"check_runs":'$(jq -sc . <<<"$runs")'}'
+  # shellcheck disable=SC2317,SC2329 # called by the script under test
+  gh() { echo "gh: command not found" >&2; return 127; }
+  # shellcheck disable=SC2317,SC2329 # called by api
+  curl() {
+    local url=${!#} headers=/dev/null status=200 body='' link='' next='<https://api.test/next?page=2>; rel="next"'
+    [[ $* != *test-token* && $(cat) == "Authorization: Bearer test-token" ]] || return 2
+    while (($#)); do [[ $1 == -D ]] && headers=$2; shift; done
+    case $scenario:$url in
+      second-page:*/actions/runs?*) body='{"workflow_runs":[]}' link=$next ;;
+      second-page:*page=2) body='{"workflow_runs":['$q']}' ;;
+      error-on-second-page:*/actions/runs?*) body='{"workflow_runs":['$q']}' link=$next ;;
+      cut-off:*/actions/runs?*) printf '{"workflow_runs":[%s]}\n200' "$q"; return 18 ;;
+      pr-head*:*/actions/runs?*) body='{"workflow_runs":[]}' ;;
+      pr-head*:*/pulls?*) body="[$pr]" ;;
+      pr-head*:*/git/commits/*) body='{"tree":{"sha":"t1"}}' ;;
+      pr-head*:*/check-runs?*) body=$check_runs; [[ $scenario == pr-head ]] || link=$next ;;
+      pr-head*:*/compare/*) body='{"total_commits":1}' ;;
+      *) status=404 body='{"message":"Not Found"}' ;;
+    esac
+    printf 'link: %s\r\n' "$link" >"$headers"
+    printf '%s\n%s' "$body" "$status"
+  }
+  # shellcheck disable=SC2317,SC2329 # called through $check
+  fake() { scenario=$1; gather; }
+  check=fake
+  expect true "queue run on the second page, no gh" second-page
+  expect false "HTTP error on the second page" error-on-second-page
+  expect false "transfer cut off" cut-off
+  expect false "HTTP error on every request" not-found
+  expect true "PR head path, no gh" pr-head
+  expect false "HTTP error on the second page of check-runs" pr-head-error
+  unset -f gh curl fake
   [[ $fails == 0 ]] && echo "self-test passed"
   return $fails
 }
