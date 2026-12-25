@@ -190,7 +190,8 @@ describe('a Run with a reference video', () => {
   });
 
   test('is refused on a model without one, outside the model’s length, over its size, or with too many images for Kling', async () => {
-    const without = (await pool.query(`select id, endpoint from model_configs where 'marketing' = any(features) and kind = 'video'`)).rows.find((r) => !videoInputs(r.endpoint).videoRefs);
+    // Not one of a pair, whose Run would move to the row that takes the video.
+    const without = (await pool.query(`select id, endpoint from model_configs m where 'marketing' = any(features) and kind = 'video' and twin_of is null and not exists (select 1 from model_configs t where t.twin_of = m.id) order by id`)).rows.find((r) => !videoInputs(r.endpoint).videoRefs);
     expect(without).toBeDefined();
     await pool.query('update model_configs set enabled = true where id = $1', [without.id]);
     expect(await errorOf(await advanced({ modelId: without.id }))).toBe('the model does not take a reference video');
