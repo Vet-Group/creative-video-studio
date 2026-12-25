@@ -1,5 +1,6 @@
 import { audit } from '@cvs/core/audit';
 import { withTransaction } from '@cvs/core/ledger';
+import { RETIRED_MODELS } from '@cvs/core/models';
 import { vertexAccounts } from '@cvs/core/providers/vertex-accounts';
 import { bad, money, pgCode, readBody } from '@/lib/admin';
 import { pool } from '@/lib/auth';
@@ -82,7 +83,7 @@ export async function GET(request: Request) {
     )
   ).rows[0];
   const pack = (await pool.query(`select ${PACK_COLUMNS} from settings where id = 1 and byteplus_pack_as_of is not null`)).rows[0] ?? null;
-  // `priced` is what lets the Admin switch a row on: a recorded price.
+  // What lets the Admin switch a row on: `priced`, a recorded price, and not `retired` by its provider.
   const models = await pool.query('select id, label, provider, enabled, (usd_per_second is not null or image_prices is not null) as priced from model_configs where twin_of is null order by provider, id');
   const featureCaps = await pool.query('select feature, monthly_usd::text as "monthlyUsd" from feature_caps order by feature');
   let configured: string[] = [];
@@ -97,7 +98,7 @@ export async function GET(request: Request) {
     ...configured.map((p) => rows.find((r) => r.projectId === p) ?? { projectId: p, creditTotal: null, creditCurrency: 'USD', creditExpiresOn: null, stopWhenCreditsEnd: false }),
     ...rows.filter((r) => !configured.includes(r.projectId)),
   ].map((a) => ({ ...a, configured: configured.includes(a.projectId) }));
-  return Response.json({ ...caps, featureCaps: featureCaps.rows, models: models.rows, vertexAccounts: vertex, byteplusPack: pack });
+  return Response.json({ ...caps, featureCaps: featureCaps.rows, models: models.rows.map((m) => ({ ...m, retired: RETIRED_MODELS.includes(m.id) })), vertexAccounts: vertex, byteplusPack: pack });
 }
 
 /**
@@ -107,7 +108,7 @@ export async function GET(request: Request) {
  * soft cap as feature_cap.update, each changed model as model.set_enabled and each changed Vertex account as vertex_account.update. `byteplusPack` sets the BytePlus
  * Seedance 2.0 resource pack as `{ totalTokens, tokens, asOf?, expiresAt }`: the tokens left at `asOf` (UTC, default now) and the UTC expiry; audited as settings.update. Any model can
  * be enabled (the owner opened them all on 2026-10-25; its bake-off record only feeds the recommendation score), but the database refuses one
- * whose limits and price are not recorded: 400 and nothing is changed. A duplicate's dearer row (`twin_of`) is not the Admin's to switch: 400.
+ * whose limits and price are not recorded, and one its provider retired (RETIRED_MODELS) stays off: 400 and nothing is changed. A duplicate's dearer row (`twin_of`) is not the Admin's to switch: 400.
  */
 export async function PUT(request: Request) {
   const g = await guard(request, 'admin');
@@ -152,6 +153,10 @@ export async function PUT(request: Request) {
   const ids = [...new Set((list as { id: string }[]).map((m) => m.id))];
   if ((await pool.query('select 1 from model_configs where id = any($1::text[])', [ids])).rowCount !== ids.length) return bad('unknown model', 404);
   if ((await pool.query('select 1 from model_configs where id = any($1::text[]) and twin_of is not null', [ids])).rowCount) return bad('a duplicate model follows its twin and cannot be switched here');
+  // Only turning one on is refused: the page sends every model's switch, so a row that is still on must not block saving the rest.
+  const retired = (list as { id: string; enabled: boolean }[]).filter((m) => m.enabled && RETIRED_MODELS.includes(m.id)).map((m) => m.id);
+  const { rows: refused } = await pool.query('select label from model_configs where id = any($1::text[]) and not enabled order by label', [retired]);
+  if (refused.length > 0) return bad(`Nhà cung cấp đã ngừng mô hình này nên không bật được: ${refused.map((r) => r.label).join(', ')}.`);
   const actorId = g.session.user.id;
 
   try {
