@@ -103,6 +103,17 @@ describe('a Run with a reference video', () => {
     expect(await estimateOf(await advanced({ modelId: 'kling-o3-pro', params: { videoAssetId: 'rv-mov', audio: 'off' } }))).toBe('0.8400'); // 0.168 x 5, no audio price on that endpoint
   });
 
+  test('on the Seedance 2.0 pair, whose BytePlus row takes no video, the Marketing page shows the price of the reference row the Run is moved to', async () => {
+    await pool.query(`update model_configs set enabled = true where id = 'seedance-2.0-byteplus'`);
+    try {
+      const { models } = (await (await GET_MODELS(call('/api/models?feature=marketing&ratio=9:16&durationSec=5&videoSec=5&images=1&imageIds=img'))).json()) as { models: { id: string; provider: string; estimateUsd: string }[] };
+      expect(models.find((m) => m.id === 'seedance-2.0-byteplus')).toMatchObject({ provider: 'fal', estimateUsd: '1.8570' });
+      expect(await estimateOf(await advanced({ modelId: 'seedance-2.0-byteplus' }))).toBe('1.8570');
+    } finally {
+      await pool.query(`update model_configs set enabled = false where id = 'seedance-2.0-byteplus'`);
+    }
+  });
+
   test('Kling O3 is silent with a video (the sibling has no audio switch): sound on is refused, and the end frame it takes alone is refused with a video', async () => {
     expect(await errorOf(await advanced({ modelId: 'kling-o3-pro', params: { audio: 'on' } }))).toBe('the model makes no sound with a reference video; send params.audio off');
     expect((await advanced({ modelId: 'seedance-2.0-reference', params: { audio: 'on' } })).status).toBe(201); // Seedance keeps its audio switch

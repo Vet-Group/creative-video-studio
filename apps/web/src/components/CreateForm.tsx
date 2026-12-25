@@ -779,7 +779,7 @@ export function CreateForm({ reuse, preset, model, image, end, seedPrompt, packs
     trigger?.click();
   }
   // In the sections, the end frame sits in ③ Ending beside the last shot; with free writing or a preset, under the photos.
-  // A model without one says so in its place while another model in the list takes one with the ratio and duration chosen.
+  // A model without one, or without one beside audio clips, says so in its place while an end frame is held or another model in the list takes one with the ratio and duration chosen.
   const endSlot = chosen?.endFrame ? (
     <div className="end-frame">
       <Slot
@@ -820,9 +820,9 @@ export function CreateForm({ reuse, preset, model, image, end, seedPrompt, packs
     </div>
   ) : (
     chosen &&
-    models?.models.some((m) => m.endFrame && m.supported) && (
+    (endFrame !== null || models?.models.some((m) => m.endFrame && m.supported)) && (
       <p className="help end-off">
-        Mô hình này không nhận khung hình cuối{endFrame ? ', ảnh khung cuối đã chọn sẽ không được gửi' : ''}.
+        Mô hình này không nhận khung hình cuối{takes && clipCount > 0 ? ' cùng tệp âm thanh' : ''}{endFrame ? ', ảnh khung cuối đã chọn sẽ không được gửi' : ''}.
         <button type="button" className="link-button" onClick={openModels}>
           Chọn mô hình khác
         </button>

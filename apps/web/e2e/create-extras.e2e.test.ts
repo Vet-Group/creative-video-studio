@@ -282,6 +282,31 @@ test('a model that takes reference audio shows the picker: clips of 2 s or more 
   expect((await again).params.audioAssetIds).toBe(ids[1]);
 });
 
+test('a held end frame is left out of a Run with audio on a model that does not take both, the form says so, and it is back once the audio is off', async ({ page }) => {
+  await signIn(page, 'cvxa');
+  // As the models API answers for a pair whose end frame and audio are on different rows: no end frame while the form has a clip.
+  await page.route('**/api/models?*', async (route) => {
+    const res = await route.fetch({ url: route.request().url().replace(/&(endFrame|audioClips)=1/g, '') });
+    const json = (await res.json()) as { models: Record<string, unknown>[] };
+    for (const m of json.models) Object.assign(m, { audioClips: { max: 2, seconds: 15 }, endFrame: !route.request().url().includes('audioClips=') });
+    await route.fulfill({ response: res, json });
+  });
+  await page.reload();
+  await page.getByLabel('Ảnh sản phẩm').setInputFiles(png1('start.png'));
+  await page.getByLabel('Ảnh khung hình cuối').setInputFiles(png1('end.png'));
+  await expect(endSlot(page).getByRole('img', { name: 'end.png' })).toBeVisible();
+  await page.getByLabel('Tệp âm thanh tham chiếu').setInputFiles({ name: 'voice.wav', mimeType: 'audio/wav', buffer: wav(2500) });
+  await expect(page.getByText('Mô hình này không nhận khung hình cuối cùng tệp âm thanh, ảnh khung cuối đã chọn sẽ không được gửi.')).toBeVisible();
+  await expect(endSlot(page)).toHaveCount(0);
+  await page.getByLabel('Mô tả chuyển động').fill('The bottle turns to the beat of @Audio1.');
+  const body = nextRun(page);
+  await page.getByRole('button', { name: /^Tạo video/ }).click();
+  expect((await body).params).toEqual({ audio: 'on', audioAssetIds: expect.any(String) });
+
+  await page.getByRole('button', { name: 'Bỏ âm thanh voice.wav' }).click();
+  await expect(endSlot(page).getByRole('img', { name: 'end.png' })).toBeVisible();
+});
+
 test('a saved template and History’s Dùng lại refill the end frame and the audio, and a model that takes neither leaves them out of the Run', async ({ page }) => {
   const picker = page.getByRole('group', { name: 'Âm thanh tham chiếu' });
   await signIn(page, 'cvxr');
