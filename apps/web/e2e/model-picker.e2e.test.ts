@@ -87,6 +87,24 @@ test('the panel stays open and follows its button while the page scrolls, and cl
   await expect(panel).toBeHidden();
 });
 
+test('a width change closes the panel even when the form scrolls in the same frame', async ({ page }) => {
+  await openCreate(page, { width: 1440, height: 560 });
+  await modelButton(page).click();
+  const panel = page.getByRole('dialog', { name: 'Chọn mô hình' });
+  await expect(panel).toBeVisible();
+  // The browser sends `scroll` right after `resize`, in one frame, so the panel's follow step runs before React has rendered the close.
+  const scrolled = await page.evaluateHandle(() => {
+    const form = document.querySelector('.form-scroll')!;
+    const seen = { scroll: false };
+    window.addEventListener('resize', () => form.scrollBy(0, form.scrollTop > 0 ? -1 : 1), { once: true });
+    form.addEventListener('scroll', () => (seen.scroll = true), { once: true });
+    return seen;
+  });
+  await page.setViewportSize({ width: 1400, height: 560 });
+  await expect.poll(() => scrolled.evaluate((s) => s.scroll)).toBe(true);
+  await expect(panel).toBeHidden();
+});
+
 test('a page scroll closes a family flyout beside the panel and puts the active row back on the family, so Enter does not pick by the flyout index', async ({ page }) => {
   await openCreate(page, { width: 1440, height: 560 });
   const button = modelButton(page);
