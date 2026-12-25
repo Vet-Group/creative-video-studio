@@ -87,7 +87,7 @@ describe('compressVideoAsset', () => {
     await putObject(compressedKey('big'), new Uint8Array([1, 2, 3]), 'video/mp4');
     expect(await compressVideoAsset(pool, 'big')).toBe('stored');
     expect([...(await getObject(compressedKey('big')))]).toEqual([1, 2, 3]);
-  }, 30_000);
+  });
 
   test('keeps nothing when the copy is not at least 20% smaller, so the original is served', async () => {
     const file = join(dir, 'small.mp4');
@@ -96,7 +96,7 @@ describe('compressVideoAsset', () => {
     expect(await compressVideoAsset(pool, 'small')).toBe('original');
     const { Contents = [] } = await s3().send(new ListObjectsV2Command({ Bucket: bucketName(), Prefix: compressedKey('small') }));
     expect(Contents).toEqual([]);
-  }, 30_000);
+  });
 
   test('refuses an image, an input video, one over the size cap and a missing asset', async () => {
     const row = (id: string, kind: string, mime: string, bytes: number) =>
@@ -119,7 +119,7 @@ describe('compressVideoAsset', () => {
     await expect(compressVideoAsset(pool, 'slow', stop.signal)).rejects.toThrow(); // pg-boss expired the job
     expect(await leftovers()).toEqual(before);
     expect(await hasObject(compressedKey('slow'))).toBe(false);
-  }, 30_000);
+  });
 });
 
 test('compressClip brings a long side over 1920 px down to 1920 and keeps the shape', async () => {

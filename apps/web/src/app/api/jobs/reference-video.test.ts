@@ -103,6 +103,17 @@ describe('a Run with a reference video', () => {
     expect(await estimateOf(await advanced({ modelId: 'kling-o3-pro', params: { videoAssetId: 'rv-mov', audio: 'off' } }))).toBe('0.8400'); // 0.168 x 5, no audio price on that endpoint
   });
 
+  test('on the Seedance 2.0 pair, whose BytePlus row takes no video, the Marketing page shows the price of the reference row the Run is moved to', async () => {
+    await pool.query(`update model_configs set enabled = true where id = 'seedance-2.0-byteplus'`);
+    try {
+      const { models } = (await (await GET_MODELS(call('/api/models?feature=marketing&ratio=9:16&durationSec=5&videoSec=5&images=1&imageIds=img'))).json()) as { models: { id: string; provider: string; estimateUsd: string }[] };
+      expect(models.find((m) => m.id === 'seedance-2.0-byteplus')).toMatchObject({ provider: 'fal', estimateUsd: '1.8570' });
+      expect(await estimateOf(await advanced({ modelId: 'seedance-2.0-byteplus' }))).toBe('1.8570');
+    } finally {
+      await pool.query(`update model_configs set enabled = false where id = 'seedance-2.0-byteplus'`);
+    }
+  });
+
   test('Kling O3 is silent with a video (the sibling has no audio switch): sound on is refused, and the end frame it takes alone is refused with a video', async () => {
     expect(await errorOf(await advanced({ modelId: 'kling-o3-pro', params: { audio: 'on' } }))).toBe('the model makes no sound with a reference video; send params.audio off');
     expect((await advanced({ modelId: 'seedance-2.0-reference', params: { audio: 'on' } })).status).toBe(201); // Seedance keeps its audio switch
@@ -179,7 +190,8 @@ describe('a Run with a reference video', () => {
   });
 
   test('is refused on a model without one, outside the model’s length, over its size, or with too many images for Kling', async () => {
-    const without = (await pool.query(`select id, endpoint from model_configs where 'marketing' = any(features) and kind = 'video'`)).rows.find((r) => !videoInputs(r.endpoint).videoRefs);
+    // Not one of a pair, whose Run would move to the row that takes the video.
+    const without = (await pool.query(`select id, endpoint from model_configs m where 'marketing' = any(features) and kind = 'video' and twin_of is null and not exists (select 1 from model_configs t where t.twin_of = m.id) order by id`)).rows.find((r) => !videoInputs(r.endpoint).videoRefs);
     expect(without).toBeDefined();
     await pool.query('update model_configs set enabled = true where id = $1', [without.id]);
     expect(await errorOf(await advanced({ modelId: without.id }))).toBe('the model does not take a reference video');

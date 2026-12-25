@@ -27,7 +27,7 @@ const MONTH = `to_char(now() at time zone 'Asia/Ho_Chi_Minh', 'YYYY-MM')`;
  * tokens left (readBytePlusPack) and the Vertex credits in use do not end before it expires, the pack's model is pre-selected and flagged when it supports the choice. Pass rate = (seed passes + marked passes) / (seed total + marked total) over every marked clip, deleted or
  * purged ones included; null while nothing is counted. The score also weighs how often real jobs of the model end well (lib/model-scores.ts).
  * `?feature=video`, `marketing`, `motion_control`, `hook_effect` or `video_edit` keeps the models whose `features` lists it, and none lists every video model but the storyboard's own (its seamless video, migration 0136) (`hook_effect` also needs `?effect=`, and lists only that effect's endpoint) (Marketing Studio also accepts ratio 16:9, Motion Control and the video edit take only `auto`); without it every enabled video model is listed.
- * `audioEstimateUsd` is the estimate with native audio on, null for a model that cannot make audio; `alwaysAudio` is true for one that cannot be silent (ALWAYS_AUDIO). `endFrame` is true for a model that takes an end frame, `textOnly` for one that runs from the prompt alone, and `audioClips` the reference audio it takes ({ max, seconds }, or null; videoInputs).
+ * `audioEstimateUsd` is the estimate with native audio on, null for a model that cannot make audio; `alwaysAudio` is true for one that cannot be silent (ALWAYS_AUDIO). `endFrame` is true for a model that takes an end frame (beside the clips of `?audioClips=`; `endFrameWithoutClips` when it would take one without them), `textOnly` for one that runs from the prompt alone, and `audioClips` the reference audio it takes ({ max, seconds }, or null; videoInputs).
  * `videoRefs` is the reference video it takes ({ max, minSec, maxSec, maxMb, maxImages }, or null; videoInputs), and `?videoSec=` the length of the one chosen, which the estimates of the models that bill it then include.
  * `isNew` is true for a model added in the last 14 days (the picker's badge).
  * A duplicate pair is listed as one entry (migration 0078): its ratios, lengths and inputs are those of the pair, `pairIds` its rows, and its provider, estimate and
@@ -104,15 +104,19 @@ export async function GET(request: Request) {
     // A pair acts as one model (migration 0078): the listed row takes on what its enabled twins add, and is priced as the row the job would run on (servingRow).
     // The twins taking the most images first, as servingRow orders them.
     const pair = [r, ...models.rows.filter((t) => t.twin_of === r.id).sort((a, b) => b.max_images - a.max_images || a.id.localeCompare(b.id))];
-    const need = { durationSec, ratio: ratio!, images, video: videoSec > 0, audioClips, endFrame };
-    // Whether the entry makes this ratio and length at all; what the form adds only picks the row (the form leaves out what the chosen model does not take).
-    const plain = { ...need, images: 0, video: false, audioClips: 0, endFrame: false, audio: false };
-    const serving = pair.find((p) => canServe(p, { ...need, audio: false })) ?? pair.find((p) => canServe(p, plain)) ?? r;
-    const voiced = pair.find((p) => canServe(p, { ...need, audio: true })) ?? serving;
     // What the form may add (an end frame, audio clips, a reference video) comes from the rows that make this ratio and length.
     // With the form's images too: a twin that takes an end frame but fewer images cannot run this job (servingRow), so it offers nothing.
     const fit = pair.filter((p) => p.ratios.includes(ratio) && p.durations_sec.includes(durationSec) && images <= p.max_images);
     const takes = (fit.length > 0 ? fit : [r]).map((p) => videoInputs(p.endpoint));
+    const clipRows = takes.filter((t) => t.audioClips !== null);
+    // With audio clips in the form, only a row that takes them can run the job, so the end frame is offered as those rows take it.
+    const ends = (audioClips > 0 && clipRows.length > 0 ? clipRows : takes).find((t) => t.endFrame);
+    // The job as the form sends it: without the clips or the end frame when the entry does not offer them. So the row found below is the one servingRow picks.
+    const need = { durationSec, ratio: ratio!, images, video: videoSec > 0, audioClips: clipRows.length > 0 ? audioClips : 0, endFrame: endFrame && ends !== undefined };
+    // Whether the entry makes this ratio and length at all; what the form adds only picks the row (the form leaves out what the chosen model does not take).
+    const plain = { ...need, images: 0, video: false, audioClips: 0, endFrame: false, audio: false };
+    const serving = pair.find((p) => canServe(p, { ...need, audio: false })) ?? pair.find((p) => canServe(p, plain)) ?? r;
+    const voiced = pair.find((p) => canServe(p, { ...need, audio: true })) ?? serving;
     const ratios = [...new Set(pair.flatMap((p) => p.ratios as string[]))];
     const durations = [...new Set(pair.flatMap((p) => p.durations_sec as number[]))].sort((a, b) => a - b);
     return {
@@ -132,11 +136,12 @@ export async function GET(request: Request) {
       audioEstimateUsd: audioEstimate(voiced, durationSec, billedImages(voiced.endpoint), videoSec),
       alwaysAudio: ALWAYS_AUDIO.has(serving.endpoint) && ALWAYS_AUDIO.has(voiced.endpoint),
       ...takes[0],
-      endFrame: takes.some((t) => t.endFrame),
-      endMaxSec: takes.find((t) => t.endFrame)?.endMaxSec ?? null,
-      endMaxImages: takes.find((t) => t.endFrame)?.endMaxImages ?? null,
+      endFrame: ends !== undefined,
+      endFrameWithoutClips: takes.some((t) => t.endFrame),
+      endMaxSec: ends?.endMaxSec ?? null,
+      endMaxImages: ends?.endMaxImages ?? null,
       textOnly: takes.some((t) => t.textOnly),
-      audioClips: takes.find((t) => t.audioClips !== null)?.audioClips ?? null,
+      audioClips: clipRows[0]?.audioClips ?? null,
       videoRefs: takes.find((t) => t.videoRefs !== null)?.videoRefs ?? null,
       ...scoreOf(st),
       passes: st.passes,

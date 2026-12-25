@@ -374,3 +374,55 @@ describe('a pair priced for what the form adds (review of #342)', () => {
     expect((await pool.query(`select model from jobs where retry_of = 'rp-16'`)).rows[0].model).toBe('seedance-2.5-reference');
   });
 });
+
+describe('the price shown for a pair is the one a Run reserves', () => {
+  interface Listed { id: string; estimateUsd: string; audioEstimateUsd: string | null; endFrame: boolean; audioClips: { max: number } | null }
+
+  beforeAll(async () => {
+    await pool.query(
+      `insert into assets (id, owner_id, kind, s3_key, filename, mime, bytes, duration_ms, workspace_id)
+       select v.id, $1, 'input', v.id, v.id, v.mime, 1, v.ms, 'ws_vet' from (values ('p2', 'image/png', null), ('p3', 'image/png', null), ('end', 'image/png', null), ('clip', 'audio/mpeg', 5000)) as v (id, mime, ms)`,
+      [userId],
+    );
+  });
+
+  /** One Run of Create Video as CreateForm asks its price and sends it: what the form holds is in the query, and the job leaves out what the listed model does not take. */
+  async function shownAndReserved(held: { images: string[]; clip: boolean; end: boolean; audio: boolean }) {
+    const query = `feature=video&ratio=9:16&durationSec=8&images=${held.images.length}&imageIds=${held.images.join(',')}${held.end ? '&endFrame=1' : ''}${held.clip ? '&audioClips=1' : ''}`;
+    const m = ((await (await videoModels(as(`/api/models?${query}`))).json()) as { models: Listed[] }).models[0]!;
+    const audioOn = held.audio && m.audioEstimateUsd !== null;
+    const sent = { audio: audioOn ? 'on' : 'off', ...(held.end && m.endFrame && { endAssetId: 'end' }), ...(held.clip && m.audioClips && { audioAssetIds: 'clip' }) };
+    const res = await create({ assetIds: held.images, modelId: m.id, prompt: 'A mug turns on a table.', enhance: false, ratio: '9:16', durationSec: 8, params: sent });
+    const { id, error } = (await res.json()) as { id?: string; error?: string };
+    const reserved = id && (await pool.query('select sum(usd)::text as usd from cost_entries where job_id = $1', [id])).rows[0].usd;
+    return { sent, shown: audioOn ? m.audioEstimateUsd : m.estimateUsd, reserved: reserved ?? error };
+  }
+
+  test('Seedance 2.0 with an audio clip and a held end frame its reference row does not take shows the reference row’s price', async () => {
+    await only(['seedance-2.0-byteplus', 'seedance-2.0-reference']);
+    expect(await shownAndReserved({ images: ['img'], clip: true, end: true, audio: false })).toEqual({ sent: { audio: 'off', audioAssetIds: 'clip' }, shown: '2.4192', reserved: '2.4192' });
+  });
+
+  test('a model that takes both on one row keeps both', async () => {
+    await only(['minimax-h3-max-reference']);
+    const r = await shownAndReserved({ images: ['img'], clip: true, end: true, audio: false });
+    expect(Object.keys(r.sent)).toEqual(['audio', 'endAssetId', 'audioAssetIds']);
+    expect(r.shown).toBe(r.reserved);
+  });
+
+  // Two or all three rows of a pair on: byteplus alone takes no end frame and no audio, the image row the end frame, the reference row the audio clips.
+  test.each([
+    { rows: ['seedance-2.0-byteplus', 'seedance-2.0'] },
+    { rows: ['seedance-2.0-byteplus', 'seedance-2.0', 'seedance-2.0-reference'] },
+    { rows: ['seedance-2.5-byteplus', 'seedance-2.5-image', 'seedance-2.5-reference'] },
+  ])('an audio clip and an end frame held together, with $rows on', async ({ rows }) => {
+    await only(rows);
+    for (const images of [['img'], ['img', 'p2', 'p3']])
+      for (const audio of [false, true]) {
+        const r = await shownAndReserved({ images, clip: true, end: true, audio });
+        expect(r.shown).toBe(r.reserved);
+        // The clips win where the pair takes both on different rows: the job runs with them and without the end frame.
+        expect(Object.keys(r.sent)).toEqual(rows.length === 3 ? ['audio', 'audioAssetIds'] : images.length === 1 ? ['audio', 'endAssetId'] : ['audio']);
+      }
+  });
+});
