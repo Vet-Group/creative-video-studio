@@ -229,7 +229,8 @@ export function ModelPicker({ models: given, value, onChange, id }: { models: Mo
       frame = 0;
       if (!trigger.current) return;
       if (!onScreen(trigger.current)) return close(false);
-      setPlace(placement(trigger.current.getBoundingClientRect(), side.current));
+      const next = placement(trigger.current.getBoundingClientRect(), side.current);
+      setPlace((at) => at && next); // a resize earlier in this frame may have closed the panel, not rendered yet: stay closed
       if (!sideFly.current) return;
       setFly(null); // a flyout beside the panel was placed for the old rows
       setActive(now.current.active); // back on its family's row, so Enter does not pick a model by the flyout's index
