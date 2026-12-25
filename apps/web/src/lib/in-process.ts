@@ -5,7 +5,7 @@ import { insertAssets } from '@cvs/db/assets';
 import { POST as createJob } from '@/app/api/jobs/route';
 import { COPY_HOURLY_LIMIT } from '@/app/api/assets/samples/route';
 import { CONFIRM_HEADER, chargedRequests, inProcessRequests } from '@/lib/agent-access';
-import { db, mp4DurationMs, sniffImage, sniffVideo } from '@/lib/assets';
+import { db, mp4DurationMs, sniffImage, sniffVideo, storedSize } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { LIVE_CLIP } from '@/lib/clips';
 import { MAX_SAMPLE_BYTES } from '@/lib/samples';
@@ -68,6 +68,7 @@ export async function copyResult(userId: string, workspaceId: string, assetId: s
     filename: `history-${id.slice(0, 8)}.${video ? 'mp4' : mime === 'image/jpeg' ? 'jpg' : mime.slice(6)}`,
     mime,
     bytes: bytes.length,
+    ...storedSize(bytes),
     durationMs: video ? (mp4DurationMs(bytes) ?? found.duration_s * 1000) : null,
   };
   try {

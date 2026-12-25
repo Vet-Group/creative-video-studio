@@ -1,5 +1,6 @@
 // The price and model of a custom app's run page (components/CustomAppForm.tsx), read from the model lists the app's own pair of duplicate models appears in.
 import { useEffect, useState } from 'react';
+import { extraImagesUsd } from '@cvs/core/models';
 import type { ImageModel } from '@/components/image-tools';
 import { api } from './api';
 import type { CustomAppConfig, CustomAppSettings } from './custom-apps';
@@ -18,9 +19,9 @@ interface VideoModel {
   audioEstimateUsd: string | null;
 }
 
-/** The listed row of the app's pair and its unit price, as the other forms show it (no extra for the inputs: the server's estimate stays the authority). Null when no
+/** The listed row of the app's pair and the price of one run with the app's inputs, as the server reserves it. Null when no
  * row of the pair is listed, or an image row has no price for the app's resolution: the page then says the model is off instead of showing $0.00. */
-export function appPrice(feature: string, models: (VideoModel | ImageModel)[], custom: Pick<CustomAppSettings, 'modelIds' | 'audio' | 'resolution' | 'quality' | 'thinking'>): AppPrice['row'] {
+export function appPrice(feature: string, models: (VideoModel | ImageModel)[], custom: Pick<CustomAppSettings, 'modelIds' | 'inputCount' | 'audio' | 'resolution' | 'quality' | 'thinking'>): AppPrice['row'] {
   const m = models.find((x) => custom.modelIds.includes(x.id));
   if (!m) return null;
   if (feature === 'video') {
@@ -30,21 +31,27 @@ export function appPrice(feature: string, models: (VideoModel | ImageModel)[], c
   const i = m as ImageModel;
   const size = custom.resolution ?? i.resolutions[0] ?? '';
   const usd = (custom.quality && i.qualityPrices[custom.quality]?.[size]) || (custom.thinking && i.thinkingPrices[custom.thinking]?.[size]) || i.prices[size];
-  return usd ? { label: i.label, usd } : null;
+  return usd ? { label: i.label, usd: (Number(usd) + extraImagesUsd(i.extraImageUsd, custom.inputCount)).toFixed(4) } : null;
 }
 
-export function useAppPrice(app: Pick<CustomAppConfig, 'feature' | 'custom'>): AppPrice {
+/** `ids` are the photos on the form so far: some video models bill an image by its shape. A change of them asks again, and the price is `loading` until that answer. */
+export function useAppPrice(app: Pick<CustomAppConfig, 'feature' | 'custom'>, ids: string[]): AppPrice {
   const { modelIds, ratio, durationSec, inputCount, audio, resolution, quality, thinking } = app.custom;
-  const [state, setState] = useState<AppPrice>({ loading: true, failed: false, row: null });
+  const named = app.feature === 'video' ? ids.join(',') : '';
+  const [state, setState] = useState<AppPrice & { named: string }>({ named, loading: true, failed: false, row: null });
   useEffect(() => {
+    let stale = false;
     const list =
       app.feature === 'video'
-        ? `/api/models?feature=video&ratio=${encodeURIComponent(ratio)}&durationSec=${durationSec}&images=${inputCount}`
+        ? `/api/models?feature=video&ratio=${encodeURIComponent(ratio)}&durationSec=${durationSec}${named && `&imageIds=${named}`}&images=${inputCount}`
         : '/api/image-models?feature=image';
     api<{ models: (VideoModel | ImageModel)[] }>(list).then(
-      (r) => setState({ loading: false, failed: false, row: appPrice(app.feature, r.models, { modelIds, audio, resolution, quality, thinking }) }),
-      () => setState({ loading: false, failed: true, row: null }),
+      (r) => !stale && setState({ named, loading: false, failed: false, row: appPrice(app.feature, r.models, { modelIds, inputCount, audio, resolution, quality, thinking }) }),
+      () => !stale && setState({ named, loading: false, failed: true, row: null }),
     );
-  }, [app.feature, modelIds, ratio, durationSec, inputCount, audio, resolution, quality, thinking]);
-  return state;
+    return () => {
+      stale = true;
+    };
+  }, [app.feature, named, modelIds, ratio, durationSec, inputCount, audio, resolution, quality, thinking]);
+  return state.named === named ? state : { ...state, loading: true };
 }

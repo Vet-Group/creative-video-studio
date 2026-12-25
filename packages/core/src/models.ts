@@ -69,7 +69,10 @@ export const EXTRA_INPUT_IMAGE_USD: Record<string, number> = { 'dola-seedream-5-
 export const RETIRED_MODELS = ['seedance-1.5-pro', 'seedance-1.0-pro', 'product-recontext-vertex'];
 
 /** What `images` input images add to an image job's price on this endpoint. */
-export const extraInputUsd = (endpoint: string, images: number): number => (Object.hasOwn(EXTRA_INPUT_IMAGE_USD, endpoint) ? Number((EXTRA_INPUT_IMAGE_USD[endpoint]! * Math.max(0, images - 1)).toFixed(4)) : 0);
+export const extraInputUsd = (endpoint: string, images: number): number => (Object.hasOwn(EXTRA_INPUT_IMAGE_USD, endpoint) ? extraImagesUsd(EXTRA_INPUT_IMAGE_USD[endpoint]!, images) : 0);
+
+/** The same from the endpoint's price per image after the first, as the image pages have it (/api/image-models `extraImageUsd`). */
+export const extraImagesUsd = (usdPerImage: number, images: number): number => Number((usdPerImage * Math.max(0, images - 1)).toFixed(4));
 
 /** The images one job of `feature` is priced at: the seamless pattern at two (owner's choice, 2026-11-30), the calls of a job without a motif photo; one with a photo makes one (apps/worker/src/seamless.ts). */
 export const callsPerJob = (feature: string): number => (feature === 'seamless_pattern' ? 2 : 1);
@@ -254,34 +257,65 @@ export const usdPerSecondFor = (model: { endpoint: string; usdPerSecond: number 
  * Seedance 2.5 US Reference: $0.0214 per 1,000 tokens, the same formula, "roughly $0.2838 per second of generated video" at 720p with video (the $0.473 x 0.6), and
  * "with video references, you will be charged for both input and output videos". Kling O3 Pro Video to Video Reference
  * (https://fal.ai/models/fal-ai/kling-video/o3/pro/video-to-video/reference): "for every second of video you generated you will be charged $0.168", with no audio
- * price and no audio switch in its schema, so audio on or off books the same. Gemini Omni Flash 1.2: "reference images and videos are not billed", so it is not here.
+ * price and no audio switch in its schema, so audio on or off books the same. Gemini Omni Flash 1.2 Reference (read again 2026-12-25): "reference videos contribute billable input tokens" on top of
+ * the output's $0.0819 a second; Google counts "up to 5792 tokens per video second" of input at $1.50 per million (https://cloud.google.com/vertex-ai/generative-ai/pricing), so `inputUsd` is that most.
  * The Seedance rates are per second at the 720p tier, which is one pixel area for every ratio (a 1:1 clip is 960x960, verified 2026-11-06 in Leonardo's Seedance 2.0 size table, https://docs.leonardo.ai/v1.0/docs/seedance-20: 720p is 1280x720, 720x1280 or 960x960).
  * The Kling key is the image row's endpoint: the request builder switches to the video-to-video sibling when a video is given (fal.ts).
  */
-export const VIDEO_REF_USD: Record<string, { usd: number; billsInput: boolean }> = {
+export const VIDEO_REF_USD: Record<string, { usd: number; billsInput: boolean; /** The price of a reference second, where it is not `usd`. */ inputUsd?: number }> = {
   'bytedance/seedance-2.0/us/reference-to-video': { usd: 0.1857, billsInput: true },
   'bytedance/seedance-2.5/us/reference-to-video': { usd: 0.2838, billsInput: true },
   'fal-ai/kling-video/o3/pro/reference-to-video': { usd: 0.168, billsInput: false },
+  'google/gemini-omni-flash/v1.2/reference-to-video': { usd: 0.0819, billsInput: true, inputUsd: 0.008688 },
 };
 
 /**
  * The price per second of output for a Run with a reference video of `refSec` seconds, so that rate x `durationSec` is the whole bill (the ledger and the worker
  * only know a rate per output second). An endpoint that is not in VIDEO_REF_USD keeps `usdPerSecond`.
  */
-export const usdPerSecondWithVideo = (endpoint: string, usdPerSecond: number | string, durationSec: number, refSec: number): number | string =>
-  Object.hasOwn(VIDEO_REF_USD, endpoint) ? (VIDEO_REF_USD[endpoint]!.usd * (durationSec + (VIDEO_REF_USD[endpoint]!.billsInput ? refSec : 0))) / durationSec : usdPerSecond;
+export const usdPerSecondWithVideo = (endpoint: string, usdPerSecond: number | string, durationSec: number, refSec: number): number | string => {
+  if (!Object.hasOwn(VIDEO_REF_USD, endpoint)) return usdPerSecond;
+  const { usd, billsInput, inputUsd = usd } = VIDEO_REF_USD[endpoint]!;
+  return (usd * durationSec + (billsInput ? inputUsd * refSec : 0)) / durationSec;
+};
+
+/** An image's stored size (assets.width and height); null, or null sides, when it is not known: an input uploaded before 2026-12-25. */
+export type ImageSize = { width: number | null; height: number | null } | null;
 
 /**
- * What `images` reference images add to a Run on MiniMax H3 Max Reference: 4,096 reference tokens are free, then $0.02 per 1,000 (https://fal.ai/models/minimax/h3-max/reference-to-video, read
- * 2026-12-24). An image is 1,024 tokens when square, 1,376 at 3:4, 1,824 at 9:16 and 2,560 at 5:2, the longest shape fal takes. The end frame uses the same allowance, at the output's width x height / 1,024 (1,008 at 16:9 768p).
- * shortcut: uploads leave `assets.width` and `height` empty, so every image, the end frame included, counts as 9:16: at most about $0.17 too much (nine square ones and a 480p end frame), but too little for longer shapes (three at 5:2 cost $0.0717, not $0.0275)
- * and up to $0.02 too little for the end frame of a 1080p clip. Reference audio (80 tokens a second, $0.024 for 15 s) is left out. Use the real shapes once uploads store them.
+ * USD per input image of a video Run, by endpoint (read 2026-12-25). Grok Imagine Reference: "$0.002 for image input" (https://fal.ai/models/xai/grok-imagine-video/reference-to-video), which xAI charges
+ * for each image (https://docs.x.ai/docs/pricing). Gemini Omni 1.2 Flash: 1,120 input tokens an image at $1.50 per million (https://cloud.google.com/vertex-ai/generative-ai/pricing); on fal its Reference
+ * page says "reference images [...] contribute billable input tokens" (https://fal.ai/models/google/gemini-omni-flash/v1.2/reference-to-video).
+ * Left out: Omni and Grok 1.5 image-to-video on fal, whose pages are unclear on whether the one opening image is billed.
  */
-const refImagesUsd = (endpoint: string, images: number): number => (endpoint === 'minimax/h3-max/reference-to-video' ? (Math.max(0, images * 1824 - 4096) * 0.02) / 1000 : 0);
+const VIDEO_INPUT_IMAGE_USD: Record<string, number> = {
+  'xai/grok-imagine-video/reference-to-video': 0.002,
+  'google/gemini-omni-flash/v1.2/reference-to-video': 0.00168,
+  'gemini-omni-1.2-flash': 0.00168,
+};
 
-/** The whole price of a video Run: `usdPerSecond` for its length, with what its reference video (`refSec` seconds, 0 for none) and its images (the end frame is one more) add on this endpoint. */
-export const videoRunUsd = (endpoint: string, usdPerSecond: number | string, durationSec: number, images: number, refSec: number): string =>
-  (Number(estimateUsd(refSec > 0 ? usdPerSecondWithVideo(endpoint, usdPerSecond, durationSec, refSec) : usdPerSecond, durationSec)) + refImagesUsd(endpoint, images)).toFixed(4);
+/**
+ * The reference tokens of an image on MiniMax H3 Max Reference: 32 x 32 for a square and 32 more for each further 1/32 of its longer side, up to 5:2, the longest shape fal takes. That is fal's table
+ * (1,024 square, 1,376 at 4:3, 1,824 at 16:9, 2,560 at 5:2), either way up. An image of unknown size counts as 9:16.
+ */
+const h3ImageTokens = (size: ImageSize): number =>
+  size?.width && size.height ? 32 * Math.min(80, Math.ceil((32 * Math.max(size.width, size.height)) / Math.min(size.width, size.height))) : 1824;
+
+/**
+ * What the input images add to a video Run. MiniMax H3 Max Reference: 4,096 reference tokens are free, then $0.02 per 1,000 (https://fal.ai/models/minimax/h3-max/reference-to-video, read 2026-12-25).
+ * shortcut: its end frame uses the same allowance by the output's size, not its own (width x height / 1,024: 1,008 at 16:9 768p), so callers pass it as unknown: at most $0.03 too much at 480p and
+ * $0.02 too little at 1080p. Reference audio (80 tokens a second, $0.024 for 15 s) is left out. Price both from the output once this function knows its resolution.
+ */
+const inputImagesUsd = (endpoint: string, images: readonly ImageSize[]): number =>
+  endpoint === 'minimax/h3-max/reference-to-video'
+    ? (Math.max(0, images.reduce((sum, i) => sum + h3ImageTokens(i), 0) - 4096) * 0.02) / 1000
+    : Object.hasOwn(VIDEO_INPUT_IMAGE_USD, endpoint)
+      ? VIDEO_INPUT_IMAGE_USD[endpoint]! * images.length
+      : 0;
+
+/** The whole price of a video Run: `usdPerSecond` for its length, with what its reference video (`refSec` seconds, 0 for none) and its images (the end frame is one more, of unknown size) add on this endpoint. */
+export const videoRunUsd = (endpoint: string, usdPerSecond: number | string, durationSec: number, images: readonly ImageSize[], refSec: number): string =>
+  (Number(estimateUsd(refSec > 0 ? usdPerSecondWithVideo(endpoint, usdPerSecond, durationSec, refSec) : usdPerSecond, durationSec)) + inputImagesUsd(endpoint, images)).toFixed(4);
 
 /** The USD a Run of `durationSec` reserves at the model's price, as a 4-decimal string (a mock job books 0 in the ledger regardless). */
 export const estimateUsd = (usdPerSecond: number | string, durationSec: number): string => (Number(usdPerSecond) * durationSec).toFixed(4);

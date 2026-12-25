@@ -1,6 +1,7 @@
 import { withTransaction } from '@cvs/core/ledger';
-import { estimateUsd, usdPerSecondFor } from '@cvs/core/models';
+import { usdPerSecondFor, videoRunUsd } from '@cvs/core/models';
 import { effectiveClips, type StoryboardScene } from '@cvs/core/storyboard';
+import { imageSizes } from '@cvs/db/assets';
 import { agentCharge, agentPrecheck, agentReplayed } from '@/lib/agent-access';
 import { readJson } from '@/lib/assets';
 import { pool } from '@/lib/auth';
@@ -67,12 +68,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       // api/jobs prices it: the failed job's model at its price now, for its length and sound (0 for a mock job). A confirmed send whose job is then refused has still spent
       // its confirm: a resend replays 201 with `{ id }`, the board's id.
       if ('retryOf' in plan) {
-        const r = (await tx.query(`select j.provider, j.duration_s, j.params->>'audio' as audio, m.enabled, m.endpoint, m.usd_per_second::text as usd from jobs j join model_configs m on m.id = j.model where j.id = $1`, [plan.retryOf])).rows[0];
+        const r = (await tx.query(`select j.provider, j.duration_s, j.input_asset_ids, j.params->>'audio' as audio, j.params->>'endAssetId' as end_id, m.enabled, m.endpoint, m.usd_per_second::text as usd from jobs j join model_configs m on m.id = j.model where j.id = $1`, [plan.retryOf])).rows[0];
         const mock = r?.provider === 'mock';
         const perSecond = r && r.usd !== null ? usdPerSecondFor({ endpoint: r.endpoint, usdPerSecond: r.usd }, r.audio ?? undefined) : undefined;
         // A model turned off since, or with no price for this clip, has nothing to confirm: refused before the confirm, as no retry could run on it.
         if (!r?.enabled || (!mock && perSecond === undefined)) return refuse(MODEL_OFF);
-        chargedUsd = mock ? '0' : estimateUsd(perSecond!, r.duration_s);
+        chargedUsd = mock ? '0' : videoRunUsd(r.endpoint, perSecond!, r.duration_s, [...(await imageSizes(tx, r.input_asset_ids, g.workspaceId)), ...(r.end_id ? [null] : [])], 0);
       } else chargedUsd = plan.model.isMock ? '0' : plan.model.estimateUsd;
       const charged = await agentCharge(tx, agent, chargedUsd, { status: 201, body: { id } });
       if (charged) return charged;

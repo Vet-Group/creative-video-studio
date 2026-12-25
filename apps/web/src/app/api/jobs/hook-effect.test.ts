@@ -89,6 +89,17 @@ describe('POST /api/jobs for a hook effect', () => {
     expect(await jobOf(id)).toMatchObject({ feature: 'hook_effect', effect, prompt: hookEffectPrompt(effect), ratio: '9:16', durationSec: 5 });
   });
 
+  test('reserves the price the picker shows for a photo of any shape, since the photo and its 480p end frame stay under the free tokens', async () => {
+    await pool.query(`update assets set width = 2500, height = 1000 where id = 'img'`); // 2,560 tokens, and about 405 for the end frame: under the free 4,096
+    try {
+      const res = await run(hook('box-burst'));
+      expect(res.status).toBe(201);
+      expect(await estimateOf(((await res.json()) as { id: string }).id)).toBe('0.2500');
+    } finally {
+      await pool.query(`update assets set width = null, height = null where id = 'img'`);
+    }
+  });
+
   test('refuses, with 400 and never 500, an unknown or missing effect, another prompt, the wrong inputs, ratio or length, a missing or other end frame, other params, Enhance, the brand and a preset', async () => {
     const bad: [string, Record<string, unknown>][] = [
       ['an unknown effect', hook('confetti', { prompt: 'x' })],

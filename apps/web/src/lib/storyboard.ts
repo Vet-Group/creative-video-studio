@@ -2,7 +2,7 @@
 // the clip and image models a board offers, the board as the page reads it, and the Vietnamese refusals the routes share.
 import type { Queryable } from '@cvs/core/ledger';
 import { dailyClips } from '@cvs/core/limits';
-import { ALWAYS_AUDIO, AUDIO_USD_PER_SECOND, estimateUsd, extraInputUsd, imagePricesFor, usdPerSecondFor } from '@cvs/core/models';
+import { ALWAYS_AUDIO, AUDIO_USD_PER_SECOND, estimateUsd, extraInputUsd, imagePricesFor, usdPerSecondFor, videoRunUsd } from '@cvs/core/models';
 import { startsOnImage, videoInputs } from '@cvs/core/providers/fal';
 import { clipReady, defaultVideoModel, type EffectiveClip, effectiveClips, nearestDuration, STORYBOARD_MAX_REDOS, STORYBOARD_SEAMLESS_SCENE_SEC, type StoryboardScene } from '@cvs/core/storyboard';
 import { MAX_BATCH } from '@/lib/apps';
@@ -103,7 +103,7 @@ export async function clipModels(q: Queryable, aspect: string, fal: FalBalance):
   const priced = rows.flatMap((r) => {
     const durationSec = nearestDuration(r.durations_sec as number[]);
     const perSecond = usdPerSecondFor({ endpoint: r.endpoint, usdPerSecond: r.usd_per_second }, clipAudio(r.endpoint));
-    return durationSec === undefined || perSecond === undefined || r.usd_per_second === null ? [] : [{ ...r, durationSec, estimateUsd: estimateUsd(perSecond, durationSec) }];
+    return durationSec === undefined || perSecond === undefined || r.usd_per_second === null ? [] : [{ ...r, durationSec, estimateUsd: videoRunUsd(r.endpoint, perSecond, durationSec, endsOnNextStill({ endpoint: r.endpoint, durationSec }) ? [null, null] : [null], 0) }];
   });
   const locked = (r: { provider: string; estimateUsd: string }) => overCredit(r.provider, r.estimateUsd, credit);
   const offered = (await onePerPair(q, priced, locked)).filter((r) => !locked(r));

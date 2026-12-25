@@ -1,4 +1,5 @@
 // Server-side helpers for the /api/assets routes.
+import { imageSize } from '@cvs/core/providers/image-size';
 import { type Asset, findAsset } from '@cvs/db/assets';
 import { createDb } from '@cvs/db/client';
 import { pool, type Session } from './auth';
@@ -23,6 +24,13 @@ export const PREVIEW_SIDE = 1600;
 /** A larger picture (a small file can hold a huge one) goes out as it is rather than taking a gigabyte of the web process to shrink. */
 export const MAX_PIXELS = 40_000_000;
 export const bytesOf = async (stream: ReadableStream<Uint8Array>) => new Uint8Array(await new Response(stream).arrayBuffer());
+
+/** A picture's stored `width` and `height`, read from the file's own header (as encoded, before any EXIF turn); both null for a video, a sound or a header that gives none the columns can hold. */
+export function storedSize(bytes: Uint8Array): { width: number | null; height: number | null } {
+  const size = imageSize(bytes);
+  const ok = (n: number) => n > 0 && n <= 0x7fffffff;
+  return size && ok(size.width) && ok(size.height) ? { width: size.width, height: size.height } : { width: null, height: null };
+}
 
 /** The most a JSON request body may hold; the forms send a few KB. */
 export const MAX_JSON_BYTES = 1_000_000;

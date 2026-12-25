@@ -249,6 +249,16 @@ describe('POST /api/assets/samples', () => {
     expect((await pool.query('select kind, duration_ms from assets where id = $1', [copied!.id])).rows[0]).toEqual({ kind: 'input', duration_ms: 7400 });
   });
 
+  test('keeps the width and height a copied picture’s header gives, and none for a clip or a broken header', async () => {
+    const photo = new Uint8Array(await sharp({ create: { width: 90, height: 40, channels: 3, background: '#808080' } }).jpeg().toBuffer());
+    for (const [name, type, body] of [['size-a.jpg', 'image/jpeg', photo], ['size-b.jpg', 'image/jpeg', new Uint8Array([...jpeg, 9, 9])], ['size-c.mp4', 'video/mp4', clip(6100)]] as const) {
+      expect((await PUT(req(admin, { method: 'PUT', body, headers: { 'content-type': type } }), ctx(name))).ok, name).toBe(true);
+    }
+    const { assets } = (await (await copy(member, { names: ['size-a.jpg', 'size-b.jpg', 'size-c.mp4'] })).json()) as { assets: { id: string }[] };
+    const { rows } = await pool.query('select width, height from assets where id = any($1::text[]) order by filename', [assets.map((a) => a.id)]);
+    expect(rows.map((r) => [r.width, r.height])).toEqual([[90, 40], [null, null], [null, null]]);
+  });
+
   test('stops a caller who added the hourly limit of pictures in the last hour, counting older ones out', async () => {
     await auth.api.createUser({ body: { email: 'busy@example.test', name: 'Busy', password: PASSWORD, role: 'member' } });
     const busy = await signIn('busy@example.test');

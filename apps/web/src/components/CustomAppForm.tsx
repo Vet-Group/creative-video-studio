@@ -22,7 +22,6 @@ export const runErrorText = (e: unknown): string => (e instanceof ApiError && e.
 export function CustomAppForm({ app }: { app: CustomAppConfig }) {
   const { refresh, loading } = useJobs();
   const narrow = useMediaQuery(NARROW);
-  const price = useAppPrice(app);
   const reasonId = useId();
   const [images, setImages] = useState<Img[][]>(() => app.slots.map(() => []));
   const [tab, setTab] = useState<Tab | null>(null); // null: the default for the width
@@ -31,6 +30,7 @@ export function CustomAppForm({ app }: { app: CustomAppConfig }) {
   const [notice, setNotice] = useState('');
   const { custom } = app;
   const ids = images.flat().map((i) => i.id);
+  const price = useAppPrice(app, ids);
   const empty = app.slots.findIndex((_, i) => images[i]!.length === 0);
   const reason = price.loading
     ? 'Đang tải giá...'

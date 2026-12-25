@@ -259,7 +259,7 @@ export function MarketingStudio({ format = 'ugc', reuse, recipe, wizardDefault =
   const endAllowed = chosen?.endFrame === true && !(advanced && video !== null && chosen.videoRefs !== null && !chosen.videoRefs.endFrame);
   const endAssetId = endAllowed ? endFrame?.id : undefined;
   // The images and the end frame too: some models bill them, and they may move a pair onto its other row (as in CreateForm).
-  const adds = `${images.length > 0 ? `&images=${images.length}` : ''}${endAssetId ? '&endFrame=1' : ''}`;
+  const adds = `${images.length > 0 ? `&imageIds=${images.map((i) => i.id).join(',')}&images=${images.length}` : ''}${endAssetId ? '&endFrame=1' : ''}`;
   const key = `${shapes.join(',')}/${durationSec}/${videoSec}/${adds}`;
   const fresh = list !== null && list.key === key;
   // Advanced: the slot takes up to the chosen model's reference cap (7 at most); a model that takes fewer images than are chosen cannot be picked.

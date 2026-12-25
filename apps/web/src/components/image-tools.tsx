@@ -4,6 +4,7 @@
 import { type CSSProperties, type ImgHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, type RefObject, useEffect, useId, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { extraImagesUsd } from '@cvs/core/models';
 import { api, ApiError, type Clip, sendJson, thumbUrl } from '@/lib/api';
 import { asExample, dropRefillQuery, exampleFrom, lostInputs, nothingNote, nothingRefilled, refillFrom, reuseHref, type Skipped, skippedNote } from '@/lib/reuse';
 import { NARROW, useMediaQuery, WIDE } from '@/lib/use-media-query';
@@ -41,6 +42,8 @@ export interface ImageModel {
   resolutions: string[];
   /** USD per image by resolution, as 4-decimal strings. */
   prices: Record<string, string>;
+  /** USD that each input image after the first adds to those prices. */
+  extraImageUsd: number;
   maxImages: number;
   /** The model's prompt limit (the API caps it at PROMPT_CEILING). */
   maxPromptChars: number;
@@ -160,7 +163,7 @@ export function refillNote(asked: { ratio?: string | null; resolution?: string |
 /**
  * The model, ratio, resolution and thinking level of a Run. The chosen model stays while it is listed (until one is chosen, the recommended model that takes the inputs);
  * a ratio or resolution the model lacks falls back to its nearest, a thinking level to its first (a model with no levels has none),
- * so the options always match the model. `images` is how many inputs the Run has: a model that takes fewer is shown as not supported.
+ * so the options always match the model. `images` is how many inputs the Run has: a model that takes fewer is shown as not supported, and the prices include what the images after the first add.
  * `takes` adds a page's own limit (Try On's garment cap) to the automatic choice only: with no model that fits both, one that `takes` the inputs comes
  * before the first; a model it refuses can still be picked, and the page says why it cannot run.
  * `refill` sets what a sample or job asks for, and `note` says what the model could not take until the member picks a setting.
@@ -177,8 +180,10 @@ export function useImageChoice(models: ImageModel[] | null, images: number, init
   const ratio = chosen ? nearestOption(chosen.ratios, wantRatio) : wantRatio;
   const resolution = chosen ? nearestOption(chosen.resolutions, wantResolution) : wantResolution;
   const thinking = chosen?.thinking.includes(wantThinking) ? wantThinking : chosen?.thinking[0];
+  const total = (m: ImageModel, price: string) => (Number(price) + extraImagesUsd(m.extraImageUsd, images)).toFixed(4); // as POST /api/jobs reserves it
+  const price = chosen && ((thinking && chosen.thinkingPrices[thinking]?.[resolution]) || chosen.prices[resolution]);
   const options: ModelOption[] = (models ?? []).map((m) => ({
-    id: m.id, label: m.label, isMock: m.isMock, supported: fits(m), why: fits(m) ? undefined : `Nhận tối đa ${m.maxImages} ảnh`, estimateUsd: m.prices[resolution] ?? Object.values(m.prices)[0] ?? '0.0000', score: m.score, recommended: m.recommended, resolution: m.resolutions.join('/'), isNew: m.isNew, creditUsd: m.creditUsd, creditShown: m.creditShown, marks: m.total,
+    id: m.id, label: m.label, isMock: m.isMock, supported: fits(m), why: fits(m) ? undefined : `Nhận tối đa ${m.maxImages} ảnh`, estimateUsd: total(m, m.prices[resolution] ?? Object.values(m.prices)[0] ?? '0'), score: m.score, recommended: m.recommended, resolution: m.resolutions.join('/'), isNew: m.isNew, creditUsd: m.creditUsd, creditShown: m.creditShown, marks: m.total,
   }));
   const user = <T,>(set: (v: T) => void) => (v: T) => (setAsked(null), set(v));
   function refill(j: { modelId: string | null; ratio: string | null; resolution: string | null; modelLabel?: string | null; images?: unknown[]; lost?: number; extra?: Skipped['extra']; store?: boolean }) {
@@ -190,7 +195,7 @@ export function useImageChoice(models: ImageModel[] | null, images: number, init
   // The job's model is skipped when the list (known by now) lacks it: it is switched off or hidden, or not for this page.
   const skipped: Skipped = asked ? { lost: asked.lost, extra: asked.extra, store: asked.store, ...(models && asked.modelId && !models.some((m) => m.id === asked.modelId) && { model: { label: asked.modelLabel, instead: chosen?.label ?? null } }) } : {};
   return {
-    chosen, ratio, resolution, thinking, estimate: (thinking && chosen?.thinkingPrices[thinking]?.[resolution]) || chosen?.prices[resolution], options, modelId: chosen?.id ?? '',
+    chosen, ratio, resolution, thinking, estimate: chosen && price ? total(chosen, price) : undefined, options, modelId: chosen?.id ?? '',
     setModelId: user(pickModel), setRatio: user(pickRatio), setResolution: user(pickResolution), setThinking, refill, note: chosen && asked ? refillNote(asked, ratio, resolution, skipped, asked.kept) : '',
   };
 }

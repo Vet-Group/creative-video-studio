@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { ALWAYS_AUDIO, BAKEOFF_MODELS, estimateUsd, extraInputUsd, imagePricesFor, PROMPT_CEILING, promptLimit, usdPerSecondFor, usdPerSecondWithVideo, validateRequest, videoRunUsd } from './models';
+import { ALWAYS_AUDIO, BAKEOFF_MODELS, estimateUsd, extraInputUsd, type ImageSize, imagePricesFor, PROMPT_CEILING, promptLimit, usdPerSecondFor, usdPerSecondWithVideo, validateRequest, videoRunUsd } from './models';
 
 describe.each(BAKEOFF_MODELS)('$id', (model) => {
   const ok = { ratio: '9:16', durationSec: 5, imageCount: 1 };
@@ -127,21 +127,45 @@ describe('a reference video prices the Run (fal model pages, read 2026-11-06)', 
     expect(bill('fal-ai/kling-video/o3/pro/reference-to-video', 10, 15)).toBe('1.6800');
   });
 
+  test('Gemini Omni 1.2 adds the input tokens of the reference, at most 5,792 a second at $1.50 per million (read 2026-12-25)', () => {
+    expect(bill('google/gemini-omni-flash/v1.2/reference-to-video', 8, 5)).toBe('0.6986'); // 0.0819 x 8 + 0.008688 x 5
+  });
+
   test('an endpoint that does not bill references keeps its own rate', () => {
-    expect(usdPerSecondWithVideo('google/gemini-omni-flash/v1.2/reference-to-video', 0.0819, 8, 5)).toBe(0.0819);
+    expect(usdPerSecondWithVideo('fal-ai/wan/v2.7/reference-to-video', 0.1, 8, 5)).toBe(0.1);
     expect(usdPerSecondWithVideo('constructor', 0.5, 8, 5)).toBe(0.5);
   });
 });
 
 describe('MiniMax H3 Max Reference bills reference images past 4,096 tokens (read 2026-12-24)', () => {
-  test("counts every image as 9:16, fal's table for that shape: 1 and 2 free, then $0.02752, $0.064, $0.10048 and $0.2464 for nine", () => {
-    const usd = (images: number) => videoRunUsd('minimax/h3-max/reference-to-video', '0.0800', 5, images, 0);
-    expect([0, 1, 2, 3, 4, 5, 9].map(usd)).toEqual(['0.4000', '0.4000', '0.4000', '0.4275', '0.4640', '0.5005', '0.6464']);
+  const h3 = (images: ImageSize[]) => videoRunUsd('minimax/h3-max/reference-to-video', '0.0800', 5, images, 0);
+  const many = (n: number, width: number | null, height: number | null) => Array.from({ length: n }, () => ({ width, height }));
+
+  test("counts an image of unknown size as 9:16, fal's table for that shape: 1 and 2 free, then $0.02752, $0.064, $0.10048 and $0.2464 for nine", () => {
+    expect([0, 1, 2, 3, 4, 5, 9].map((n) => h3(many(n, null, null)))).toEqual(['0.4000', '0.4000', '0.4000', '0.4275', '0.4640', '0.5005', '0.6464']);
+    expect(h3([null, null, null])).toBe('0.4275');
+  });
+
+  test("bills an image of known size by its shape, whatever its size or way up: fal's 1,024, 1,376, 1,824 and 2,560 tokens", () => {
+    expect([h3(many(4, 1024, 1024)), h3(many(5, 2048, 2048)), h3(many(9, 800, 800))]).toEqual(['0.4000', '0.4205', '0.5024']); // fal's own example: $0.42048 with five squares
+    expect([h3(many(4, 1600, 1200)), h3(many(4, 1200, 1600))]).toEqual(['0.4282', '0.4282']); // 4 x 1,376 - 4,096 = 1,408 tokens
+    expect(h3(many(3, 1080, 1920))).toBe(h3(many(3, null, null)));
+    expect(h3(many(3, 2500, 1000))).toBe('0.4717'); // 3 x 2,560 - 4,096 = 3,584 tokens
+    expect(h3(many(3, 100000, 1))).toBe('0.4717'); // no shape past 5:2, which fal refuses
+  });
+});
+
+describe('the other video endpoints and their input images (read 2026-12-25)', () => {
+  test('Grok Imagine Reference adds $0.002 an image and Gemini Omni 1.2 1,120 tokens at $1.50 per million, whatever the size', () => {
+    const usd = (endpoint: string, n: number) => videoRunUsd(endpoint, '0.0700', 6, Array.from({ length: n }, () => ({ width: 100, height: 300 })), 0);
+    expect([0, 1, 7].map((n) => usd('xai/grok-imagine-video/reference-to-video', n))).toEqual(['0.4200', '0.4220', '0.4340']);
+    for (const endpoint of ['google/gemini-omni-flash/v1.2/reference-to-video', 'gemini-omni-1.2-flash']) expect([0, 1, 9].map((n) => usd(endpoint, n)), endpoint).toEqual(['0.4200', '0.4217', '0.4351']);
   });
 
   test('no other endpoint charges for images, and a reference video is priced as before', () => {
-    expect(videoRunUsd('minimax/h3-max/image-to-video', '0.0800', 5, 9, 0)).toBe('0.4000');
-    expect(videoRunUsd('bytedance/seedance-2.0/us/reference-to-video', 0.3024, 5, 4, 5)).toBe('1.8570');
+    expect(videoRunUsd('minimax/h3-max/image-to-video', '0.0800', 5, Array(9).fill(null), 0)).toBe('0.4000');
+    expect(videoRunUsd('constructor', '0.0800', 5, [null], 0)).toBe('0.4000');
+    expect(videoRunUsd('bytedance/seedance-2.0/us/reference-to-video', 0.3024, 5, Array(4).fill(null), 5)).toBe('1.8570');
   });
 });
 

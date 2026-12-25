@@ -155,6 +155,20 @@ describe('POST /api/assets', () => {
     expect(assets.map((a) => [a.mime, a.bytes])).toEqual([['image/jpeg', 64], ['image/png', 64], ['image/webp', 64]]);
   });
 
+  test('keeps the width and height each picture’s own header gives, and none for a video, a broken header or a size the columns cannot hold', async () => {
+    const photo = sharp({ create: { width: 90, height: 40, channels: 3, background: '#808080' } });
+    const ids = [
+      await uploadOne(ownerCookie, new Uint8Array(await photo.clone().png().toBuffer())),
+      await uploadOne(ownerCookie, new Uint8Array(await photo.clone().jpeg().toBuffer()), 'photo.jpg'),
+      await uploadOne(ownerCookie, new Uint8Array(await photo.clone().webp().toBuffer()), 'photo.webp'),
+      await uploadOne(ownerCookie, jpeg(64), 'broken.jpg'),
+      await uploadOne(ownerCookie, mp4(5000), 'ref.mp4'),
+      await uploadOne(ownerCookie, file([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 1], 64), 'huge.png'),
+    ];
+    const { rows } = await pool.query('select width, height from assets where id = any($1::text[]) order by array_position($1::text[], id)', [ids]);
+    expect(rows.map((r) => [r.width, r.height])).toEqual([[90, 40], [90, 40], [90, 40], [null, null], [null, null], [null, null]]);
+  });
+
   test('stores an MP4 or MOV reference video of up to 20 MB with its length from the movie header', async () => {
     const res = await upload(ownerCookie, { name: 'dance.mp4', bytes: mp4(5400) }, { name: 'walk.mov', bytes: mp4(12_000, 64, 'qt  ') });
     expect(res.status).toBe(201);

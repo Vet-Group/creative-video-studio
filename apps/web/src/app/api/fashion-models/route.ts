@@ -2,7 +2,7 @@ import { audit } from '@cvs/core/audit';
 import { withTransaction } from '@cvs/core/ledger';
 import { insertAssets } from '@cvs/db/assets';
 import { bad, readBody } from '@/lib/admin';
-import { db, sniffImage } from '@/lib/assets';
+import { db, sniffImage, storedSize } from '@/lib/assets';
 import { pool } from '@/lib/auth';
 import { parseFashionTraits } from '@/lib/fashion-model';
 import { MAX_NAME, visibleFashionModels } from '@/lib/fashion-models';
@@ -48,7 +48,7 @@ export async function POST(request: Request) {
   const assetId = crypto.randomUUID();
   const modelId = crypto.randomUUID();
   const shared = body.shared === true;
-  const row = { id: assetId, ownerId: user.id, workspaceId: g.workspaceId, kind: 'input' as const, s3Key: `assets/${assetId}`, filename: `ai-model-${assetId.slice(0, 8)}.${mime === 'image/jpeg' ? 'jpg' : mime.slice(6)}`, mime, bytes: bytes.length };
+  const row = { id: assetId, ownerId: user.id, workspaceId: g.workspaceId, kind: 'input' as const, s3Key: `assets/${assetId}`, filename: `ai-model-${assetId.slice(0, 8)}.${mime === 'image/jpeg' ? 'jpg' : mime.slice(6)}`, mime, bytes: bytes.length, ...storedSize(bytes) };
   let traits: unknown = null;
   try {
     traits = parseFashionTraits(JSON.parse(found.traits ?? 'null'));

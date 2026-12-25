@@ -1,4 +1,4 @@
-import { callsPerJob, imagePricesFor, promptLimit, QUALITY_PRICES, SEAMLESS_RESOLUTIONS, textToImage } from '@cvs/core/models';
+import { callsPerJob, EXTRA_INPUT_IMAGE_USD, imagePricesFor, promptLimit, QUALITY_PRICES, SEAMLESS_RESOLUTIONS, textToImage } from '@cvs/core/models';
 import { COMPANY_WORKSPACE_ID, FEATURES } from '@cvs/db';
 import { pool } from '@/lib/auth';
 import { modelStats, rank, runTimes, scoreOf } from '@/lib/model-scores';
@@ -9,7 +9,7 @@ import { guard } from '@/lib/session';
 /**
  * The model picker of an image page (`?feature=try_on` or `?feature=image`, or any feature other than video and marketing): the enabled image models that
  * list the feature, with their ratios, resolutions (the keys of `image_prices`), the price of one image per resolution as a 4-decimal string (times the two a seamless pattern job is priced at, callsPerJob, at 1K or 2K only: SEAMLESS_RESOLUTIONS, as for the angle grid, which is priced as one image), and
- * `maxImages`, `maxPromptChars` (the model's prompt limit under the ceiling), `textToImage` (it takes a job with no input image), `thinking` (its thinking levels, the first the default; empty for none), `qualityPrices` (quality to its prices, where a quality has its own), `thinkingPrices` (level to the prices at that level, as `prices` is at the default level; empty for none) and `isNew` (added in the last 14 days). A mock model prices every resolution at 0, as its jobs book 0 USD. Each model carries its recommendation score for this feature
+ * `extraImageUsd` (what each input image after the first adds to those prices), `maxImages`, `maxPromptChars` (the model's prompt limit under the ceiling), `textToImage` (it takes a job with no input image), `thinking` (its thinking levels, the first the default; empty for none), `qualityPrices` (quality to its prices, where a quality has its own), `thinkingPrices` (level to the prices at that level, as `prices` is at the default level; empty for none) and `isNew` (added in the last 14 days). A mock model prices every resolution at 0, as its jobs book 0 USD. Each model carries its recommendation score for this feature
  * (lib/model-scores.ts) and its usual run time `typicalSec` (runTimes; null with too few runs), and the best (the cheaper on a tie) is flagged `recommended` unless all score the same; for `?feature=image` (Create Image) while the active Vertex
  * account runs on credits alone (vertexOnCredits), the best Vertex model is flagged instead, whatever the others score. `creditUsd` is what the model's provider can still
  * spend (lib/provider-credit.ts; fal only, null otherwise): the picker locks a model whose price at the chosen resolution is over it. Of a pair of duplicate models (`twin_of`, migration 0075) one is listed:
@@ -50,6 +50,7 @@ export async function GET(request: Request) {
       ratios: r.ratios as string[],
       resolutions: prices.map(([k]) => k),
       prices: Object.fromEntries(prices),
+      extraImageUsd: r.provider === 'mock' ? 0 : (EXTRA_INPUT_IMAGE_USD[r.endpoint] ?? 0) * callsPerJob(feature),
       maxImages: r.max_images as number,
       maxPromptChars: promptLimit(r.max_prompt_chars),
       textToImage: textToImage(r),

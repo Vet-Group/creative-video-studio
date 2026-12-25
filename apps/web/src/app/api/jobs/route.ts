@@ -4,7 +4,7 @@ import { callsPerJob, estimateUsd, extraInputUsd, FEATURE_PROMPTS, imagePricesFo
 import { videoInputs, videoRefProblem } from '@cvs/core/providers/fal';
 import { VIDEO_QUEUE, videoSendOptions } from '@cvs/core/queue';
 import { ASPECTS, COMPANY_WORKSPACE_ID, ERP_PERSONAL_WORKSPACE, FEATURES } from '@cvs/db';
-import { fillInputSlots } from '@cvs/db/assets';
+import { fillInputSlots, imageSizes } from '@cvs/db/assets';
 import { agentCharge, agentPrecheck, chargedRequests } from '@/lib/agent-access';
 import { pool } from '@/lib/auth';
 import { CAP_MESSAGES } from '@/lib/caps';
@@ -173,7 +173,7 @@ export async function GET(request: Request) {
     const ctx = { stats: await modelStats(null), credit: await falCreditUsd(pool, await falBalance()) };
     for (const j of refused) {
       const t = await retryTwin(pool, j, providerRefusal(j.error)?.reason, ctx);
-      if (t) twins.set(j.id, { modelId: t.id, label: t.label, provider: t.provider, estimateUsd: twinEstimate(t, { feature: j.feature, params: j.params, duration_s: j.duration_s, inputs: j.input_asset_ids.length }) });
+      if (t) twins.set(j.id, { modelId: t.id, label: t.label, provider: t.provider, estimateUsd: twinEstimate(t, { feature: j.feature, params: j.params, duration_s: j.duration_s, images: await imageSizes(pool, j.input_asset_ids, g.workspaceId) }) });
     }
   }
   return Response.json({
@@ -667,7 +667,9 @@ export async function POST(request: Request) {
     const provider = onTwin || rerunOf !== null ? model.provider : (original?.provider ?? model.provider);
     const perSecond = isImage ? null : usdPerSecondFor({ endpoint: model.endpoint, usdPerSecond: model.usd_per_second }, params.audio);
     if (!isImage && perSecond === undefined) return bad('the model cannot generate audio');
-    const estimate = isImage ? ((Number(imagePrice) + extraInputUsd(model.endpoint, assetIds.length)) * callsPerJob(feature)).toFixed(4) : videoRunUsd(model.endpoint, perSecond!, durationSec, assetIds.length + (params.endAssetId ? 1 : 0), refSec);
+    // What a model that bills an image by its shape gets: the photos as uploaded, then the end frame. A hook effect's photo and its end frame at 480p stay under H3's free tokens at any shape, so its photo counts as one of unknown size.
+    const sizes = isImage ? [] : [...(feature === 'hook_effect' ? assetIds.map(() => null) : await imageSizes(tx, assetIds, g.workspaceId)), ...(params.endAssetId ? [null] : [])];
+    const estimate = isImage ? ((Number(imagePrice) + extraInputUsd(model.endpoint, assetIds.length)) * callsPerJob(feature)).toFixed(4) : videoRunUsd(model.endpoint, perSecond!, durationSec, sizes, refSec);
     // A paid storyboard route's job may not cost more than its share of the total its agent confirmed: a price risen since is refused, with nothing reserved.
     const ceiling = chargedRequests.get(request);
     if (ceiling !== undefined && provider !== 'mock' && Number(estimate) > Number(ceiling) + 1e-9) return Response.json({ error: 'confirm_stale', estimateUsd: estimate }, { status: 409 });

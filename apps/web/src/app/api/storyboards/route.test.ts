@@ -20,7 +20,7 @@ const { auth, pool } = await import('@/lib/auth');
 const { newPat } = await import('@/lib/agent-access');
 const { boss, stopBoss } = await import('@/lib/queue');
 const { bucketName, deleteObject, ensureBucket, putObject, s3 } = await import('@/lib/storage');
-const { IMAGES_FULL, MODEL_OFF, patchScene, sceneImageModel, STALE, writesToday } = await import('@/lib/storyboard');
+const { clipModels, IMAGES_FULL, MODEL_OFF, patchScene, sceneImageModel, STALE, writesToday } = await import('@/lib/storyboard');
 const { falBalance } = await import('@/lib/provider-credit');
 const { CAP_MESSAGES } = await import('@/lib/caps');
 const { STORYBOARD_ANCHOR, STORYBOARD_KEEP, STORYBOARD_WRITES_PER_DAY } = await import('@cvs/core/storyboard');
@@ -284,6 +284,20 @@ describe('POST /api/storyboards/:id/images', () => {
     expect(three.input_asset_ids).toEqual(two.input_asset_ids);
     expect((await boardOf(id)).scenes.map((s: { redos: number; waiting?: boolean }) => [s.redos, !!s.waiting])).toEqual(Array(3).fill([0, false]));
     expect((await ledgerOf(imageBatch)).map((c) => c.usd)).toEqual(['0.0420', '0.0420', '0.0420']);
+  });
+
+  test('a clip on a model that bills its input images is priced with the still and, where the clip ends on the next one, that still too', async () => {
+    await pool.query(
+      `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, usd_per_second, output_resolution, sources, enabled) values
+         ('sb-grok', 'fal', 'xai/grok-imagine-video/reference-to-video', 'Grok', 'video', '{video}', '{9:16}', '{5}', 7, 0.07, '720p', '{}', true),
+         ('sb-omni', 'fal', 'gemini-omni-1.2-flash', 'Omni', 'video', '{video}', '{9:16}', '{5}', 9, 0.0819, '720p', '{}', true)`,
+    );
+    try {
+      const { models } = await clipModels(pool, '9:16', await falBalance());
+      expect(['sb-grok', 'sb-omni'].map((id) => models.find((m) => m.id === id)?.estimateUsd)).toEqual(['0.3520', '0.4129']); // 0.35 + 0.002; 0.4095 + 2 x 0.00168
+    } finally {
+      await pool.query(`delete from model_configs where id in ('sb-grok', 'sb-omni')`);
+    }
   });
 
   test('a still sent with scene 1’s still is priced with its second input on a model that charges per input', async () => {
@@ -1184,6 +1198,23 @@ describe('an agent connection (Connect AI, owner decision 2026-12-05)', () => {
     const { confirmToken } = (await (await send()).json()) as Dry;
     await both(() => send(confirmToken), id);
     expect(await jobsOf(id)).toHaveLength(4);
+  });
+
+  test('clip: a retry is confirmed at the price its job reserves on a model that bills its input images', async () => {
+    const a = await pat();
+    const { id, keys } = await rendered(['succeeded', 'failed', 'succeeded']);
+    const was = (await pool.query(`select endpoint from model_configs where id = 'sb-clip'`)).rows[0].endpoint as string;
+    await pool.query(`update model_configs set endpoint = 'xai/grok-imagine-video/reference-to-video' where id = 'sb-clip'`);
+    try {
+      const rev = (await boardOf(id)).rev;
+      const send = (confirm?: string) => clip.POST(bearer(`/api/storyboards/${id}/scenes/${keys[1]}/clip`, { rev }, a.token, confirm), { params: Promise.resolve({ id, key: keys[1]! }) });
+      const { confirmToken, estimateUsd } = (await (await send()).json()) as Dry;
+      expect(estimateUsd).toBe('0.1270'); // 0.125 + 0.002 for the still
+      expect((await send(confirmToken)).status).toBe(201);
+      expect((await pool.query(`select usd::text from cost_entries c join jobs j on j.id = c.job_id where j.params->>'batch' = $1 order by j.created_at desc limit 1`, [id])).rows[0].usd).toBe('0.1270');
+    } finally {
+      await pool.query(`update model_configs set endpoint = $1 where id = 'sb-clip'`, [was]);
+    }
   });
 
   const createBody = { idea: 'a hoodie for an agent, again', productAssetId: 'prod', aspect: '9:16' };

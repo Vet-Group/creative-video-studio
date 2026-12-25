@@ -1,8 +1,9 @@
-import { ALWAYS_AUDIO, estimateUsd, promptLimit, usdPerSecondFor, videoRunUsd } from '@cvs/core/models';
+import { ALWAYS_AUDIO, estimateUsd, type ImageSize, promptLimit, usdPerSecondFor, videoRunUsd } from '@cvs/core/models';
 import { capRowOf } from '@cvs/core/limits';
 import { BYTEPLUS_PACK_MODEL, readBytePlusPack } from '@cvs/core/providers/balances';
 import { videoInputs } from '@cvs/core/providers/fal';
 import { ASPECTS, COMPANY_WORKSPACE_ID } from '@cvs/db';
+import { imageSizes } from '@cvs/db/assets';
 import { hookEffect } from '@/lib/apps';
 import { pool } from '@/lib/auth';
 import { modelStats, rank, runTimes, scoreOf } from '@/lib/model-scores';
@@ -11,7 +12,7 @@ import { falBalance, falCreditUsd, overCredit } from '@/lib/provider-credit';
 import { guard } from '@/lib/session';
 
 /** `videoSec` is the length of the reference video, 0 for none; a model that bills it, or its reference images, prices the Run with them (videoRunUsd). */
-function audioEstimate(r: { provider: string; endpoint: string; usd_per_second: string }, durationSec: number, images: number, videoSec: number): string | null {
+function audioEstimate(r: { provider: string; endpoint: string; usd_per_second: string }, durationSec: number, images: readonly ImageSize[], videoSec: number): string | null {
   const perSecond = usdPerSecondFor({ endpoint: r.endpoint, usdPerSecond: r.usd_per_second }, 'on');
   return perSecond === undefined ? null : r.provider === 'mock' ? '0.0000' : videoRunUsd(r.endpoint, perSecond, durationSec, images, videoSec);
 }
@@ -31,6 +32,7 @@ const MONTH = `to_char(now() at time zone 'Asia/Ho_Chi_Minh', 'YYYY-MM')`;
  * `isNew` is true for a model added in the last 14 days (the picker's badge).
  * A duplicate pair is listed as one entry (migration 0078): its ratios, lengths and inputs are those of the pair, `pairIds` its rows, and its provider, estimate and
  * `supported` those of the row the job would run on (servingRow), for which `?endFrame=1` and `?audioClips=` say what the form adds.
+ * `?images=` is how many images the Run has and `?imageIds=` names them (comma-separated, those the page knows): a model that bills an image by its shape is priced from their stored sizes.
  * Of a pair of duplicate models (`twin_of`, migration 0075) one is listed: the cheaper, or the dearer in its place while the cheaper cannot serve (lib/model-twins.ts).
  * `creditUsd` is what the model's provider can still spend (lib/provider-credit.ts; fal only, null otherwise): the picker locks a model whose estimate is over it, and the
  * model to pre-select is never one of those.
@@ -63,7 +65,12 @@ export async function GET(request: Request) {
   if (!Number.isInteger(audioClips) || audioClips < 0 || audioClips > 20) return Response.json({ error: 'audioClips must be a whole number from 0 to 20' }, { status: 400 });
   const images = q.get('images') === null ? 0 : Number(q.get('images'));
   if (!Number.isInteger(images) || images < 0 || images > 20) return Response.json({ error: 'images must be a whole number from 0 to 20' }, { status: 400 });
-  const billedImages = images + (endFrame ? 1 : 0); // as POST /api/jobs counts them
+  const imageIds = (q.get('imageIds') ?? '').split(',').filter(Boolean);
+  if (imageIds.length > images) return Response.json({ error: 'imageIds must name at most `images` images' }, { status: 400 });
+  if (imageIds.some((id) => !/^[\w-]{1,100}$/.test(id))) return Response.json({ error: 'imageIds must be asset ids' }, { status: 400 });
+  const sizes = await imageSizes(pool, imageIds, g.workspaceId);
+  // As POST /api/jobs counts them: the end frame only on a model that takes one, since the form leaves it out for the others.
+  const billedImages = (endpoint: string) => [...Array.from({ length: images }, (_, i) => sizes[i] ?? null), ...(endFrame && videoInputs(endpoint).endFrame ? [null] : [])];
   const userId = g.session.user.id;
   // `auto` follows the input image, so a Run with none cannot ask for it (Motion Control's own `auto` follows its reference video).
   const followsImage = ratio !== 'auto' || feature === 'motion_control' || images > 0;
@@ -120,9 +127,9 @@ export async function GET(request: Request) {
       resolution: r.output_resolution as string | null,
       isNew: r.is_new as boolean,
       // A mock job books 0 USD, so that is what the picker shows for it.
-      estimateUsd: r.provider === 'mock' ? '0.0000' : videoRunUsd(serving.endpoint, serving.usd_per_second, durationSec, billedImages, videoSec),
+      estimateUsd: r.provider === 'mock' ? '0.0000' : videoRunUsd(serving.endpoint, serving.usd_per_second, durationSec, billedImages(serving.endpoint), videoSec),
       // With native audio on (Marketing Studio Advanced); null when the endpoint cannot make audio.
-      audioEstimateUsd: audioEstimate(voiced, durationSec, billedImages, videoSec),
+      audioEstimateUsd: audioEstimate(voiced, durationSec, billedImages(voiced.endpoint), videoSec),
       alwaysAudio: ALWAYS_AUDIO.has(serving.endpoint) && ALWAYS_AUDIO.has(voiced.endpoint),
       ...takes[0],
       endFrame: takes.some((t) => t.endFrame),

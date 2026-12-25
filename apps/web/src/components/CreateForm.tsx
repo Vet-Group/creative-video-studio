@@ -432,7 +432,7 @@ export function CreateForm({ reuse, preset, model, image, end, seedPrompt, packs
     if (ratio === 'auto' && images.length === 0) setRatio('9:16');
   }, [ratio, images.length]);
   // The images, an end frame or audio clips may move a duplicate pair onto its fal row (servingRow), and some models bill them, so the list is priced with them.
-  const query = `ratio=${encodeURIComponent(ratio)}&durationSec=${durationSec}${images.length > 0 ? `&images=${images.length}` : ''}${withEnd ? '&endFrame=1' : ''}${clipCount > 0 ? `&audioClips=${clipCount}` : ''}`;
+  const query = `ratio=${encodeURIComponent(ratio)}&durationSec=${durationSec}${images.length > 0 ? `&imageIds=${images.map((i) => i.id).join(',')}&images=${images.length}` : ''}${withEnd ? '&endFrame=1' : ''}${clipCount > 0 ? `&audioClips=${clipCount}` : ''}`;
   const priced = listed?.query !== query ? 'loading' : listed.ok ? 'ready' : 'failed';
   // The picker follows the ratio and duration; the chosen model stays while it supports them, else the server's default takes over.
   useEffect(() => {
