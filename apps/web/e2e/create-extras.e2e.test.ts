@@ -288,7 +288,7 @@ test('a held end frame is left out of a Run with audio on a model that does not 
   await page.route('**/api/models?*', async (route) => {
     const res = await route.fetch({ url: route.request().url().replace(/&(endFrame|audioClips)=1/g, '') });
     const json = (await res.json()) as { models: Record<string, unknown>[] };
-    for (const m of json.models) Object.assign(m, { audioClips: { max: 2, seconds: 15 }, endFrame: !route.request().url().includes('audioClips=') });
+    for (const m of json.models) Object.assign(m, { audioClips: { max: 2, seconds: 15 }, endFrame: !route.request().url().includes('audioClips='), endFrameWithoutClips: true });
     await route.fulfill({ response: res, json });
   });
   await page.reload();

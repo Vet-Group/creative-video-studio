@@ -27,7 +27,7 @@ const MONTH = `to_char(now() at time zone 'Asia/Ho_Chi_Minh', 'YYYY-MM')`;
  * tokens left (readBytePlusPack) and the Vertex credits in use do not end before it expires, the pack's model is pre-selected and flagged when it supports the choice. Pass rate = (seed passes + marked passes) / (seed total + marked total) over every marked clip, deleted or
  * purged ones included; null while nothing is counted. The score also weighs how often real jobs of the model end well (lib/model-scores.ts).
  * `?feature=video`, `marketing`, `motion_control`, `hook_effect` or `video_edit` keeps the models whose `features` lists it, and none lists every video model but the storyboard's own (its seamless video, migration 0136) (`hook_effect` also needs `?effect=`, and lists only that effect's endpoint) (Marketing Studio also accepts ratio 16:9, Motion Control and the video edit take only `auto`); without it every enabled video model is listed.
- * `audioEstimateUsd` is the estimate with native audio on, null for a model that cannot make audio; `alwaysAudio` is true for one that cannot be silent (ALWAYS_AUDIO). `endFrame` is true for a model that takes an end frame, `textOnly` for one that runs from the prompt alone, and `audioClips` the reference audio it takes ({ max, seconds }, or null; videoInputs).
+ * `audioEstimateUsd` is the estimate with native audio on, null for a model that cannot make audio; `alwaysAudio` is true for one that cannot be silent (ALWAYS_AUDIO). `endFrame` is true for a model that takes an end frame (beside the clips of `?audioClips=`; `endFrameWithoutClips` when it would take one without them), `textOnly` for one that runs from the prompt alone, and `audioClips` the reference audio it takes ({ max, seconds }, or null; videoInputs).
  * `videoRefs` is the reference video it takes ({ max, minSec, maxSec, maxMb, maxImages }, or null; videoInputs), and `?videoSec=` the length of the one chosen, which the estimates of the models that bill it then include.
  * `isNew` is true for a model added in the last 14 days (the picker's badge).
  * A duplicate pair is listed as one entry (migration 0078): its ratios, lengths and inputs are those of the pair, `pairIds` its rows, and its provider, estimate and
@@ -137,6 +137,7 @@ export async function GET(request: Request) {
       alwaysAudio: ALWAYS_AUDIO.has(serving.endpoint) && ALWAYS_AUDIO.has(voiced.endpoint),
       ...takes[0],
       endFrame: ends !== undefined,
+      endFrameWithoutClips: takes.some((t) => t.endFrame),
       endMaxSec: ends?.endMaxSec ?? null,
       endMaxImages: ends?.endMaxImages ?? null,
       textOnly: takes.some((t) => t.textOnly),

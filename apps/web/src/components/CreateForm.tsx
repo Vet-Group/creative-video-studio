@@ -68,6 +68,8 @@ interface Model {
   alwaysAudio: boolean;
   /** The model takes an end frame. */
   endFrame: boolean;
+  /** It takes one once the form holds no audio clip: another row of its pair does. */
+  endFrameWithoutClips: boolean;
   /** The longest clip in seconds that may carry an end frame; null when there is no limit. */
   endMaxSec: number | null;
   endMaxImages: number | null;
@@ -822,7 +824,7 @@ export function CreateForm({ reuse, preset, model, image, end, seedPrompt, packs
     chosen &&
     (endFrame !== null || models?.models.some((m) => m.endFrame && m.supported)) && (
       <p className="help end-off">
-        Mô hình này không nhận khung hình cuối{takes && clipCount > 0 ? ' cùng tệp âm thanh' : ''}{endFrame ? ', ảnh khung cuối đã chọn sẽ không được gửi' : ''}.
+        Mô hình này không nhận khung hình cuối{chosen.endFrameWithoutClips ? ' cùng tệp âm thanh' : ''}{endFrame ? ', ảnh khung cuối đã chọn sẽ không được gửi' : ''}.
         <button type="button" className="link-button" onClick={openModels}>
           Chọn mô hình khác
         </button>

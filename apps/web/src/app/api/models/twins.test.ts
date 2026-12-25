@@ -403,7 +403,14 @@ describe('the price shown for a pair is the one a Run reserves', () => {
     expect(await shownAndReserved({ images: ['img'], clip: true, end: true, audio: false })).toEqual({ sent: { audio: 'off', audioAssetIds: 'clip' }, shown: '2.4192', reserved: '2.4192' });
   });
 
-  // One, two or all three rows of a pair on: byteplus alone takes no end frame and no audio, the image row the end frame, the reference row the audio clips.
+  test('a model that takes both on one row keeps both', async () => {
+    await only(['minimax-h3-max-reference']);
+    const r = await shownAndReserved({ images: ['img'], clip: true, end: true, audio: false });
+    expect(Object.keys(r.sent)).toEqual(['audio', 'endAssetId', 'audioAssetIds']);
+    expect(r.shown).toBe(r.reserved);
+  });
+
+  // Two or all three rows of a pair on: byteplus alone takes no end frame and no audio, the image row the end frame, the reference row the audio clips.
   test.each([
     { rows: ['seedance-2.0-byteplus', 'seedance-2.0'] },
     { rows: ['seedance-2.0-byteplus', 'seedance-2.0', 'seedance-2.0-reference'] },
