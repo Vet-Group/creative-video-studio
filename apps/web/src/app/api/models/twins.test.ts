@@ -258,7 +258,7 @@ describe('a job BytePlus refused for a real person', () => {
 });
 
 describe('a pair that acts as one model (migration 0078)', () => {
-  type Listed = { id: string; provider: string; durationsSec: number[]; estimateUsd: string; audioEstimateUsd: string | null; supported: boolean; videoRefs: unknown; audioClips: unknown };
+  type Listed = { noPeople: boolean; id: string; provider: string; durationsSec: number[]; estimateUsd: string; audioEstimateUsd: string | null; supported: boolean; videoRefs: unknown; audioClips: unknown };
   const listed = async (query: string) => ((await (await videoModels(as(`/api/models?${query}`))).json()) as { models: Listed[] }).models;
   const run = (durationSec: number) => create({ assetIds: ['img'], modelId: 'seedance-2.5-byteplus', presetId: 'gentle-push-in', ratio: '9:16', durationSec });
   const booked = async (res: Response) => {
@@ -266,6 +266,14 @@ describe('a pair that acts as one model (migration 0078)', () => {
     const { id } = (await res.json()) as { id: string };
     return (await pool.query(`select j.model, j.provider, c.usd::text as usd from jobs j join cost_entries c on c.job_id = j.id and c.kind = 'estimate' where j.id = $1`, [id])).rows[0];
   };
+
+  test('marks a model that refuses photos with a real person (Seedance 2.x on BytePlus), and not Seedance 1.0 or a pair that runs on fal', async () => {
+    const marks = async () => Object.fromEntries((await listed('ratio=9:16&durationSec=5')).map((m) => [m.id, m.noPeople]));
+    await only(['seedance-2.0-byteplus', 'seedance-1.0-pro-byteplus', 'kling-o3-pro']);
+    expect(await marks()).toEqual({ 'seedance-2.0-byteplus': true, 'seedance-1.0-pro-byteplus': false, 'kling-o3-pro': false });
+    await only(['seedance-2.5-reference']);
+    expect(await marks()).toEqual({ 'seedance-2.5-reference': false });
+  });
 
   test('lists Seedance 2.5 once, with the fal row’s reference video and audio clips, priced as the row that would run', async () => {
     await only(['seedance-2.5-byteplus', 'seedance-2.5-reference']);

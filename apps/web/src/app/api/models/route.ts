@@ -1,6 +1,7 @@
 import { ALWAYS_AUDIO, estimateUsd, type ImageSize, promptLimit, usdPerSecondFor, videoRunUsd } from '@cvs/core/models';
 import { capRowOf } from '@cvs/core/limits';
 import { BYTEPLUS_PACK_MODEL, readBytePlusPack } from '@cvs/core/providers/balances';
+import { refusesRealPeople } from '@cvs/core/providers/byteplus';
 import { videoInputs } from '@cvs/core/providers/fal';
 import { ASPECTS, COMPANY_WORKSPACE_ID } from '@cvs/db';
 import { imageSizes } from '@cvs/db/assets';
@@ -29,6 +30,7 @@ const MONTH = `to_char(now() at time zone 'Asia/Ho_Chi_Minh', 'YYYY-MM')`;
  * `?feature=video`, `marketing`, `motion_control`, `hook_effect` or `video_edit` keeps the models whose `features` lists it, and none lists every video model but the storyboard's own (its seamless video, migration 0136) (`hook_effect` also needs `?effect=`, and lists only that effect's endpoint) (Marketing Studio also accepts ratio 16:9, Motion Control and the video edit take only `auto`); without it every enabled video model is listed.
  * `audioEstimateUsd` is the estimate with native audio on, null for a model that cannot make audio; `alwaysAudio` is true for one that cannot be silent (ALWAYS_AUDIO). `endFrame` is true for a model that takes an end frame (beside the clips of `?audioClips=`; `endFrameWithoutClips` when it would take one without them), `textOnly` for one that runs from the prompt alone, and `audioClips` the reference audio it takes ({ max, seconds }, or null; videoInputs).
  * `videoRefs` is the reference video it takes ({ max, minSec, maxSec, maxMb, maxImages }, or null; videoInputs), and `?videoSec=` the length of the one chosen, which the estimates of the models that bill it then include.
+ * `noPeople` is true for a model that refuses a photo with a real person in it (Seedance 2.x on BytePlus); the forms say so before the Run.
  * `isNew` is true for a model added in the last 14 days (the picker's badge).
  * A duplicate pair is listed as one entry (migration 0078): its ratios, lengths and inputs are those of the pair, `pairIds` its rows, and its provider, estimate and
  * `supported` those of the row the job would run on (servingRow), for which `?endFrame=1` and `?audioClips=` say what the form adds.
@@ -124,6 +126,7 @@ export async function GET(request: Request) {
       label: r.label as string,
       provider: serving.provider as string,
       isMock: r.provider === 'mock',
+      noPeople: refusesRealPeople(serving.provider as string, serving.endpoint),
       ratios,
       durationsSec: durations,
       maxImages: Math.max(...pair.map((p) => p.max_images as number)),

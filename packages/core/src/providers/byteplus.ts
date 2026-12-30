@@ -21,6 +21,8 @@ const IMAGE_PREFIX = 'byteplus-image-v1:';
 
 /** Seedance 2.0 and 2.5 take 1 to 9 reference images; Seedance 1.0 takes one first-frame image and has no audio switch. */
 const isReference = (endpoint: string) => endpoint.startsWith('dreamina-seedance-2-');
+/** The models that refuse an input photo showing a real person, so a form can say so before the Run. */
+export const refusesRealPeople = (provider: string, endpoint: string): boolean => provider === 'byteplus' && isReference(endpoint);
 /** The Seedance rows (migration 0056); every one of them can also run from the prompt alone (text-to-video, same price). */
 export const isByteplusVideo = (endpoint: string): boolean => isReference(endpoint) || endpoint.startsWith('seedance-1-0-');
 
