@@ -187,6 +187,7 @@ export const isFailed = (status: string | undefined) => FAILED.includes(status ?
 /** A scene's job as the page shows it, with what JobFailureNote reads of a failed one. */
 interface JobView {
   id: string;
+  modelId: string;
   status: string;
   error: string | null;
   failureReason: string | null;
@@ -227,7 +228,7 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
   const { clips } = await effectiveClips(q, b.id);
   const ids = [...b.scenes.map((s) => s.imageJobId), ...clips.map((c) => c?.jobId), b.seamless_job_id].filter((x): x is string => !!x);
   const { rows } = await q.query(
-    `select j.id, j.status, j.error, j.feature, j.qc, j.params, j.output_asset_id, (j.deleted_at is not null or j.purged_at is not null) as gone,
+    `select j.id, j.model, j.status, j.error, j.feature, j.qc, j.params, j.output_asset_id, (j.deleted_at is not null or j.purged_at is not null) as gone,
             coalesce((select bool_or(c.is_final) and sum(c.usd) = 0 from cost_entries c where c.job_id = j.id), false) as unbilled
        from jobs j where j.id = any($1::text[])`,
     [ids],
@@ -235,7 +236,7 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
   const jobs = new Map<string, JobView>(
     rows.map((r) => [
       r.id,
-      { id: r.id, status: r.status, error: r.error, failureReason: providerRefusal(r.error)?.reason ?? null, resolution: r.params.resolution ?? null, unbilled: r.unbilled, outputAssetId: r.output_asset_id, gone: r.gone, qc: qcView(r) },
+      { id: r.id, modelId: r.model, status: r.status, error: r.error, failureReason: providerRefusal(r.error)?.reason ?? null, resolution: r.params.resolution ?? null, unbilled: r.unbilled, outputAssetId: r.output_asset_id, gone: r.gone, qc: qcView(r) },
     ]),
   );
   // One after another: `q` may be a transaction's client, which runs one query at a time.
@@ -247,6 +248,14 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
   const costs = await boardCosts(q, b);
   const seamless = await seamlessModel(q, b.aspect, b.scenes.length, fal);
   const model = models.find((m) => m.id === b.model_id) ?? null;
+  // A clip's model as the page may name it: the offered row of its pair when its own row is not (onePerPair).
+  const pairs = (await q.query('select id, twin_of from model_configs where twin_of is not null')).rows as { id: string; twin_of: string }[];
+  const offered = (id: string) =>
+    [id, ...pairs.flatMap((p) => (p.id === id ? [p.twin_of] : p.twin_of === id ? [p.id] : []))].find((x) => models.some((m) => m.id === x)) ?? id;
+  const clipJob = (id: string | undefined) => {
+    const job = id && jobs.get(id);
+    return job ? { ...job, modelId: offered(job.modelId) } : null;
+  };
   const scenes = b.scenes.map((s, i) => ({
     key: s.key,
     vi: s.vi,
@@ -257,7 +266,7 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
     submitting: submittingNow(s),
     waiting: !!s.waiting,
     imageJob: (s.imageJobId && jobs.get(s.imageJobId)) || null,
-    clipJob: (clips[i] && jobs.get(clips[i]!.jobId)) || null,
+    clipJob: clipJob(clips[i]?.jobId),
     spentUsd: costs.scenes.get(s.key) ?? '0.0000',
   }));
   const partial = b.status === 'rendering' && !b.seamless_job_id && scenes.some((s) => !s.submitting && (!s.clipJob || isFailed(s.clipJob.status) || s.clipJob.gone));

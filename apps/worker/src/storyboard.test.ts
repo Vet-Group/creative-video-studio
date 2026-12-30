@@ -10,7 +10,7 @@ import { effectiveClips, type StoryboardScene } from '@cvs/core/storyboard';
 import { createPool } from '@cvs/db/client';
 import { createTestDatabase } from '@cvs/db/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { probeSeconds, requireFfmpeg } from './media';
+import { probeSeconds, probeSize, requireFfmpeg } from './media';
 import { claimJoin, closeStoryboards, fakeStoryboardWriter, joinDueAfter, runStoryboardJoin, runStoryboardWrite, type StoryboardWriter, settleSeamless } from './storyboard';
 
 const run = promisify(execFile);
@@ -21,6 +21,7 @@ const seams = { read: async (key: string) => store.get(key)!, write: async (key:
 let model = '';
 let dir = '';
 let clipBytes: Uint8Array;
+let smallBytes: Uint8Array;
 
 beforeAll(async () => {
   await pool.query(`insert into users (id, email, name) values ('u1', 'u1@example.test', 'u1')`);
@@ -29,6 +30,9 @@ beforeAll(async () => {
   const file = join(dir, 'clip.mp4');
   await run(requireFfmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-t', '1', '-i', 'testsrc=size=128x224:rate=24', '-f', 'lavfi', '-t', '1', '-i', 'sine=frequency=440', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', file]);
   clipBytes = new Uint8Array(await readFile(file));
+  const small = join(dir, 'small.mp4');
+  await run(requireFfmpeg(), ['-y', '-v', 'error', '-i', file, '-vf', 'scale=64:112', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'copy', small]);
+  smallBytes = new Uint8Array(await readFile(small));
 });
 
 afterAll(async () => {
@@ -50,13 +54,13 @@ async function board(o: { status?: string; scenes?: StoryboardScene[]; writingSc
 }
 
 /** A clip job of the board's batch, with a stored clip when it succeeded. */
-async function clip(boardId: string, o: { status?: string; retryOf?: string; batch?: string; createdAt?: string; model?: string; end?: string } = {}): Promise<string> {
+async function clip(boardId: string, o: { status?: string; retryOf?: string; batch?: string; createdAt?: string; model?: string; end?: string; bytes?: Uint8Array } = {}): Promise<string> {
   const id = randomUUID();
   const status = o.status ?? 'succeeded';
   let output: string | null = null;
   if (status === 'succeeded') {
     output = randomUUID();
-    store.set(`assets/${output}`, clipBytes);
+    store.set(`assets/${output}`, o.bytes ?? clipBytes);
     await pool.query(`insert into assets (id, owner_id, kind, s3_key, filename, mime, bytes, workspace_id) values ($1, 'u1', 'output', $2, 'c.mp4', 'video/mp4', 1, 'ws_vet')`, [output, `assets/${output}`]);
   }
   await pool.query(
@@ -128,9 +132,10 @@ describe('write', () => {
 
 describe('join', () => {
   test('two triggers after the last clip make one join and one output with every clip, in scene order, and a repeat does nothing', async () => {
-    const { id, jobs } = await rendering(async (b) => [await clip(b), await clip(b), await clip(b, { status: 'running' })]);
+    // Scene 1 was made again on a smaller model.
+    const { id, jobs } = await rendering(async (b) => [await clip(b, { bytes: smallBytes }), await clip(b), await clip(b, { status: 'running' })]);
     expect(await joinDueAfter(pool, jobs[0]!)).toBeUndefined(); // scene 3 still running
-    await pool.query(`update jobs set status = 'succeeded', output_asset_id = (select output_asset_id from jobs where id = $2) where id = $1`, [jobs[2], jobs[0]]);
+    await pool.query(`update jobs set status = 'succeeded', output_asset_id = (select output_asset_id from jobs where id = $2) where id = $1`, [jobs[2], jobs[1]]);
     const claims = await Promise.all([joinDueAfter(pool, jobs[2]!), joinDueAfter(pool, jobs[1]!)]);
     expect(claims.filter(Boolean)).toEqual([id]);
     expect((await row(id)).status).toBe('joining');
@@ -142,6 +147,7 @@ describe('join', () => {
     const joined = join(dir, 'joined.mp4');
     await writeFile(joined, store.get(`assets/${b.output_asset_id}`)!);
     expect(Math.abs((await probeSeconds(joined)) - 2.4)).toBeLessThanOrEqual(0.15); // three 1 s clips, each join a 0.3 s crossfade
+    expect(await probeSize(joined)).toEqual({ width: 128, height: 224 }); // the small first clip does not shrink the others
     expect(await outputs(id)).toBe(1);
     await runStoryboardJoin(pool, id, undefined, seams);
     expect((await row(id)).output_asset_id).toBe(b.output_asset_id);

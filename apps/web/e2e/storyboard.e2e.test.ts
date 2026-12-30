@@ -28,6 +28,7 @@ async function stills(page: Page): Promise<void> {
 
 /** The serious axe findings once the colours a theme switch fades, the tab panel's fade-in and a toast's fade-in have settled, as apps.e2e waits. */
 const blocking = async (page: Page) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // a failed clip's toast may still arrive while axe reads the page: it then shows at full opacity at once
   await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition || (a instanceof CSSAnimation && ['panel-in', 'toast-in'].includes(a.animationName))).map((a) => a.finished.catch(() => {}))));
   return (await new AxeBuilder({ page }).exclude('nextjs-portal').analyze()).violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
@@ -109,4 +110,46 @@ test('storyboard: a scene whose clip fails twice leaves the board needing a retr
     await page.emulateMedia({ colorScheme: scheme });
     expect.soft(await blocking(page), `partial ${scheme}`).toEqual([]);
   }
+
+  // Scenes 1 and 2 refused for a real person, on the same board with stubbed answers (no mock clip is refused): both go to the model that takes people, one after another.
+  type Stub = { rev: number; models: { id: string }[]; scenes: { key: string; clipJob: object | null }[] };
+  const running = new Set<string>();
+  const sent: { rev: number; modelId: string; maxUsd: number }[] = [];
+  let real: Stub | undefined;
+  const board = () => ({
+    ...real!,
+    rev: 50 + sent.length,
+    models: [{ ...real!.models[0], noPeople: true }, { ...real!.models[0], id: 'takes-people', label: 'Takes People', isMock: false, estimateUsd: '0.4000', noPeople: false }],
+    scenes: real!.scenes.map((x, i) => (i === 2 ? x : { ...x, submitting: false, clipJob: { ...real!.scenes[1]!.clipJob, id: `stub-${i}`, gone: false, status: running.has(x.key) ? 'running' : 'failed', failureReason: running.has(x.key) ? null : 'real_person' } })),
+  });
+  await page.route(/\/api\/storyboards\/[\w-]+(\/scenes\/[^/]+\/clip)?$/, async (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') {
+      sent.push(req.postDataJSON());
+      running.add(decodeURIComponent(new URL(req.url()).pathname.split('/').at(-2)!));
+      return route.fulfill({ status: 201, json: board() });
+    }
+    if (req.method() !== 'GET') return route.abort();
+    real ??= (await (await route.fetch()).json()) as Stub;
+    return route.fulfill({ json: board() });
+  });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.reload();
+  const all = page.getByRole('button', { name: 'Thử lại cả 2 cảnh – $0.80' });
+  await expect(all).toBeVisible();
+  const note = page.getByText('Mô hình này từ chối ảnh có người thật. Ảnh cảnh', { exact: false });
+  await expect(note).toHaveCount(0);
+  const picker = page.getByRole('button', { name: /^Mô hình/ });
+  const pick = async (name: RegExp) => {
+    await picker.click();
+    await page.getByRole('dialog', { name: 'Chọn mô hình' }).getByRole('option', { name }).first().click();
+  };
+  await pick(/^Mock/); // back on the model that refuses people: it says so
+  await expect(note).toBeVisible();
+  await pick(/^Takes People/);
+  await expect(note).toHaveCount(0);
+  await all.click();
+  await expect.poll(() => sent).toEqual([{ rev: 50, modelId: 'takes-people', maxUsd: 0.4 }, { rev: 51, modelId: 'takes-people', maxUsd: 0.4 }]);
+  await expect(page.getByRole('button', { name: /^Thử lại/ })).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });

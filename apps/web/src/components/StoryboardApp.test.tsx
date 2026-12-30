@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { appBySlug } from '@/lib/apps';
 import { ApiError } from '@/lib/api';
-import { type Board, BoardList, BoardView, boardError, clipLabel, clipsTodayText, confirmVideo, fresher, libraryLink, listCovers, pollPlan, RunStep, renderReason, restDue, sheetLayout, STORYBOARD_EXAMPLE, shownTab, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
+import { type Board, BoardList, BoardView, boardError, clipLabel, clipsTodayText, confirmVideo, fresher, libraryLink, listCovers, pollPlan, retryModel, RunStep, renderReason, restDue, sheetLayout, STORYBOARD_EXAMPLE, shownTab, StoryboardApp, StoryboardExamples, sendAction } from './StoryboardApp';
 
 const samples = vi.hoisted(() => ({ have: new Set<string>(), pending: false }));
 const fetched = vi.hoisted(() => ({ answer: null as unknown }));
@@ -20,17 +20,17 @@ beforeEach(() => {
 const app = appBySlug('storyboard-video')!;
 type Scene = Board['scenes'][number];
 const job = (status: string, o: object = {}) =>
-  ({ id: `j-${status}`, status, error: null, failureReason: null, resolution: '1K', unbilled: false, outputAssetId: status === 'succeeded' ? 'out' : null, gone: false, qc: null, ...o }) as NonNullable<Scene['imageJob']>;
+  ({ id: `j-${status}`, modelId: 'turbo', status, error: null, failureReason: null, resolution: '1K', unbilled: false, outputAssetId: status === 'succeeded' ? 'out' : null, gone: false, qc: null, ...o }) as NonNullable<Scene['imageJob']>;
 const scene = (i: number, o: object = {}): Scene => ({ key: `k${i}`, vi: `Scene ${i}`, image: `still ${i}`, motion: `push ${i}`, stale: false, submitting: false, waiting: false, redosLeft: 3, imageJob: job('succeeded'), clipJob: null, spentUsd: '0.0000', ...o });
 const board = (o: Partial<Board> = {}): Board =>
   ({
     id: 'b1', idea: 'a cosy hoodie', aspect: '9:16', status: 'draft', display: 'draft', writingScene: null, rendered: false, rev: 1, error: null,
     scenes: [scene(1), scene(2), scene(3)],
-    modelId: 'turbo', models: [{ id: 'turbo', label: 'MiniMax Turbo 480p', isMock: false, resolution: '480p', durationSec: 5, estimateUsd: '0.1250', audio: true, noPeople: false }],
+    modelId: 'turbo', defaultModelId: 'turbo', models: [{ id: 'turbo', label: 'MiniMax Turbo 480p', isMock: false, resolution: '480p', durationSec: 5, estimateUsd: '0.1250', audio: true, noPeople: false }],
     clipUsd: '0.1250', totalUsd: '0.3750', seamlessUsd: null, seamlessJob: null, imageUsd: '0.0420', imageAnchoredUsd: '0.0540', spentUsd: '0.0000', cast: '', imagesLeft: 22, clipsToday: { used: 1, cap: 10 }, joinBlocker: null, outputAssetId: null, ...o,
   }) as Board;
 const view = (b: Board) =>
-  renderToStaticMarkup(<BoardView board={b} drafts={{}} setDrafts={() => {}} busy={false} isAdmin={false} onSave={() => {}} onAct={() => {}} onVideo={() => {}} onSeamless={() => {}} />);
+  renderToStaticMarkup(<BoardView board={b} drafts={{}} setDrafts={() => {}} busy={false} isAdmin={false} onSave={() => {}} onAct={() => {}} onRetry={() => {}} onVideo={() => {}} onSeamless={() => {}} />);
 
 describe('the helpers', () => {
   test('polls every 4 s while writing or a still runs, every 10 s while clips run or join, and not on a final state', () => {
@@ -135,7 +135,7 @@ describe('the board view', () => {
     expect(html).toContain('Xong');
     expect(html).toContain('Đang làm');
     expect(html).toContain('Không tạo được clip.');
-    expect(html.match(/Thử lại cảnh – \$0.125/g)).toHaveLength(1);
+    expect(html.match(/Thử lại cảnh bằng MiniMax Turbo 480p – \$0.125/g)).toHaveLength(1);
     expect(html).toContain('Cần thử lại 1 cảnh trước khi ghép video.');
     expect(html).not.toContain('<textarea');
   });
@@ -233,6 +233,26 @@ describe('review fixes', () => {
     expect(view(board({ models: [seedance], modelId: 'sd' }))).toContain('từ chối ảnh có người thật'); // no picker for the one offered model, the note still
     expect(view(board({ models: two }))).not.toContain('từ chối ảnh có người thật');
     expect(view(board({ models: two, modelId: 'sd', status: 'rendering', display: 'rendering', rendered: true }))).not.toContain('từ chối ảnh có người thật');
+  });
+
+  test('a scene refused for a real person is retried on a model that takes people, chosen and priced before the send; another failure keeps its model', () => {
+    const seedance = { id: 'sd', label: 'Seedance 2.0', isMock: false, resolution: '720p', durationSec: 5, estimateUsd: '0.7560', audio: true, noPeople: true };
+    const kling = { ...seedance, id: 'kl', label: 'Kling', estimateUsd: '0.4200', noPeople: false };
+    const partial = (reason: string | null, o: Partial<Board> = {}) => {
+      const lost = (id: string) => ({ clipJob: job('failed', { id, modelId: 'sd', failureReason: reason }) });
+      return board({ status: 'rendering', display: 'partial', rendered: true, modelId: 'sd', defaultModelId: 'sd', models: [...board().models, kling, seedance], scenes: [scene(1, lost('a')), scene(2, { clipJob: job('succeeded') }), scene(3, lost('b'))], ...o });
+    };
+    expect(retryModel(partial('real_person'))?.id).toBe('turbo'); // the default one refuses people too: the cheapest with sound
+    expect(retryModel(partial('real_person', { defaultModelId: 'kl' }))?.id).toBe('kl');
+    expect(retryModel(partial('real_person', { models: [seedance] }))?.id).toBe('sd'); // nothing else is offered
+    expect(retryModel(partial(null))?.id).toBe('sd');
+    const html = view(partial('real_person'));
+    expect(html.match(/Thử lại cảnh bằng MiniMax Turbo 480p – \$0\.125/g)).toHaveLength(2);
+    expect(html).toContain('Thử lại cả 2 cảnh – $0.25');
+    expect(html).toContain('MiniMax Turbo 480p');
+    expect(html).not.toContain('Mô hình này từ chối ảnh có người thật');
+    expect(view(partial(null))).toContain('Mô hình này từ chối ảnh có người thật'); // still on Seedance: the note stays
+    expect(view(board({ status: 'rendering', display: 'rendering', rendered: true, scenes: [scene(1, { clipJob: job('running') }), scene(2), scene(3)] }))).not.toContain('Thử lại');
   });
 
   test('a scene still being submitted offers no retry', () => {
@@ -337,7 +357,7 @@ describe('costs, the contact sheet, the phone run bar and History thumbnails', (
   });
 
   test('on a phone draft "Kịch bản mới" sits next to the state chip; elsewhere it stays in the run bar', () => {
-    const html = renderToStaticMarkup(<BoardView board={board()} drafts={{}} setDrafts={() => {}} busy={false} isAdmin={false} onSave={() => {}} onAct={() => {}} onVideo={() => {}} onSeamless={() => {}} onNew={() => {}} />);
+    const html = renderToStaticMarkup(<BoardView board={board()} drafts={{}} setDrafts={() => {}} busy={false} isAdmin={false} onSave={() => {}} onAct={() => {}} onRetry={() => {}} onVideo={() => {}} onSeamless={() => {}} onNew={() => {}} />);
     expect(html).toMatch(/Bản nháp<\/span> <button type="button" class="link-button [^"]+">Kịch bản mới<\/button>/);
     expect(view(board())).not.toContain('Kịch bản mới');
   });

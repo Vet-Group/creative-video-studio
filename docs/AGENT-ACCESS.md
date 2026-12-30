@@ -79,7 +79,7 @@ connection's spend like the rest.
 
 **The storyboard app** (`/api/storyboards/**`, REST only, no MCP tools; owner decision 2026-12-05). Its paid writes confirm themselves the
 same way: `POST /api/storyboards/<id>/render` (`estimateUsd` is the total of every clip), `/seamless`, `/images` (every image it makes) and
-`/scenes/<key>/clip` (a retry at the failed clip's model price now), plus the two AI script writes, `POST /api/storyboards` and
+`/scenes/<key>/clip` (a retry at the failed clip's model price now, or with `modelId` a fresh clip on another model at its price), plus the two AI script writes, `POST /api/storyboards` and
 `/api/storyboards/<id>/rewrite` (`estimateUsd` null, as an analysis). The price is read and confirmed before the board changes, so a dry run or a
 `confirm_stale` leaves the board's `status` and `rev` as they were and the confirmed resend is the same body. On render and seamless the caps,
 the claim of the board and the confirm are one transaction: a send refused there (the board changed, a still is being made, a cap is full, the
