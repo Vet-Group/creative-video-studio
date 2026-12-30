@@ -109,9 +109,10 @@ jobs:
           docker logs minio; exit 1
 
       # The runner image ships Google Chrome, which the config picks when there is no Edge.
+      # Huge pages off for the worker's ffmpeg, as in ci.yml's Test step: the first 720x1280 mock clip of a shard has held its job in submitting for over 60 s.
       - name: E2E
         working-directory: apps/web
-        run: pnpm exec playwright test --retries=0 --shard=${{ matrix.shard }}/6
+        run: python3 -c "import ctypes, os; ctypes.CDLL(None).prctl(41, 1, 0, 0, 0); os.execvp('pnpm', ['pnpm', 'exec', 'playwright', 'test', '--retries=0', '--shard=${{ matrix.shard }}/6'])"
 
       - name: Traces of failed specs
         if: failure()
