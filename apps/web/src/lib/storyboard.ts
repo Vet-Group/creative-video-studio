@@ -3,6 +3,7 @@
 import type { Queryable } from '@cvs/core/ledger';
 import { dailyClips } from '@cvs/core/limits';
 import { ALWAYS_AUDIO, AUDIO_USD_PER_SECOND, estimateUsd, extraInputUsd, imagePricesFor, usdPerSecondFor, videoRunUsd } from '@cvs/core/models';
+import { refusesRealPeople } from '@cvs/core/providers/byteplus';
 import { startsOnImage, videoInputs } from '@cvs/core/providers/fal';
 import { clipReady, defaultVideoModel, type EffectiveClip, effectiveClips, nearestDuration, STORYBOARD_MAX_REDOS, STORYBOARD_SEAMLESS_SCENE_SEC, type StoryboardScene } from '@cvs/core/storyboard';
 import { MAX_BATCH } from '@/lib/apps';
@@ -75,6 +76,8 @@ export interface ClipModel {
   durationSec: number;
   estimateUsd: string;
   audio: boolean;
+  /** It refuses a still with a real person in it (GET /api/models `noPeople`). */
+  noPeople: boolean;
 }
 
 /**
@@ -112,7 +115,7 @@ export async function clipModels(q: Queryable, aspect: string, fal: FalBalance):
     aspect as (typeof STORYBOARD_ASPECTS)[number],
   );
   const models = offered
-    .map((r) => ({ id: r.id, label: r.label, provider: r.provider, endpoint: r.endpoint, isMock: r.provider === 'mock', resolution: r.output_resolution, durationSec: r.durationSec, estimateUsd: r.estimateUsd, audio: makesSound(r.endpoint) }))
+    .map((r) => ({ id: r.id, label: r.label, provider: r.provider, endpoint: r.endpoint, isMock: r.provider === 'mock', resolution: r.output_resolution, durationSec: r.durationSec, estimateUsd: r.estimateUsd, noPeople: refusesRealPeople(r.provider, r.endpoint), audio: makesSound(r.endpoint) }))
     .sort((a, b) => Number(a.estimateUsd) - Number(b.estimateUsd) || a.id.localeCompare(b.id));
   return { models, defaultId: fallback?.id ?? null };
 }

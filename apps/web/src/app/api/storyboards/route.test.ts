@@ -286,6 +286,20 @@ describe('POST /api/storyboards/:id/images', () => {
     expect((await ledgerOf(imageBatch)).map((c) => c.usd)).toEqual(['0.0420', '0.0420', '0.0420']);
   });
 
+  test('a clip model marks noPeople only when BytePlus, which refuses a real person, serves it', async () => {
+    await pool.query(
+      `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, usd_per_second, output_resolution, sources, enabled) values
+         ('sb-sd-byteplus', 'byteplus', 'dreamina-seedance-2-0-260128', 'Seedance', 'video', '{video}', '{9:16}', '{5}', 9, 0.1512, '720p', '{}', true),
+         ('sb-sd-fal', 'fal', 'bytedance/seedance-2.0/us/reference-to-video', 'Seedance fal', 'video', '{video}', '{9:16}', '{5}', 9, 0.3024, '720p', '{}', true)`,
+    );
+    try {
+      const { models } = await clipModels(pool, '9:16', await falBalance());
+      expect(['sb-sd-byteplus', 'sb-sd-fal', 'sb-clip'].map((id) => models.find((m) => m.id === id)?.noPeople)).toEqual([true, false, false]);
+    } finally {
+      await pool.query(`delete from model_configs where id in ('sb-sd-byteplus', 'sb-sd-fal')`);
+    }
+  });
+
   test('a clip on a model that bills its input images is priced with the still and, where the clip ends on the next one, that still too', async () => {
     await pool.query(
       `insert into model_configs (id, provider, endpoint, label, kind, features, ratios, durations_sec, max_images, usd_per_second, output_resolution, sources, enabled) values

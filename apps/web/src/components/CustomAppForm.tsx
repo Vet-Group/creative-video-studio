@@ -12,6 +12,7 @@ import { AppArt, AppHeader, TAB_LABEL, type Tab } from './AppPage';
 import { confirmDialog } from './Confirm';
 import { FormNotice, type Img, RATIO_LABEL, Slot, uploadError, uploadImages, WorkTabs } from './image-tools';
 import { useJobs } from './jobs';
+import { NoPeopleNote } from './NoPeopleNote';
 
 /** The photos each app was last sent with in this page load, so the same ones again ask first, as run-guard.ts's sendRun does. */
 const lastRuns = new Map<string, string>();
@@ -111,6 +112,7 @@ export function CustomAppForm({ app }: { app: CustomAppConfig }) {
               ))}
             </div>
             <p className="help">Cài sẵn: {setup}</p>
+            {price.row?.noPeople && <NoPeopleNote form="fixed" />}
           </div>
 
           <div className="form-message">
