@@ -1603,7 +1603,7 @@ export const APP_ABOUT: Record<string, AboutPage> = {
               ['Một video tốn bao nhiêu?', 'Mỗi ảnh cảnh tính như một lượt tạo ảnh, mỗi clip tính như một clip Tạo video, còn bước ghép miễn phí. Trước khi bấm Làm video, trang ghi số cảnh nhân giá một clip và tổng tiền. Sau đó mỗi cảnh ghi số tiền đã tốn, kể cả ảnh tạo lại, và đầu kịch bản ghi tổng đã tốn.'],
               ['Video liền mạch giá bao nhiêu?', 'Khoảng $0.47 mỗi cảnh (3 giây, $0.157 một giây), ví dụ 4 cảnh là $1.88; giá luôn ghi trên nút và được hỏi lại trước khi làm. Video liền mạch tính như mỗi cảnh một clip vào lượt clip trong ngày; nếu bị lỗi thì không mất tiền.'],
               ['Có tính vào lượt clip trong ngày không?', 'Có: mỗi cảnh là một clip. Trang ghi số lượt đã dùng trong ngày và tắt nút Làm video khi không đủ lượt cho mọi cảnh.'],
-              ['Một cảnh bị lỗi thì sao?', 'Các cảnh khác vẫn chạy. Bấm Thử lại cảnh trên cảnh bị lỗi; khi mọi cảnh xong, video được ghép.'],
+              ['Một cảnh bị lỗi thì sao?', 'Các cảnh khác vẫn chạy. Bấm Thử lại cảnh trên cảnh bị lỗi, hoặc chọn mô hình khác ở dưới rồi bấm, ví dụ khi mô hình từ chối ảnh có người. Giá hiện trên nút. Khi mọi cảnh xong, video được ghép.'],
               ['Video ghép nằm ở đâu?', 'Trong tab Lịch sử của ứng dụng này, kèm nút Tải về. Từng ảnh và từng clip cũng có trong Lịch sử chung như các lượt tạo khác.'],
             ],
           },
