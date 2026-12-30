@@ -228,7 +228,7 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
   const { clips } = await effectiveClips(q, b.id);
   const ids = [...b.scenes.map((s) => s.imageJobId), ...clips.map((c) => c?.jobId), b.seamless_job_id].filter((x): x is string => !!x);
   const { rows } = await q.query(
-    `select j.id, j.model, j.status, j.error, j.feature, j.qc, j.params, j.output_asset_id, (j.deleted_at is not null or j.purged_at is not null) as gone,
+    `select j.id, j.model, (select m.output_resolution from model_configs m where m.id = j.model) as output_resolution, j.status, j.error, j.feature, j.qc, j.params, j.output_asset_id, (j.deleted_at is not null or j.purged_at is not null) as gone,
             coalesce((select bool_or(c.is_final) and sum(c.usd) = 0 from cost_entries c where c.job_id = j.id), false) as unbilled
        from jobs j where j.id = any($1::text[])`,
     [ids],
@@ -236,7 +236,7 @@ export async function boardView(q: Queryable, b: BoardRow, fal: FalBalance) {
   const jobs = new Map<string, JobView>(
     rows.map((r) => [
       r.id,
-      { id: r.id, modelId: r.model, status: r.status, error: r.error, failureReason: providerRefusal(r.error)?.reason ?? null, resolution: r.params.resolution ?? null, unbilled: r.unbilled, outputAssetId: r.output_asset_id, gone: r.gone, qc: qcView(r) },
+      { id: r.id, modelId: r.model, status: r.status, error: r.error, failureReason: providerRefusal(r.error)?.reason ?? null, resolution: r.params.resolution ?? null, modelResolution: r.output_resolution, unbilled: r.unbilled, outputAssetId: r.output_asset_id, gone: r.gone, qc: qcView(r) },
     ]),
   );
   // One after another: `q` may be a transaction's client, which runs one query at a time.
