@@ -268,11 +268,13 @@ describe('a pair that acts as one model (migration 0078)', () => {
   };
 
   test('marks a model that refuses photos with a real person (Seedance 2.x on BytePlus), and not Seedance 1.0 or a pair that runs on fal', async () => {
-    const marks = async () => Object.fromEntries((await listed('ratio=9:16&durationSec=5')).map((m) => [m.id, m.noPeople]));
+    const marks = async (more = '') => Object.fromEntries((await listed(`ratio=9:16&durationSec=5${more}`)).map((m) => [m.id, m.noPeople]));
     await only(['seedance-2.0-byteplus', 'seedance-1.0-pro-byteplus', 'kling-o3-pro']);
     expect(await marks()).toEqual({ 'seedance-2.0-byteplus': true, 'seedance-1.0-pro-byteplus': false, 'kling-o3-pro': false });
-    await only(['seedance-2.5-reference']);
-    expect(await marks()).toEqual({ 'seedance-2.5-reference': false });
+    // A pair follows the row that would run: BytePlus takes no reference audio, so that Run goes to the fal row.
+    await only(['seedance-2.5-byteplus', 'seedance-2.5-reference']);
+    expect(await marks()).toEqual({ 'seedance-2.5-byteplus': true });
+    expect(await marks('&images=1&audioClips=1')).toEqual({ 'seedance-2.5-byteplus': false });
   });
 
   test('lists Seedance 2.5 once, with the fal row’s reference video and audio clips, priced as the row that would run', async () => {
