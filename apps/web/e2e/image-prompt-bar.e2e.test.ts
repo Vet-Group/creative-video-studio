@@ -371,11 +371,16 @@ test('the starter chips fold to one row, a +N chip unfolds the rest and folds th
     const shown = group.getByRole('button'); // hidden chips leave the accessibility tree
     const more = group.getByRole('button', { name: /gợi ý nữa$/ });
     await expect(more, `the row overflows at ${width}`).toBeVisible();
-    const past = Number((await more.innerText()).replace(/\D/g, ''));
-    expect(past).toBeGreaterThan(0);
-    await expect(shown).toHaveCount(total - past + 1);
-    const tops = await shown.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-    expect(new Set(tops).size, `one row at ${width}`).toBe(1);
+    // The +N chip narrows the row it joins, so a chip can still fold a frame after it shows: read the count again until the row settles.
+    const oneRow = () =>
+      expect(async () => {
+        const past = Number((await more.innerText()).replace(/\D/g, ''));
+        expect(past).toBeGreaterThan(0);
+        const tops = await shown.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+        expect(tops).toHaveLength(total - past + 1);
+        expect(new Set(tops).size, `one row at ${width}`).toBe(1);
+      }).toPass({ timeout: 20_000 });
+    await oneRow();
     const folded = group.locator('[data-past]').first();
     expect(await folded.evaluate((e: HTMLElement) => (e.focus(), document.activeElement === e))).toBe(false);
 
@@ -386,7 +391,7 @@ test('the starter chips fold to one row, a +N chip unfolds the rest and folds th
     await expect(group.getByRole('button', { name: starters[total - 1]!.label, exact: true })).toBeVisible();
     await less.click();
     await expect(more).toHaveAttribute('aria-expanded', 'false');
-    await expect(shown).toHaveCount(total - past + 1);
+    await oneRow();
   }
   // A chip still fills the box, which hides the row.
   await page.setViewportSize({ width: 1440, height: 900 });
