@@ -91,8 +91,11 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      # x264 asks for huge pages for big frames. The shared CI VM rarely has one free, so each request stalls in memory compaction: 0.3 s of a 0.5 s
+      # encode when measured, and the likely reason one ran past 120 s while the VM was swapping. prctl 41 (PR_SET_THP_DISABLE) carries over to every
+      # child process, so ffmpeg goes straight to normal pages.
       - name: Test
-        run: pnpm test
+        run: python3 -c "import ctypes, os; ctypes.CDLL(None).prctl(41, 1, 0, 0, 0); os.execvp('pnpm', ['pnpm', 'test'])"
 
       # Turbopack copies a file named by new URL('…', import.meta.url) into the public .next/static/media; a canary .env shows whether a build carries it.
       - name: Canary .env

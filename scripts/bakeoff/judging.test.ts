@@ -24,6 +24,8 @@ const makeClip = (file: string, vf?: string, o: { size?: string; rate?: number; 
     '-metadata', 'title=kling-secret', '-metadata:s:v:0', 'handler_name=kling-secret', '-pix_fmt', 'yuv420p', file,
   ]);
 
+/** Above the 120 s one 720x1280 encode once took on the swapping CI VM (2026-12-30): the limit only ends a hang, no test here measures speed. */
+const ENCODE_TIMEOUT_MS = 300_000;
 /** What ffmpeg prints for a file: stream size and frame rate, and the frame count from decoding it to nothing. */
 const probe = async (file: string) => (await ffmpeg(['-i', file, '-f', 'null', '-'])).stderr;
 
@@ -117,7 +119,7 @@ describe('anonymise, metrics and judge on a set', () => {
     await expect(anonymise({ root, set: 'half-1', mapPath, inputs, inputsDir })).rejects.toThrow(/already holds clips/);
     await expect(anonymise({ root, set: 'extra', mapPath: join(root, 'map.json'), inputs, inputsDir })).rejects.toThrow(/outside the cvs-bakeoff folder/);
     await expect(anonymise({ root, set: 'extra', mapPath, inputs, inputsDir })).rejects.toThrow(/no succeeded clips/);
-  }, 120_000);
+  }, ENCODE_TIMEOUT_MS);
 
   test('metrics writes blind/<set>/metrics.json and judge prepares a brief that names no model', async () => {
     const calibrated = join(work, 'rubric.md');
@@ -134,7 +136,7 @@ describe('anonymise, metrics and judge on a set', () => {
     for (const id of ['clip-0001', 'clip-0002', 'clip-0003']) expect(brief).toContain(id);
     expect(brief).toContain('scores-half-1.csv');
     expect(brief).not.toMatch(/kling|seedance/i);
-  }, 120_000);
+  }, ENCODE_TIMEOUT_MS);
 });
 
 describe('blind clips cannot be told apart by their encoding', () => {
@@ -167,7 +169,7 @@ describe('blind clips cannot be told apart by their encoding', () => {
       const frames = [...text.matchAll(/frame=\s*(\d+)/g)].map((m) => Number(m[1]));
       expect(Math.max(...frames)).toBe(24);
     }
-  }, 120_000);
+  }, ENCODE_TIMEOUT_MS);
 
   test('an ffmpeg failure part-way leaves a map entry for every clip folder already created', async () => {
     const root = join(work, 'cvs-bakeoff-midfail');
@@ -193,7 +195,7 @@ describe('blind clips cannot be told apart by their encoding', () => {
     for (const f of folders) expect(saved.clips[f]).toBeDefined();
     expect(saved.clips['clip-1']!.model).toBe(KLING);
     expect(saved.clips['clip-2']!.model).toBe(SEEDANCE);
-  }, 120_000);
+  }, ENCODE_TIMEOUT_MS);
 
   test('the default shuffle keeps every item and is not the identity order every time', () => {
     const xs = Array.from({ length: 12 }, (_, i) => i);
