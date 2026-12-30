@@ -242,14 +242,15 @@ describe('review fixes', () => {
       const lost = (id: string) => ({ clipJob: job('failed', { id, modelId: 'sd', failureReason: reason }) });
       return board({ status: 'rendering', display: 'partial', rendered: true, modelId: 'sd', defaultModelId: 'sd', models: [...board().models, kling, seedance], scenes: [scene(1, lost('a')), scene(2, { clipJob: job('succeeded') }), scene(3, lost('b'))], ...o });
     };
-    expect(retryModel(partial('real_person'))?.id).toBe('turbo'); // the default one refuses people too: the cheapest with sound
+    expect(retryModel(partial('real_person'))?.id).toBe('kl'); // the default one refuses people too: the cheapest with sound that is no less sharp, not the 480p one
+    expect(retryModel(partial('real_person', { defaultModelId: 'turbo' }))?.id).toBe('kl');
+    expect(retryModel(partial('real_person', { models: [...board().models, seedance] }))?.id).toBe('turbo'); // nothing as sharp takes people
     expect(retryModel(partial('real_person', { defaultModelId: 'kl' }))?.id).toBe('kl');
     expect(retryModel(partial('real_person', { models: [seedance] }))?.id).toBe('sd'); // nothing else is offered
     expect(retryModel(partial(null))?.id).toBe('sd');
     const html = view(partial('real_person'));
-    expect(html.match(/Thử lại cảnh bằng MiniMax Turbo 480p – \$0\.125/g)).toHaveLength(2);
-    expect(html).toContain('Thử lại cả 2 cảnh – $0.25');
-    expect(html).toContain('MiniMax Turbo 480p');
+    expect(html.match(/Thử lại cảnh bằng Kling – \$0\.42/g)).toHaveLength(2);
+    expect(html).toContain('Thử lại cả 2 cảnh – $0.84');
     expect(html).not.toContain('Mô hình này từ chối ảnh có người thật');
     expect(view(partial(null))).toContain('Mô hình này từ chối ảnh có người thật'); // still on Seedance: the note stays
     expect(view(board({ status: 'rendering', display: 'rendering', rendered: true, scenes: [scene(1, { clipJob: job('running') }), scene(2), scene(3)] }))).not.toContain('Thử lại');

@@ -131,13 +131,18 @@ const RUNNING: JobStatus[] = ['queued', 'submitting', 'running'];
 const failed = (j: SceneJob | null) => !!j && (['failed', 'failed_unknown', 'timed_out'].includes(j.status) || j.gone);
 /** The scenes of a rendered board whose clip must be made again before the join. */
 export const scenesToRetry = (b: Board): Scene[] => (b.display === 'partial' || (b.status === 'failed' && b.rendered) ? b.scenes.filter((x) => !x.submitting && (!x.clipJob || failed(x.clipJob))) : []);
-/** The one model the retries start on: the one the first of these clips failed on, unless it refused a person and would again; then the default one, or the cheapest with sound, that takes people. */
+/** The one model the retries start on: the one the first of these clips failed on, unless it refused a person and would again; then the default one, or the cheapest with sound, that takes people
+ * and is no less sharp, so the new clip does not stand out as the blurry one in the joined video. */
 export function retryModel(b: Board): ClipModel | undefined {
   const scenes = scenesToRetry(b);
   const refused = scenes.some((x) => x.clipJob?.failureReason === 'real_person');
   const open = refused && b.models.some((m) => !m.noPeople) ? b.models.filter((m) => !m.noPeople) : b.models;
   const tried = scenes.find((x) => x.clipJob)?.clipJob?.modelId ?? b.modelId;
-  return open.find((m) => m.id === tried) ?? open.find((m) => m.id === b.defaultModelId) ?? open.find((m) => m.audio) ?? open[0];
+  const px = (m?: ClipModel) => parseInt(m?.resolution ?? '', 10) || 0;
+  const least = px(b.models.find((m) => m.id === tried));
+  const sharp = open.filter((m) => px(m) >= least);
+  const from = sharp.length > 0 ? sharp : open;
+  return open.find((m) => m.id === tried) ?? from.find((m) => m.id === b.defaultModelId) ?? from.find((m) => m.audio) ?? from[0];
 }
 /** Polling: every 4 s while the AI writes or a still is being made, sent or product-checked (at most 45 reads), every 10 s while the clips are made or joined (30 minutes), else none. */
 export const pollPlan = (b: Board | null): { ms: number; tries: number } | null =>
