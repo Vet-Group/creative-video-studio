@@ -12,6 +12,7 @@ test('a video app is priced by the row of its pair the list offers, the dearer t
   expect(appPrice('video', [video('tw-dear', '1.5000', '2.0000')], { ...pair, audio: 'on' })).toEqual({ label: 'tw-dear', usd: '2.0000' });
   expect(appPrice('video', [video('tw-dear', '1.5000')], { ...pair, audio: 'on' })).toEqual({ label: 'tw-dear', usd: '1.5000' }); // no audio price: the clip's price
   expect(appPrice('video', [video('other', '0.1000')], pair)).toBeNull();
+  expect(appPrice('video', [{ ...video('tw-dear', '1.5000'), noPeople: true }], pair)).toEqual({ label: 'tw-dear', usd: '1.5000', noPeople: true }); // the row that serves the Run, not its twin
 });
 
 test('an image app is priced at its resolution and thinking level, and an unpriced resolution is no price rather than $0.00', () => {

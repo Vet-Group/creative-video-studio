@@ -5,11 +5,11 @@ import type { ImageModel } from '@/components/image-tools';
 import { api } from './api';
 import type { CustomAppConfig, CustomAppSettings } from './custom-apps';
 
-/** `row` is the listed model of the app's pair with its price of one run; null when no row of the pair is enabled. */
+/** `row` is the listed model of the app's pair with its price of one run, and whether it refuses a photo with a real person in it; null when no row of the pair is enabled. */
 export interface AppPrice {
   loading: boolean;
   failed: boolean;
-  row: { label: string; usd: string } | null;
+  row: { label: string; usd: string; noPeople?: boolean } | null;
 }
 
 interface VideoModel {
@@ -17,6 +17,7 @@ interface VideoModel {
   label: string;
   estimateUsd: string;
   audioEstimateUsd: string | null;
+  noPeople?: boolean;
 }
 
 /** The listed row of the app's pair and the price of one run with the app's inputs, as the server reserves it. Null when no
@@ -26,7 +27,7 @@ export function appPrice(feature: string, models: (VideoModel | ImageModel)[], c
   if (!m) return null;
   if (feature === 'video') {
     const v = m as VideoModel;
-    return { label: v.label, usd: (custom.audio === 'on' && v.audioEstimateUsd) || v.estimateUsd };
+    return { label: v.label, usd: (custom.audio === 'on' && v.audioEstimateUsd) || v.estimateUsd, noPeople: v.noPeople };
   }
   const i = m as ImageModel;
   const size = custom.resolution ?? i.resolutions[0] ?? '';

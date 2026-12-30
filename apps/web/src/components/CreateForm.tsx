@@ -34,6 +34,7 @@ import { ClipDetail, copyError, copySamples, EXAMPLE_USED, ExampleNote, ExampleO
 import { dropPhoto, FormContext, isPhotoDrag, type Photo, Tap, useApplier, useJobs, useRecreated } from './jobs';
 import { Modal } from './Modal';
 import { ModelPicker } from './ModelPicker';
+import { NoPeopleNote } from './NoPeopleNote';
 import { loadPending, PendingProposals, type PresetDraft, PresetForm, type PresetRow, PresetSections, type Proposal } from './PresetEditing';
 import { PresetOrOwn } from './PresetOrOwn';
 import { PromptComposer } from './PromptComposer';
@@ -87,6 +88,8 @@ interface Model {
   passes: number;
   total: number;
   supported: boolean;
+  /** The model refuses a photo with a real person in it. */
+  noPeople: boolean;
 }
 interface ModelsResponse {
   models: Model[];
@@ -1030,6 +1033,7 @@ export function CreateForm({ reuse, preset, model, image, end, seedPrompt, packs
                 />
               )}
               {models && models.models.length === 0 && <p className="help">Chưa bật mô hình video nào. Admin bật trong Quản trị → Cài đặt → Mô hình.</p>}
+              {chosen?.noPeople && images.length > 0 && <NoPeopleNote />}
               {tooMany && chosen && <p className="error" id={fieldIds.images}>Mô hình này nhận tối đa {chosen.maxImages} ảnh.</p>}
               {endOver && <p className="error" id={fieldIds.end}>Mô hình này chỉ nhận khung hình cuối cho clip tối đa {chosen!.endMaxSec} giây.</p>}
               {!endOver && endImagesOver && <p className="error" id={fieldIds.end}>Mô hình này chỉ nhận khung hình cuối khi có tối đa {chosen!.endMaxImages} ảnh. Bỏ bớt ảnh hoặc bỏ khung hình cuối.</p>}

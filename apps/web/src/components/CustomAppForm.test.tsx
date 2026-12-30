@@ -32,6 +32,13 @@ test('the form has a slot for each upload, the app\'s own settings and its price
   expect(html).not.toMatch(/<textarea|f1/);
 });
 
+test('an app whose model refuses a real person says so before Run', () => {
+  expect(render()).not.toContain('từ chối ảnh có người thật');
+  state.price = { loading: false, failed: false, row: { label: 'Seedance 2.0', usd: '0.7560', noPeople: true } };
+  const html = render();
+  expect(html).toContain('Mô hình này từ chối ảnh có người thật. Hãy dùng ảnh không có người thật, hoặc báo Admin đổi mô hình của ứng dụng.');
+});
+
 test('Run says what stops it: the price loading, the model off, the empty slot', () => {
   state.price = { loading: true, failed: false, row: null };
   expect(render()).toContain('Đang tải giá...');

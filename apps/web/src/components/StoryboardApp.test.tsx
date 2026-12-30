@@ -26,7 +26,7 @@ const board = (o: Partial<Board> = {}): Board =>
   ({
     id: 'b1', idea: 'a cosy hoodie', aspect: '9:16', status: 'draft', display: 'draft', writingScene: null, rendered: false, rev: 1, error: null,
     scenes: [scene(1), scene(2), scene(3)],
-    modelId: 'turbo', models: [{ id: 'turbo', label: 'MiniMax Turbo 480p', isMock: false, resolution: '480p', durationSec: 5, estimateUsd: '0.1250', audio: true }],
+    modelId: 'turbo', models: [{ id: 'turbo', label: 'MiniMax Turbo 480p', isMock: false, resolution: '480p', durationSec: 5, estimateUsd: '0.1250', audio: true, noPeople: false }],
     clipUsd: '0.1250', totalUsd: '0.3750', seamlessUsd: null, seamlessJob: null, imageUsd: '0.0420', imageAnchoredUsd: '0.0540', spentUsd: '0.0000', cast: '', imagesLeft: 22, clipsToday: { used: 1, cap: 10 }, joinBlocker: null, outputAssetId: null, ...o,
   }) as Board;
 const view = (b: Board) =>
@@ -224,6 +224,15 @@ describe('review fixes', () => {
   test('the model picker shows when the board’s model is not among the offered ones, even with one; not for the one offered model', () => {
     expect(view(board())).not.toContain('aria-haspopup="dialog"');
     expect(view(board({ modelId: 'gone' }))).toContain('aria-haspopup="dialog"');
+  });
+
+  test('a model that refuses a real person says so in the draft, before the clips are paid for; another model does not', () => {
+    const seedance = { id: 'sd', label: 'Seedance 2.0', isMock: false, resolution: '720p', durationSec: 5, estimateUsd: '0.7560', audio: true, noPeople: true };
+    const two = board().models.concat(seedance);
+    expect(view(board({ models: two, modelId: 'sd' }))).toContain('Mô hình này từ chối ảnh có người thật. Ảnh cảnh có người do AI tạo cũng có thể bị từ chối: hãy chọn mô hình khác nếu kịch bản có người.');
+    expect(view(board({ models: [seedance], modelId: 'sd' }))).toContain('từ chối ảnh có người thật'); // no picker for the one offered model, the note still
+    expect(view(board({ models: two }))).not.toContain('từ chối ảnh có người thật');
+    expect(view(board({ models: two, modelId: 'sd', status: 'rendering', display: 'rendering', rendered: true }))).not.toContain('từ chối ảnh có người thật');
   });
 
   test('a scene still being submitted offers no retry', () => {

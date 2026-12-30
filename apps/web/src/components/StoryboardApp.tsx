@@ -20,6 +20,7 @@ import { JobFailureNote } from './JobFailure';
 import { ListSkeleton } from './ListSkeleton';
 import { LoadError } from './LoadError';
 import { ModelPicker } from './ModelPicker';
+import { NoPeopleNote } from './NoPeopleNote';
 import { QcFlag } from './QcFlag';
 import s from './StoryboardApp.module.css';
 
@@ -77,6 +78,7 @@ interface ClipModel {
   durationSec: number;
   estimateUsd: string;
   audio: boolean;
+  noPeople: boolean;
 }
 export interface Board {
   id: string;
@@ -540,6 +542,7 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
                 {writeReason}
               </p>
             )}
+            {stepBar && board?.models.find((m) => m.id === board.modelId)?.noPeople && <NoPeopleNote form="scenes" />}
             {error && (
               <p className="error" role="alert">
                 {error}
@@ -625,7 +628,7 @@ export function BoardView({
   onAct: (path: string, body?: Record<string, unknown>, method?: string) => void;
   onVideo: () => void;
   onSeamless: () => void;
-  /** Leaves the board for a new one: on a phone's draft, whose run bar holds the next step instead. */
+  /** Leaves the board for a new one: on a phone's draft, whose run bar holds the next step (and the model's refusal note above it) instead. */
   onNew?: () => void;
 }) {
   const reasonId = useId();
@@ -795,6 +798,7 @@ export function BoardView({
           {b.imagesLeft === 0 && <p className="help">Đã hết lượt tạo ảnh cho kịch bản này.</p>}
           {firstBroken && n > 1 && <p className="help">Ảnh cảnh 1 bị lỗi hoặc đã bị xoá: hãy tạo lại ảnh cảnh 1 trước, các cảnh sau sẽ theo ảnh đó.</p>}
           {(b.models.length > 1 || (b.models.length > 0 && !b.models.some((m) => m.id === b.modelId))) && <ModelPicker models={b.models.map((m) => ({ id: m.id, label: m.label, isMock: m.isMock, supported: true, estimateUsd: m.estimateUsd, resolution: m.resolution, durationsSec: [m.durationSec], audio: m.audio }))} value={b.modelId} onChange={(id) => onAct('', { modelId: id }, 'PATCH')} />}
+          {clip?.noPeople && !onNew && <NoPeopleNote form="scenes" />}
           <div className={s.render}>
             {b.totalUsd && clip && (
               <p className={s.cost}>
