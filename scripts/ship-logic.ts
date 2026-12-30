@@ -202,6 +202,10 @@ export async function ship(opts: Options, d: Deps): Promise<string> {
     if (r.code !== 0) fail(`${what} failed: ${r.stderr.trim()}`);
     return r.stdout.trim();
   };
+  // Another session's fetch in the shared clone can move the ref first ("cannot lock ref"); a second fetch then finds it up to date.
+  const fetchOrigin = () => {
+    if (git('fetch', 'origin', '--quiet').code !== 0) mustGit('git fetch', 'fetch', 'origin', '--quiet');
+  };
   const dry = opts.dryRun;
   if (dry) log('dry run: read-only steps only, nothing is merged, backed up or deployed');
 
@@ -277,7 +281,7 @@ export async function ship(opts: Options, d: Deps): Promise<string> {
       prHead = v.head;
     }
   } else log('step 1: no PR given');
-  mustGit('git fetch', 'fetch', 'origin', '--quiet');
+  fetchOrigin();
   const mainHead = mustGit('git rev-parse', 'rev-parse', 'origin/main');
   if (opts.pr === null) target = mainHead;
   const ciSha = target ?? mainHead;
@@ -387,7 +391,7 @@ export async function ship(opts: Options, d: Deps): Promise<string> {
   const st = vet('status');
   const parsed = st.code === 0 ? parseStatus(st.stdout) : null;
   if (!parsed?.commit) return fail(`vet.sh status shows no commit (exit ${st.code})`);
-  mustGit('git fetch', 'fetch', 'origin', '--quiet');
+  fetchOrigin();
   const actualRev = git('rev-parse', '--verify', `${parsed.commit}^{commit}`);
   const actual = actualRev.stdout.trim();
   if (actualRev.code !== 0 || !contains(sha, actual)) fail(`vet.sh status shows ${parsed.commit}, which is not ${sha.slice(0, 8)} or a descendant of it`);

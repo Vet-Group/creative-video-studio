@@ -223,6 +223,16 @@ describe('ship', () => {
     expect(devNull === '/dev/null' || !probe.includes('/dev/null')).toBe(true);
   });
 
+  test('a fetch that loses the race for the ref to another session is run once more; a second failure stops the ship', async () => {
+    const lost = { code: 1, stderr: "error: cannot lock ref 'refs/remotes/origin/main'" };
+    const flow = (failures: number) => {
+      let n = 0;
+      return harness([[/git -C \/repo fetch origin --quiet$/, () => (n++ < failures ? lost : {})], ...merged(), ...prod.slice(0, 1), [/vet\.sh status/, statusSeq()], ...prod.slice(2), ...readback], { pr: 5 });
+    };
+    expect(await flow(1).run()).toBe(`deployed ${'b'.repeat(8)} (#11, #12), verified`);
+    await expect(flow(2).run()).rejects.toThrow('git fetch failed: error: cannot lock ref');
+  });
+
   test('a PR whose merge tree equals its head tree skips CI and deploys', async () => {
     const h = harness([...merged(), ...prod.slice(0, 1), [/vet\.sh status/, statusSeq()], ...prod.slice(2), ...readback], { pr: 5 });
     expect(await h.run()).toBe(`deployed ${'b'.repeat(8)} (#11, #12), verified`);
