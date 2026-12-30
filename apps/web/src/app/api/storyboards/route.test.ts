@@ -706,6 +706,60 @@ describe('POST /api/storyboards/:id/scenes/:key/clip', () => {
     const fresh = (await jobsOf(id)).at(-1)!;
     expect([fresh.retry_of, fresh.model, fresh.params.batch, fresh.id === clips[1]]).toEqual([null, 'sb-clip', id, false]);
   });
+
+  test('a retry on another model makes a fresh clip on it at the price shown, keeping the board’s own model; on the same model it stays the one retry', async () => {
+    const { id, keys, clips } = await rendered(['failed', 'failed', 'succeeded']);
+    const rev = (await boardOf(id)).rev;
+    const dearer = await doClip(id, keys[1]!, { rev, modelId: 'sb-cheap', maxUsd: 0.05 });
+    expect([dearer.status, (await dearer.json()).estimateUsd]).toEqual([409, '0.1000']);
+    const off = await doClip(id, keys[1]!, { rev, modelId: 'no-such-model', maxUsd: 1 });
+    expect([off.status, await errorOf(off)]).toEqual([409, 'Mô hình đang tắt.']);
+    for (const bad of [{ modelId: 5 }, { maxUsd: '1' }, { maxUsd: -1 }]) expect((await doClip(id, keys[1]!, { rev, ...bad })).status).toBe(400);
+    expect([(await boardOf(id)).rev, (await jobsOf(id)).length]).toEqual([rev, 3]); // a refusal claims nothing
+
+    expect((await doClip(id, keys[1]!, { rev, modelId: 'sb-cheap', maxUsd: 0.1 })).status).toBe(201);
+    const moved = (await jobsOf(id)).at(-1)!;
+    expect([moved.retry_of, moved.model, moved.params.batch]).toEqual([null, 'sb-cheap', id]);
+    const b = await boardOf(id);
+    expect([b.model_id, b.scenes[1].clipJobId, b.scenes[1].pastJobIds]).toEqual(['sb-clip', moved.id, [clips[1]]]);
+    // It fails there too: the next retry on that model is that clip's own one retry.
+    await pool.query(`update jobs set status = 'failed' where id = $1`, [moved.id]);
+    expect((await doClip(id, keys[1]!, { rev: b.rev, modelId: 'sb-cheap', maxUsd: 0.1 })).status).toBe(201);
+    expect((await jobsOf(id)).at(-1)).toMatchObject({ retry_of: moved.id, model: 'sb-cheap' });
+
+    expect((await doClip(id, keys[0]!, { rev: (await boardOf(id)).rev, modelId: 'sb-clip', maxUsd: 0.1 })).status).toBe(409); // the same model is held to the price too
+    expect((await doClip(id, keys[0]!, { rev: (await boardOf(id)).rev, modelId: 'sb-clip', maxUsd: 0.125 })).status).toBe(201);
+    expect((await jobsOf(id)).at(-1)).toMatchObject({ retry_of: clips[0], model: 'sb-clip' });
+
+    // Both of scene 2's clips on Cheap failed: with no model named, the next one stays on it, not on the board's.
+    await pool.query(`update jobs set status = 'failed' where retry_of = $1`, [moved.id]);
+    expect((await doClip(id, keys[1]!, { rev: (await boardOf(id)).rev })).status).toBe(201);
+    expect((await jobsOf(id)).at(-1)).toMatchObject({ retry_of: null, model: 'sb-cheap' });
+  });
+
+  test('a member’s clip whose price rises after its scene was claimed is refused by its job, with nothing reserved', async () => {
+    const { id, keys } = await rendered(['failed', 'succeeded', 'succeeded']);
+    // The price rises in the claim's own transaction, so it is the one the job reads.
+    await pool.query(`create or replace function sb_raise_price() returns trigger language plpgsql as $$ begin update model_configs set usd_per_second = 0.05 where id = 'sb-clip'; return new; end $$`);
+    await pool.query('create trigger sb_raise_price after update of rev on storyboards for each row execute function sb_raise_price()');
+    try {
+      const res = await doClip(id, keys[0]!, { rev: (await boardOf(id)).rev, modelId: 'sb-clip', maxUsd: 0.125 });
+      expect([res.status, (await res.json()).estimateUsd]).toEqual([409, '0.2500']);
+      expect((await jobsOf(id)).length).toBe(3);
+      expect((await boardOf(id)).scenes[0].submitting).toBeFalsy(); // free to send again
+    } finally {
+      await pool.query('drop trigger sb_raise_price on storyboards');
+      await pool.query('drop function sb_raise_price()');
+      await pool.query(`update model_configs set usd_per_second = 0.025 where id = 'sb-clip'`);
+    }
+  });
+
+  test('the board names a failed clip’s model by the row offered of its pair', async () => {
+    const { id } = await rendered(['failed', 'succeeded', 'succeeded']);
+    await pool.query(`update jobs set model = 'sb-dear' where id = (select id from jobs where params->>'batch' = $1 and status = 'failed')`, [id]);
+    const view = await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json();
+    expect([view.scenes[0].clipJob.modelId, view.scenes[1].clipJob.modelId]).toEqual(['sb-cheap', 'sb-clip']);
+  });
 });
 
 describe('the rest of a board’s life', () => {
@@ -1013,6 +1067,14 @@ describe('an agent connection (Connect AI, owner decision 2026-12-05)', () => {
     const jobs = await jobsOf(id);
     expect(jobs).toHaveLength(4);
     expect(jobs.at(-1)!.retry_of).toBe(clips[1]);
+    // Another model is confirmed at that model's price.
+    await pool.query(`update jobs set status = 'failed' where id = $1`, [jobs.at(-1)!.id]);
+    const body = { rev: (await boardOf(id)).rev, modelId: 'sb-cheap' };
+    const other = (c?: string) => clip.POST(bearer(`/api/storyboards/${id}/scenes/${keys[1]}/clip`, body, a.token, c), { params: Promise.resolve({ id, key: keys[1]! }) });
+    const quote = (await (await other()).json()) as Dry;
+    expect(quote.estimateUsd).toBe('0.1000');
+    expect((await other(quote.confirmToken)).status).toBe(201);
+    expect((await jobsOf(id)).at(-1)).toMatchObject({ retry_of: null, model: 'sb-cheap' });
   });
 
   test('images: a dry run is 428 with the scene 1 image price and claims nothing; the confirmed resend makes the image', async () => {

@@ -227,7 +227,8 @@ async function hasAudio(file: string, o: { signal?: AbortSignal; timeout?: numbe
 }
 
 /**
- * Clips joined end to end into one H.264 MP4 at the first clip's size, each fitted inside it, so clips of another size or rate still join. Silent unless
+ * Clips joined end to end into one H.264 MP4 at the first clip's size (with `largest`, the largest clip's of the first one's orientation, so a storyboard scene made again on
+ * a smaller model does not shrink the others), each fitted inside it, so clips of another size or rate still join. Silent unless
  * `audio` is set and a clip has sound: then each clip's sound (or silence for a silent clip) is cut or padded to its own video length, so the sound stays
  * in step clip after clip. With `fade` (seconds) each join is a crossfade of that length, picture and sound, so the result is `fade` shorter per join; one
  * clip is never faded. `cuts[k]` makes the join after clip k a hard cut all the same (a storyboard clip that ends on the next scene's first frame), its sound
@@ -237,10 +238,11 @@ async function hasAudio(file: string, o: { signal?: AbortSignal; timeout?: numbe
 export async function concatClips(
   clips: string[],
   out: string,
-  { audio = false, fade = 0, cuts = [], signal, timeoutMs }: { audio?: boolean; fade?: number; cuts?: readonly boolean[]; signal?: AbortSignal; timeoutMs?: number } = {},
+  { audio = false, fade = 0, cuts = [], largest = false, signal, timeoutMs }: { audio?: boolean; fade?: number; cuts?: readonly boolean[]; largest?: boolean; signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<void> {
   const o = { signal, timeout: timeoutMs };
-  const { width, height } = await probeSize(clips[0]!);
+  const [first, ...rest] = await Promise.all((largest ? clips : clips.slice(0, 1)).map(probeSize));
+  const { width, height } = rest.reduce((a, c) => (c.width > c.height === a.width > a.height && c.width * c.height > a.width * a.height ? c : a), first!);
   const fit = clips.map((_, i) => `[${i}:v:0]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24[v${i}]`);
   const sound = audio ? await Promise.all(clips.map((c) => hasAudio(c, o))) : [];
   // Clips joined by a cut play as one part; the parts crossfade into each other.

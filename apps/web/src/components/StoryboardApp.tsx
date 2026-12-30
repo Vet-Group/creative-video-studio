@@ -44,6 +44,7 @@ const ASPECTS = [
 
 interface SceneJob {
   id: string;
+  modelId: string;
   status: JobStatus;
   error: string | null;
   failureReason: FailureReason | null;
@@ -93,6 +94,7 @@ export interface Board {
   scenes: Scene[];
   modelId: string;
   models: ClipModel[];
+  defaultModelId: string | null;
   clipUsd: string | null;
   totalUsd: string | null;
   /** The seamless video's price (one job of 3 s a scene), or null while its model is off. */
@@ -127,6 +129,16 @@ interface BoardItem {
 
 const RUNNING: JobStatus[] = ['queued', 'submitting', 'running'];
 const failed = (j: SceneJob | null) => !!j && (['failed', 'failed_unknown', 'timed_out'].includes(j.status) || j.gone);
+/** The scenes of a rendered board whose clip must be made again before the join. */
+export const scenesToRetry = (b: Board): Scene[] => (b.display === 'partial' || (b.status === 'failed' && b.rendered) ? b.scenes.filter((x) => !x.submitting && (!x.clipJob || failed(x.clipJob))) : []);
+/** The one model the retries start on: the one the first of these clips failed on, unless it refused a person and would again; then the default one, or the cheapest with sound, that takes people. */
+export function retryModel(b: Board): ClipModel | undefined {
+  const scenes = scenesToRetry(b);
+  const refused = scenes.some((x) => x.clipJob?.failureReason === 'real_person');
+  const open = refused && b.models.some((m) => !m.noPeople) ? b.models.filter((m) => !m.noPeople) : b.models;
+  const tried = scenes.find((x) => x.clipJob)?.clipJob?.modelId ?? b.modelId;
+  return open.find((m) => m.id === tried) ?? open.find((m) => m.id === b.defaultModelId) ?? open.find((m) => m.audio) ?? open[0];
+}
 /** Polling: every 4 s while the AI writes or a still is being made, sent or product-checked (at most 45 reads), every 10 s while the clips are made or joined (30 minutes), else none. */
 export const pollPlan = (b: Board | null): { ms: number; tries: number } | null =>
   !b ? null
@@ -329,6 +341,7 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
 
   // A board just answered keeps the edits it does not hold yet (a box typed in while another scene was saved).
   const show = useCallback((b: Board) => {
+    latest.current = b; // the next send of a row of them carries this rev before the page renders again
     setBoard(b);
     setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([key, t]) => b.scenes.some((x) => x.key === key && (x.vi !== t.vi || x.image !== t.image || x.motion !== t.motion)))));
   }, []);
@@ -393,21 +406,32 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
   }, [board, busy]);
 
   /** Sends one change to the board and shows the board it answers with; a refusal shows its reason and reads the board again. */
-  async function act(path: string, body: Record<string, unknown> = {}, method = 'POST') {
+  async function act(path: string, body: Record<string, unknown> = {}, method = 'POST'): Promise<boolean> {
     await saving.current; // an edit saved on blur goes first, so the action carries its rev
     const b = latest.current;
-    if (!b) return;
+    if (!b) return false;
     setBusy(true);
     setError('');
     try {
       const answer = await sendAction(b, path, body, method, () => selected.current);
       if (answer) show(answer);
+      return !!answer;
     } catch (e) {
-      if (selected.current !== b.id) return; // a refusal for a board no longer open
+      if (selected.current !== b.id) return false; // a refusal for a board no longer open
       setError(boardError(e, 'Không thực hiện được, hãy thử lại.'));
       setReloads((n) => n + 1);
+      return false;
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Makes these scenes' clips again on `model`, one after another; the first refusal stops the row. */
+  async function retryScenes(keys: string[], model?: ClipModel) {
+    const total = model && (Number(model.estimateUsd) * keys.length).toFixed(4);
+    if (total && !(await confirmRun(total, `Thử lại ${keys.length} cảnh với giá ${usd(total)}?`))) return;
+    for (const key of keys) {
+      if (!(await act(`/scenes/${encodeURIComponent(key)}/clip`, model ? { modelId: model.id, maxUsd: Number(model.estimateUsd) } : {}))) return;
     }
   }
 
@@ -524,7 +548,7 @@ export function StoryboardApp({ app, initialBoard, isAdmin = false }: { app: App
             ) : !board ? (
               <ListSkeleton text="Đang tải kịch bản…" />
             ) : (
-              <BoardView key={board.id} board={board} drafts={drafts} setDrafts={setDrafts} busy={busy} isAdmin={isAdmin} onSave={save} onAct={(path, body, method) => void act(path, body, method)} onVideo={() => void makeVideo(board)} onSeamless={() => void makeVideo(board, true)} onNew={stepBar ? () => setBoardId(null) : undefined} />
+              <BoardView key={board.id} board={board} drafts={drafts} setDrafts={setDrafts} busy={busy} isAdmin={isAdmin} onSave={save} onAct={(path, body, method) => void act(path, body, method)} onRetry={(keys, model) => void retryScenes(keys, model)} onVideo={() => void makeVideo(board)} onSeamless={() => void makeVideo(board, true)} onNew={stepBar ? () => setBoardId(null) : undefined} />
             )}
             {stalled && (
               <p className="help" role="status">
@@ -617,7 +641,7 @@ export function StoryboardExamples({ busy, onPick }: { busy: boolean; onPick: ()
 
 /** One open board: its state, the scene cards and the actions the state allows. */
 export function BoardView({
-  board: b, drafts, setDrafts, busy, isAdmin, onSave, onAct, onVideo, onSeamless, onNew,
+  board: b, drafts, setDrafts, busy, isAdmin, onSave, onAct, onRetry, onVideo, onSeamless, onNew,
 }: {
   board: Board;
   drafts: Record<string, Pick<Scene, 'vi' | 'image' | 'motion'>>;
@@ -626,6 +650,7 @@ export function BoardView({
   isAdmin: boolean;
   onSave: (scenes?: SceneText[]) => void;
   onAct: (path: string, body?: Record<string, unknown>, method?: string) => void;
+  onRetry: (keys: string[], model?: ClipModel) => void;
   onVideo: () => void;
   onSeamless: () => void;
   /** Leaves the board for a new one: on a phone's draft, whose run bar holds the next step (and the model's refusal note above it) instead. */
@@ -642,6 +667,10 @@ export function BoardView({
   const texts = b.scenes.map((x) => ({ key: x.key, vi: x.vi, image: x.image, motion: x.motion }));
   const clip = b.models.find((m) => m.id === b.modelId);
   const library = libraryLink(b);
+  const [picked, setPicked] = useState('');
+  const toRetry = scenesToRetry(b);
+  const retryOn = b.models.find((m) => m.id === picked) ?? retryModel(b);
+  const pickable = b.models.map((m) => ({ id: m.id, label: m.label, isMock: m.isMock, supported: true, estimateUsd: m.estimateUsd, resolution: m.resolution, durationsSec: [m.durationSec], audio: m.audio }));
 
   if (b.status === 'writing' && !b.writingScene) {
     return (
@@ -757,9 +786,9 @@ export function BoardView({
                       Xoá cảnh
                     </button>
                   )}
-                  {(b.display === 'partial' || b.status === 'failed') && !x.submitting && (!x.clipJob || failed(x.clipJob)) && (
-                    <button type="button" disabled={busy} onClick={() => onAct(`/scenes/${encodeURIComponent(x.key)}/clip`)}>
-                      Thử lại cảnh{b.clipUsd && ` – ${usd(b.clipUsd)}`}
+                  {toRetry.includes(x) && (
+                    <button type="button" disabled={busy} onClick={() => onRetry([x.key], retryOn)}>
+                      Thử lại cảnh{retryOn && ` bằng ${retryOn.label} – ${usd(retryOn.estimateUsd)}`}
                     </button>
                   )}
                 </div>
@@ -797,7 +826,7 @@ export function BoardView({
           </div>
           {b.imagesLeft === 0 && <p className="help">Đã hết lượt tạo ảnh cho kịch bản này.</p>}
           {firstBroken && n > 1 && <p className="help">Ảnh cảnh 1 bị lỗi hoặc đã bị xoá: hãy tạo lại ảnh cảnh 1 trước, các cảnh sau sẽ theo ảnh đó.</p>}
-          {(b.models.length > 1 || (b.models.length > 0 && !b.models.some((m) => m.id === b.modelId))) && <ModelPicker models={b.models.map((m) => ({ id: m.id, label: m.label, isMock: m.isMock, supported: true, estimateUsd: m.estimateUsd, resolution: m.resolution, durationsSec: [m.durationSec], audio: m.audio }))} value={b.modelId} onChange={(id) => onAct('', { modelId: id }, 'PATCH')} />}
+          {(b.models.length > 1 || (b.models.length > 0 && !b.models.some((m) => m.id === b.modelId))) && <ModelPicker models={pickable} value={b.modelId} onChange={(id) => onAct('', { modelId: id }, 'PATCH')} />}
           {clip?.noPeople && !onNew && <NoPeopleNote form="scenes" />}
           <div className={s.render}>
             {b.totalUsd && clip && (
@@ -845,6 +874,17 @@ export function BoardView({
         <p className="help" role="status">
           Cần thử lại {b.scenes.filter((x) => !x.clipJob || failed(x.clipJob)).length} cảnh trước khi ghép video.
         </p>
+      )}
+      {toRetry.length > 0 && retryOn && (
+        <div className={s.render}>
+          <ModelPicker models={pickable} value={retryOn.id} onChange={setPicked} />
+          {retryOn.noPeople && <NoPeopleNote form="scenes" />}
+          {toRetry.length > 1 && (
+            <button type="button" className="primary" disabled={busy} onClick={() => onRetry(toRetry.map((x) => x.key), retryOn)}>
+              Thử lại cả {toRetry.length} cảnh – {usd(Number(retryOn.estimateUsd) * toRetry.length)}
+            </button>
+          )}
+        </div>
       )}
       {b.status === 'rendering' && b.seamlessJob && (
         <p className="help" role="status" aria-live="polite">

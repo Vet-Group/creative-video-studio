@@ -59,6 +59,12 @@ describe('Smart Remake cuts and joins', () => {
     const joined = join(dir, 'joined.mp4');
     await concatClips([source, wide], joined);
     expect(await probeSize(joined)).toEqual({ width: 360, height: 640 });
+    // `largest`: a small first clip does not shrink a larger one, and a larger clip of the other orientation does not turn the video.
+    const small = join(dir, 'small.mp4');
+    await run(requireFfmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:size=180x320:rate=24', '-t', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', small]);
+    const big = join(dir, 'largest.mp4');
+    await concatClips([small, wide, source], big, { largest: true });
+    expect(await probeSize(big)).toEqual({ width: 360, height: 640 });
     const p = await probe(joined);
     expect(Math.abs(Number(p.format.duration) - 5)).toBeLessThanOrEqual(0.2); // 4 s + 1 s
     expect(p.streams.map((s) => s.codec_type)).toEqual(['video']); // the source's tone is dropped
