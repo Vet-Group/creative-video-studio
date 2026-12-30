@@ -28,6 +28,7 @@ async function stills(page: Page): Promise<void> {
 
 /** The serious axe findings once the colours a theme switch fades, the tab panel's fade-in and a toast's fade-in have settled, as apps.e2e waits. */
 const blocking = async (page: Page) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // a failed clip's toast may still arrive while axe reads the page: it then shows at full opacity at once
   await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition || (a instanceof CSSAnimation && ['panel-in', 'toast-in'].includes(a.animationName))).map((a) => a.finished.catch(() => {}))));
   return (await new AxeBuilder({ page }).exclude('nextjs-portal').analyze()).violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
