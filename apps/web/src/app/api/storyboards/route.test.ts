@@ -759,6 +759,7 @@ describe('POST /api/storyboards/:id/scenes/:key/clip', () => {
     await pool.query(`update jobs set model = 'sb-dear' where id = (select id from jobs where params->>'batch' = $1 and status = 'failed')`, [id]);
     const view = await (await one.GET(call(`/api/storyboards/${id}`), ctx(id))).json();
     expect([view.scenes[0].clipJob.modelId, view.scenes[1].clipJob.modelId]).toEqual(['sb-cheap', 'sb-clip']);
+    expect(view.scenes[0].clipJob.modelResolution).toBe('720p');
   });
 });
 

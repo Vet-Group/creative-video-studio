@@ -121,7 +121,7 @@ test('a job refused for a real person can go once to its fal twin, with the twin
 test('a clip whose sound BytePlus blocked says so, and can go once to its fal twin without the real-person note', () => {
   const audio = refused('byteplus status: OutputAudioSensitiveContentDetected.PolicyViolation: The request failed because the output audio may be related to copyright restrictions. Request id: 0217');
   const html = renderToStaticMarkup(<JobFailureNote job={audio} isAdmin={false} />);
-  expect(html).toContain('Âm thanh tạo ra bị nhà cung cấp chặn vì có thể vi phạm bản quyền. Hãy tắt âm thanh hoặc bỏ yêu cầu về nhạc trong mô tả rồi chạy lại.');
+  expect(html).toContain('Âm thanh tạo ra bị nhà cung cấp chặn vì có thể vi phạm bản quyền. Hãy tắt âm thanh, bỏ yêu cầu về nhạc trong mô tả hoặc chọn mô hình khác rồi chạy lại.');
   expect(html).not.toContain('OutputAudioSensitiveContentDetected');
   const twin = { modelId: 'seedance-2.0-reference', label: 'Seedance 2.0 Reference', provider: 'fal', estimateUsd: '1.8500' };
   expect(canRetry(audio)).toBe(false);

@@ -59,7 +59,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       const still = async (s: StoryboardScene | undefined) =>
         (await tx.query(`select output_asset_id from jobs where id = $1 and status = 'succeeded' and deleted_at is null and purged_at is null`, [s?.imageJobId ?? null])).rows[0]?.output_asset_id as string | undefined;
       const image = await still(scene);
-      if (!image) return refuse(`Ảnh cảnh ${i + 1} đã bị xoá nên không làm lại clip được.`);
+      if (!image) return refuse(`Ảnh cảnh ${i + 1} đã bị xoá nên không làm lại clip được. Hãy tạo kịch bản mới.`);
       const twins = (await tx.query('select id from model_configs where id = $1 or twin_of = $1 or id = (select twin_of from model_configs where id = $1)', [wanted])).rows.map((r) => r.id as string);
       const { models } = await clipModels(tx, b.aspect, fal);
       const model = models.find((m) => m.id === wanted) ?? models.find((m) => twins.includes(m.id));

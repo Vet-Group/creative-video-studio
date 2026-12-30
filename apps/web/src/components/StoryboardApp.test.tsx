@@ -20,7 +20,7 @@ beforeEach(() => {
 const app = appBySlug('storyboard-video')!;
 type Scene = Board['scenes'][number];
 const job = (status: string, o: object = {}) =>
-  ({ id: `j-${status}`, modelId: 'turbo', status, error: null, failureReason: null, resolution: '1K', unbilled: false, outputAssetId: status === 'succeeded' ? 'out' : null, gone: false, qc: null, ...o }) as NonNullable<Scene['imageJob']>;
+  ({ id: `j-${status}`, modelId: 'turbo', status, error: null, failureReason: null, resolution: '1K', modelResolution: null, unbilled: false, outputAssetId: status === 'succeeded' ? 'out' : null, gone: false, qc: null, ...o }) as NonNullable<Scene['imageJob']>;
 const scene = (i: number, o: object = {}): Scene => ({ key: `k${i}`, vi: `Scene ${i}`, image: `still ${i}`, motion: `push ${i}`, stale: false, submitting: false, waiting: false, redosLeft: 3, imageJob: job('succeeded'), clipJob: null, spentUsd: '0.0000', ...o });
 const board = (o: Partial<Board> = {}): Board =>
   ({
@@ -239,7 +239,7 @@ describe('review fixes', () => {
     const seedance = { id: 'sd', label: 'Seedance 2.0', isMock: false, resolution: '720p', durationSec: 5, estimateUsd: '0.7560', audio: true, noPeople: true };
     const kling = { ...seedance, id: 'kl', label: 'Kling', estimateUsd: '0.4200', noPeople: false };
     const partial = (reason: string | null, o: Partial<Board> = {}) => {
-      const lost = (id: string) => ({ clipJob: job('failed', { id, modelId: 'sd', failureReason: reason }) });
+      const lost = (id: string) => ({ clipJob: job('failed', { id, modelId: 'sd', modelResolution: '720p', failureReason: reason }) });
       return board({ status: 'rendering', display: 'partial', rendered: true, modelId: 'sd', defaultModelId: 'sd', models: [...board().models, kling, seedance], scenes: [scene(1, lost('a')), scene(2, { clipJob: job('succeeded') }), scene(3, lost('b'))], ...o });
     };
     expect(retryModel(partial('real_person'))?.id).toBe('kl'); // the default one refuses people too: the cheapest with sound that is no less sharp, not the 480p one
@@ -248,6 +248,13 @@ describe('review fixes', () => {
     expect(retryModel(partial('real_person', { defaultModelId: 'kl' }))?.id).toBe('kl');
     expect(retryModel(partial('real_person', { models: [seedance] }))?.id).toBe('sd'); // nothing else is offered
     expect(retryModel(partial(null))?.id).toBe('sd');
+    // A model not listed as refusing people that refused one here is left out as well, and a failed model no longer offered still sets the sharpness.
+    expect(retryModel(partial('real_person', { models: [...board().models, { ...seedance, noPeople: false }, { ...kling, estimateUsd: '0.9000' }] }))?.id).toBe('kl');
+    expect(retryModel(partial('real_person', { models: [...board().models, kling] }))?.id).toBe('kl');
+    // Scene 1 failed on the 480p model for another reason, scene 2 was refused on the 720p one: the one choice suits both.
+    const mixed = [scene(1, { clipJob: job('failed', { modelResolution: '480p' }) }), scene(2, { clipJob: job('failed', { id: 'b', modelId: 'sd', modelResolution: '720p', failureReason: 'real_person' }) }), scene(3)];
+    expect(retryModel(partial(null, { scenes: mixed }))?.id).toBe('kl');
+    expect(view(partial('real_person', { clipsToday: { used: 9, cap: 10 } }))).toMatch(/<button[^>]*disabled=""[^>]*>Thử lại cả 2 cảnh/); // one clip left today
     const html = view(partial('real_person'));
     expect(html.match(/Thử lại cảnh bằng Kling – \$0\.42/g)).toHaveLength(2);
     expect(html).toContain('Thử lại cả 2 cảnh – $0.84');

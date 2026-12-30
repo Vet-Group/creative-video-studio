@@ -43,7 +43,7 @@ const FAILURE_TEXT = (noun: string): Partial<Record<JobStatus, string>> => ({
 const REFUSAL_TEXT: Record<FailureReason, string> = {
   real_person: 'Mô hình này không nhận ảnh có người thật. Hãy dùng ảnh chỉ có sản phẩm, hoặc chọn mô hình khác.',
   sensitive_input: 'Ảnh bị nhà cung cấp từ chối vì nội dung nhạy cảm. Hãy đổi ảnh hoặc chọn mô hình khác.',
-  output_audio: 'Âm thanh tạo ra bị nhà cung cấp chặn vì có thể vi phạm bản quyền. Hãy tắt âm thanh hoặc bỏ yêu cầu về nhạc trong mô tả rồi chạy lại.',
+  output_audio: 'Âm thanh tạo ra bị nhà cung cấp chặn vì có thể vi phạm bản quyền. Hãy tắt âm thanh, bỏ yêu cầu về nhạc trong mô tả hoặc chọn mô hình khác rồi chạy lại.',
   output_safety: 'Google chặn kết quả vì cho rằng có nội dung nhạy cảm. Hãy viết lại mô tả, đổi ảnh hoặc chọn mô hình khác rồi chạy lại.',
   upper_body_image: 'Mô hình không nhận ra trọn nửa thân trên của người trong ảnh. Hãy dùng ảnh thấy rõ từ đầu tới hông rồi chạy lại.',
   upper_body_video: 'Mô hình không nhận ra trọn nửa thân trên của người trong video chuyển động. Hãy dùng video thấy rõ từ đầu tới hông suốt clip rồi chạy lại.',
