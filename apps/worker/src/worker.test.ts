@@ -1259,10 +1259,10 @@ describe('image jobs', () => {
     });
 
     test('a database error on the first write that queues the job again or fails it is tried again, so neither job is left submitting to end failed_unknown', async () => {
-      const [late, fresh] = [await vertexJob(), await vertexJob()];
+      const late = await vertexJob();
       await pool.query(`update jobs set created_at = now() - interval '16 minutes' where id = $1`, [late]);
       // The first requeue of `fresh` and the first release of `late` (a query inside its transaction) fail as while Postgres restarts.
-      const broken = new Set([fresh, late]);
+      const broken = new Set([late]);
       const failOnce = (sql: unknown, params: unknown) => {
         if (typeof sql === 'string' && /set status = 'queued', claimed_by = null|then status else 'failed' end/.test(sql) && broken.delete((params as string[] | undefined)?.[0] ?? '')) {
           throw new Error('Connection terminated unexpectedly');
@@ -1281,6 +1281,9 @@ describe('image jobs', () => {
       const calls = await startVertex([refused, refused, refused, refused, refused, refused, refused, refused, await pictured()], {}, {}, flaky(pool));
       await send(late, 'u5');
       await waitFor('the late job to fail', async () => (await status(late)) === 'failed');
+      // Made only now: resendQueued would send a job already queued ahead of `late`, and it would use up the refusals.
+      const fresh = await vertexJob();
+      broken.add(fresh);
       await send(fresh, 'u5');
       await waitFor('the fresh job to succeed', async () => (await status(fresh)) === 'succeeded');
       const logged = errors.mock.calls.map((c) => String(c[0]));
