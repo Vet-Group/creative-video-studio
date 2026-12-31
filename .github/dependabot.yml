@@ -1,0 +1,23 @@
+# The framework and the sign-in library face the internet. Their security releases can precede the advisory database by weeks (Next.js 16.5.2, 2026-12-15),
+# so audits and Dependabot alerts stay quiet: a weekly pull request is how a new release gets noticed. Other packages are updated by hand.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '08:00'
+      timezone: Asia/Ho_Chi_Minh
+    allow:
+      - dependency-name: next
+      - dependency-name: better-auth
+      - dependency-name: '@better-auth/*'
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      framework:
+        patterns: ['*']
+    cooldown:
+      default-days: 3
