@@ -24,7 +24,7 @@ export async function GET(request: Request) {
   if (feature === null || !(FEATURES as readonly string[]).includes(feature) || feature === 'video' || feature === 'marketing') {
     return Response.json({ error: 'feature must be an image feature such as try_on or image' }, { status: 400 });
   }
-  const fal = await falBalance();
+  const fal = await falBalance({ picker: true });
   const [{ rows }, stats, falCredit, times] = await Promise.all([
     pool.query(
       `select id, label, provider, endpoint, ratios, thinking_levels, max_images, max_prompt_chars, image_prices, thinking_prices, created_at > now() - interval '14 days' as is_new, twin_of from model_configs where enabled and kind = 'image' and $1 = any(features) order by label, id`,

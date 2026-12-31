@@ -77,7 +77,7 @@ export async function GET(request: Request) {
   // `auto` follows the input image, so a Run with none cannot ask for it (Motion Control's own `auto` follows its reference video).
   const followsImage = ratio !== 'auto' || feature === 'motion_control' || images > 0;
 
-  const fal = await falBalance();
+  const fal = await falBalance({ picker: true });
   const [models, mine, budget, stats, falCredit, times] = await Promise.all([
     pool.query(
       `select m.id, m.label, m.provider, m.endpoint, m.ratios, m.durations_sec, m.max_images, m.max_prompt_chars, m.usd_per_second, m.output_resolution,

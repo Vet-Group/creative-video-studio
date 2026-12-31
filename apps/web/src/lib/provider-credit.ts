@@ -4,14 +4,26 @@ import { type FalBalance, readFalBalances } from '@cvs/core/providers/balances';
 import { pool } from '@/lib/auth';
 
 const CACHE_MS = 60_000;
+/** Above this no usual Run is locked, so a picker may show an older read; the Run itself always checks a read of the last minute. */
+const STALE_OK_USD = 20;
 let falCache: { at: number; fal: Extract<FalBalance, { ok: true }> } | undefined;
 
 /**
  * fal's balance from its API; a good read is kept a minute, so a top-up unlocks the models within a minute. Admin Costs shows the same read. With a
  * second key (FAL_KEY_NEXT) it is both accounts until the worker switched to the second (settings.fal_next_at), then the second (readFalBalances).
+ * `picker`: the model lists take an older read at once and refresh it behind them, since fal takes over a second to answer and most visits come minutes apart.
  */
-export async function falBalance(): Promise<FalBalance> {
+export async function falBalance({ picker = false } = {}): Promise<FalBalance> {
   if (falCache && Date.now() - falCache.at < CACHE_MS) return falCache.fal;
+  if (picker && falCache && falCache.fal.balance >= STALE_OK_USD) {
+    const { fal } = falCache;
+    void readFal().catch(() => undefined);
+    return fal;
+  }
+  return readFal();
+}
+
+async function readFal(): Promise<FalBalance> {
   const switched = process.env.FAL_KEY_NEXT ? (await pool.query('select fal_next_at is not null as s from settings where id = 1')).rows[0]?.s === true : false;
   const fal = await readFalBalances({ key: process.env.FAL_KEY, nextKey: process.env.FAL_KEY_NEXT, switched });
   falCache = fal.ok ? { at: Date.now(), fal } : undefined;
