@@ -54,3 +54,10 @@ test('any other fal content_policy_violation is sensitive_input', () => {
   expect(providerRefusal(other)).toEqual({ reason: 'sensitive_input', detail: 'fal · content_policy_violation' });
   expect(providerRefusal('fal result: HTTP 422 {"detail":[{"type":"value_error"}]}')).toBeNull();
 });
+
+test("fal's 5xx result is an outage of the model's server; a status call's 5xx and a 4xx result are not", () => {
+  expect(providerRefusal('fal result: HTTP 504 {"detail":[{"type":"downstream_service_unavailable"}]}')).toEqual({ reason: 'provider_down', detail: 'fal · HTTP 504' });
+  expect(providerRefusal('fal result: runner_disconnected: Runner disconnected')).toEqual({ reason: 'provider_down', detail: 'fal · runner_disconnected' });
+  expect(providerRefusal('fal status: HTTP 504 {}')).toBeNull();
+  expect(providerRefusal('fal result: HTTP 404 {"detail":"Request not found"}')).toBeNull();
+});

@@ -94,7 +94,7 @@ const STORE_LIST_MAX = 50;
  * `?mine`: the "My jobs" tray. The caller's 20 latest jobs that are not deleted, newest first (`before=<job id>` pages on from that job, `status` and `feature` filter; the MCP jobs_list tool), whether the worker is offline
  * (no heartbeat for 60 s), `clips`: the video clips made today against the daily clip cap, and `queue`: how many jobs of the whole app are queued and how many submitting or running (counts only). `retried` is true once the job has its one manual retry.
  * `failureReason` is `real_person` or `sensitive_input` when the provider refused the job's input image, `output_audio` when it refused the sound it made, `upper_body_image`,
- * `upper_body_video` or `motion_short` when Motion Control could not read its inputs (read from `error`), else null. `unbilled` is true once the ledger closed the job at $0.
+ * `upper_body_video` or `motion_short` when Motion Control could not read its inputs, `provider_down` when fal's model server failed (read from `error`), else null. `unbilled` is true once the ledger closed the job at $0.
  * `twin` is `{ modelId, label, provider, estimateUsd }` of the model a job refused for a real person or its sound can be retried on (POST `onTwin`; lib/model-twins.ts retryTwin:
  * the enabled twin, migration 0075, or for a video refused for a real person the best-scoring model off BytePlus), else null.
  * `estimateUsd`, what the job was booked at, is a spend figure: null outside the company workspace (docs/WORKSPACES.md §3). The twin's price is a

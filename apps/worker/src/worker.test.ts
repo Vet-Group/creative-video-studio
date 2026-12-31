@@ -1151,6 +1151,34 @@ describe('image jobs', () => {
     await waitFor('the stored outcome to be removed', async () => !(await hasObject(`vertex-outcomes/${(await job(id)).provider_job_id}.json`)));
   });
 
+  describe("a running job the model's server failed (fal's 5xx result)", () => {
+    const down: ProviderStatus = { state: 'failed', error: 'fal result: HTTP 504 {"detail":[{"type":"downstream_service_unavailable"}]}', costUsd: 0, costSource: 'estimate', serverError: true };
+    const failing = (failures: number) => {
+      let left = failures;
+      return counting(300, (inner) => ({ ...inner, status: async (j) => (left-- > 0 ? down : inner.status(j)) }));
+    };
+
+    test('is sent again at once and succeeds, billed once', async () => {
+      const before = counting.submits;
+      await start(failing(1), { resendAfterMs: 500 });
+      const id = await newJob('u3', { estimate: '0.3475' });
+      await send(id, 'u3');
+      await waitFor('the job to succeed', async () => (await status(id)) === 'succeeded');
+      expect(counting.submits - before).toBe(2);
+      expect((await costs(id)).filter((c) => c.kind !== 'actual_adjustment').map((c) => [c.kind, c.usd])).toEqual([['estimate', '0.3475']]);
+    });
+
+    test('past requeue5xxMs after it was created, it fails unbilled', async () => {
+      await start(failing(99));
+      const id = await newJob('u3', { estimate: '0.3475' });
+      await pool.query(`update jobs set created_at = now() - interval '4 minutes' where id = $1`, [id]);
+      await send(id, 'u3');
+      await waitFor('the job to fail', async () => (await status(id)) === 'failed');
+      expect((await job(id)).error).toBe(down.error);
+      expect(await total(id)).toEqual({ usd: '0.0000', is_final: true });
+    });
+  });
+
   describe('a running job the provider ends for quota (a Vertex Omni interaction with RESOURCE_EXHAUSTED)', () => {
     const quota: ProviderStatus = { state: 'failed', error: 'Vertex Omni interaction failed: Resource exhausted. Please try again later.', costUsd: 0, costSource: 'estimate', rateLimited: true };
     /** The mock provider whose first `refusals` status reads end the job for quota. */
