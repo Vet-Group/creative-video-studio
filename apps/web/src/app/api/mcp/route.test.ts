@@ -121,7 +121,7 @@ describe('/api/mcp', () => {
 
   test('presets_list names the presets a run takes, without their prompts or the switched-off ones, for an Admin too', async () => {
     const a = await agent();
-    const off = `mcp-off-${randomUUID()}`;
+    const off = `mcp-off-${crypto.randomUUID()}`;
     await pool.query(`insert into presets (id, label, prompt, feature, enabled) values ($1, 'Off', 'secret prompt', 'image', false)`, [off]);
     const answer = await out(legacyCall(a.token, 'presets_list', { feature: 'image' }));
     await pool.query('delete from presets where id = $1', [off]);
