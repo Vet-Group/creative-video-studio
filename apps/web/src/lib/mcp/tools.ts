@@ -1,4 +1,4 @@
-// The 15 MCP tools (docs/AGENT-ACCESS.md "MCP"). Each one calls an existing route handler in-process (lib/mcp/context.ts), so the route's guard,
+// The 16 MCP tools (docs/AGENT-ACCESS.md "MCP"). Each one calls an existing route handler in-process (lib/mcp/context.ts), so the route's guard,
 // caps, confirms and ledger apply unchanged; a tool only shapes the answer small (lists <= 20 items with a cursor, an app `url` per item).
 import { tokenMonthSpend } from '@cvs/core/limits';
 import * as analysisOne from '@/app/api/analyses/[id]/route';
@@ -14,12 +14,14 @@ import * as jobs from '@/app/api/jobs/route';
 import * as library from '@/app/api/library/route';
 import * as limits from '@/app/api/me/limits/route';
 import * as models from '@/app/api/models/route';
+import * as presets from '@/app/api/presets/route';
 import * as remakeOne from '@/app/api/remakes/[id]/route';
 import * as remakes from '@/app/api/remakes/route';
 import * as stores from '@/app/api/stores/route';
 import { visibleApps } from '@/lib/apps';
 import { pool } from '@/lib/auth';
 import { publishedApps } from '@/lib/custom-apps-db';
+import { providerRefusal } from '@/lib/job-failure';
 import { reaRemakeEnabled } from '@/lib/remake';
 import { pageOf } from '@/lib/reuse';
 import { callRoute, mcpSession, type RouteAnswer } from './context';
@@ -171,6 +173,19 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'presets_list',
+    title: 'List presets',
+    description:
+      "The presets a run can use instead of a prompt (job_create's presetId): Create Video's camera motions, or Image Generation's styles, by group. uses is how often the workspace ran it in the last 7 days, set only on the popular ones.",
+    input: obj({ feature: { type: 'string', enum: ['video', 'image'], description: 'Default video.' } }),
+    annotations: READ,
+    run: async (a) =>
+      answer(await callRoute(presets.GET, { path: `/api/presets?feature=${a.feature ?? 'video'}` }), (b) => ({
+        // An editor's answer also holds the switched-off presets, which a run refuses.
+        presets: (b.presets as Json[]).filter((p) => p.enabled !== false).map((p) => pick(p, ['id', 'label', 'group', 'uses'])),
+      })),
+  },
+  {
     name: 'stores_list',
     title: 'List stores',
     description: 'The stores this user may bill a run to (job_create storeId).',
@@ -223,7 +238,7 @@ export const TOOLS: Tool[] = [
     input: obj({
       feature: str('Default video; see apps_list.'),
       modelId: str('See models_list.'),
-      presetId: str('A motion preset (video), instead of prompt.'),
+      presetId: str('A preset from presets_list, instead of prompt.'),
       prompt: str('The free prompt.'),
       assetIds: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'Input assets from asset_upload, in slot order, each id once.' },
       ratio: str('E.g. 9:16, 1:1, 16:9.'),
@@ -277,7 +292,7 @@ export const TOOLS: Tool[] = [
     name: 'job_get',
     title: 'Get a job',
     description:
-      'A job: status, error, its model, the output asset and its download path (GET with the same Authorization header), the app url, and qc: the product check of an image result ({ status: pending|ok|flagged|error, reasons }, null when not checked; a flagged one can be run again with rerunOf).',
+      'A job: status, error, failureReason (why the provider refused or failed it, e.g. real_person: use a photo without a person or another model; null when not known), its model, the output asset and its download path (GET with the same Authorization header), the app url, and qc: the product check of an image result ({ status: pending|ok|flagged|error, reasons }, null when not checked; a flagged one can be run again with rerunOf).',
     input: obj({ id: str('The job id.') }, ['id']),
     annotations: READ,
     run: async (a) =>
@@ -285,6 +300,7 @@ export const TOOLS: Tool[] = [
         id: b.id,
         status: b.status,
         error: b.error,
+        failureReason: providerRefusal(b.error as string | null)?.reason ?? null,
         feature: b.feature,
         modelId: b.modelId,
         outputAssetId: b.outputAssetId,

@@ -242,11 +242,12 @@ Check either one by asking the AI to call the `whoami` tool of `cvs`.
 | `limits_get` | the member caps used and the connection's month spend | read |
 | `models_list` | models of a feature with their price and the recommended one | read |
 | `apps_list` | app features with their input slots, and the published one-tap apps | read |
+| `presets_list` | the motion presets (video) or styles (image) a run can use instead of a prompt | read |
 | `stores_list` | stores the user may bill | read |
 | `asset_upload` | an image as base64 (at most 5 MB), or a video by presign, PUT, finalize | write, free |
 | `job_create` | a video, image or app job, or a one-tap app run | paid, confirm |
 | `jobs_list` | the user's jobs, newest first, 20 a page with `nextCursor`; `since` lists only jobs made, started or finished after it | read |
-| `job_get` | status, error, output asset and its download path, app url | read |
+| `job_get` | status, error and `failureReason`, output asset and its download path, app url | read |
 | `job_cancel` | cancel a queued job | destructive |
 | `analysis_create` | analyze a video into scenes | paid, confirm |
 | `analysis_get` | status and a short summary of the scenes | read |

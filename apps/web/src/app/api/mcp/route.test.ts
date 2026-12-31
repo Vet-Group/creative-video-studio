@@ -1,4 +1,4 @@
-// The MCP endpoint (app/api/mcp/route.ts, lib/mcp/*): the 15 tools over the 2025-era stateless fallback and the 2026-07-28 protocol, the Bearer resolved
+// The MCP endpoint (app/api/mcp/route.ts, lib/mcp/*): the 16 tools over the 2025-era stateless fallback and the 2026-07-28 protocol, the Bearer resolved
 // once at the endpoint and carried to the route handlers by AsyncLocalStorage only, and the paid confirm flow through tools, against the real routes on a
 // disposable database (compose Postgres).
 import { randomBytes } from 'node:crypto';
@@ -80,15 +80,15 @@ afterAll(async () => {
 });
 
 describe('/api/mcp', () => {
-  test('tools/list names the 15 tools with their read, paid and destructive annotations', async () => {
+  test('tools/list names the 16 tools with their read, paid and destructive annotations', async () => {
     const a = await agent();
     const { rpc } = await post({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, { ...auth(a.token), 'mcp-protocol-version': LEGACY });
     const tools = rpc.result!.tools!;
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['whoami', 'limits_get', 'models_list', 'apps_list', 'stores_list', 'asset_upload', 'job_create', 'jobs_list', 'job_get', 'job_cancel', 'analysis_create', 'analysis_get', 'remake_create', 'remake_get', 'library_list'].sort(),
+      ['whoami', 'limits_get', 'models_list', 'apps_list', 'presets_list', 'stores_list', 'asset_upload', 'job_create', 'jobs_list', 'job_get', 'job_cancel', 'analysis_create', 'analysis_get', 'remake_create', 'remake_get', 'library_list'].sort(),
     );
     const by = Object.fromEntries(tools.map((t) => [t.name, t.annotations]));
-    for (const name of ['whoami', 'limits_get', 'models_list', 'apps_list', 'stores_list', 'jobs_list', 'job_get', 'analysis_get', 'remake_get', 'library_list'])
+    for (const name of ['whoami', 'limits_get', 'models_list', 'apps_list', 'presets_list', 'stores_list', 'jobs_list', 'job_get', 'analysis_get', 'remake_get', 'library_list'])
       expect([name, by[name]]).toEqual([name, expect.objectContaining({ readOnlyHint: true, destructiveHint: false, idempotentHint: true })]);
     for (const name of ['job_create', 'analysis_create', 'remake_create']) expect([name, by[name]]).toEqual([name, expect.objectContaining({ readOnlyHint: false, destructiveHint: false, idempotentHint: false })]);
     expect(by.job_cancel).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: true });
@@ -117,6 +117,19 @@ describe('/api/mcp', () => {
     expect(made.isError).toBe(true);
     expect(JSON.stringify(made)).toContain('read_only');
     expect(await count('jobs')).toBe(jobsBefore);
+  });
+
+  test('presets_list names the presets a run takes, without their prompts or the switched-off ones, for an Admin too', async () => {
+    const a = await agent();
+    const off = `mcp-off-${randomUUID()}`;
+    await pool.query(`insert into presets (id, label, prompt, feature, enabled) values ($1, 'Off', 'secret prompt', 'image', false)`, [off]);
+    const answer = await out(legacyCall(a.token, 'presets_list', { feature: 'image' }));
+    await pool.query('delete from presets where id = $1', [off]);
+    const { presets } = answer.structuredContent as { presets: Record<string, unknown>[] };
+    expect(presets.length).toBeGreaterThan(0);
+    expect(presets.map((p) => p.id)).not.toContain(off);
+    for (const p of presets) expect(Object.keys(p).filter((k) => !['id', 'label', 'group', 'uses'].includes(k))).toEqual([]);
+    expect((await out(legacyCall(a.token, 'presets_list', { feature: 'audio' }))).isError).toBe(true);
   });
 
   test("a member's connection signs in and answers whoami as that member", async () => {
