@@ -77,8 +77,8 @@ Merge queue on `main` (squash; required checks "Typecheck, test, build, checks" 
   the queue. Deleting the head branch also drops it, so never delete it before the PR shows as merged.
 - Right after opening a PR, `gh pr merge N --auto --match-head-commit SHA` lets GitHub queue and merge it once its checks are green,
   with no polling (no strategy flag is needed: the queue sets squash). Then deploy with `pnpm ship` (no PR number).
-- `pnpm ship N` waits for the queue: it polls every 30 s for up to 60 minutes until the PR is merged, then deletes the branch and
-  deploys the merge commit. It fails at once, keeping the branch, when the PR is closed, or is open on two reads in a row with
+- `pnpm ship N` waits for the queue: it polls every 30 s for up to 120 minutes (the queue's own check timeout) until the PR is
+  merged, then deletes the branch and deploys the merge commit. It fails at once, keeping the branch, when the PR is closed, or is open on two reads in a row with
   neither a queue entry nor auto-merge (dropped from the queue). Without the queue the PR is merged at the first read.
 - The push to `main` that follows runs E2E again, but "Same tree already tested" skips the six shards when the `merge_group` E2E
   run on that exact commit succeeded.
