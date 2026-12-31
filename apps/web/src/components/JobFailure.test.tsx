@@ -86,6 +86,7 @@ test('a failed card offers to copy what a report needs, and a canceled one does 
 test('Thử lại is offered for a failed job once, and never for a refused input image', () => {
   expect(canRetry(job({ error: 'boom' }))).toBe(true);
   expect(canRetry(job({ status: 'timed_out' }))).toBe(true);
+  expect(canRetry(job({ error: 'fal result: HTTP 504 {}', failureReason: 'provider_down' }))).toBe(true);
   expect(canRetry(job({ retried: true }))).toBe(false);
   expect(canRetry(job({ retryOf: 'j0' }))).toBe(false);
   expect(canRetry(job({ status: 'succeeded' }))).toBe(false);

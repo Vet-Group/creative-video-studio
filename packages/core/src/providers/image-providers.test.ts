@@ -480,6 +480,11 @@ describe('fal image status', () => {
     expect(await provider([200, { status: 'COMPLETED' }], [504, down]).p.status(job)).toEqual({
       state: 'failed', error: expect.stringMatching(/^fal result: HTTP 504/), costUsd: 0, costSource: 'estimate', serverError: true,
     });
+    const runner = { detail: 'Runner disconnected', error_type: 'runner_disconnected' };
+    expect(await provider([200, { status: 'COMPLETED' }], [503, runner]).p.status(job)).toMatchObject({ state: 'failed', costUsd: 0, serverError: true });
+    expect(await provider([200, { status: 'COMPLETED', error: runner.detail, error_type: runner.error_type }]).p.status(job)).toEqual({
+      state: 'failed', error: 'fal result: runner_disconnected: Runner disconnected', costUsd: 0, costSource: 'estimate', serverError: true,
+    });
     for (const gateway of [{ detail: 'Bad gateway' }, 'upstream timeout']) {
       await expect(provider([200, { status: 'COMPLETED' }], [504, gateway]).p.status(job)).rejects.toThrow('HTTP 504');
     }

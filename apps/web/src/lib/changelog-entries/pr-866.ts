@@ -5,7 +5,7 @@ export default {
   kind: 'fixed',
   title: 'Tự chạy lại khi máy chủ của mô hình gặp sự cố',
   details: [
-    'Khi máy chủ của mô hình trên fal báo lỗi giữa chừng, ứng dụng tự gửi lại lượt đó và không tính tiền lần lỗi. Trước đây bạn phải chờ 7 đến 20 phút mới thấy báo lỗi.',
+    'Khi máy chủ của mô hình trên fal báo lỗi giữa chừng, ứng dụng tự gửi lại lượt vừa tạo và không tính tiền lần lỗi. Trước đây bạn phải chờ 7 đến 20 phút mới thấy báo lỗi.',
     'Nếu sự cố kéo dài, bạn được báo ngay để thử lại sau hoặc chọn mô hình khác.',
   ],
   prs: [866],

@@ -665,7 +665,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
         if (status.state === 'succeeded') {
           await deliver(row, status.outputUrl, status.costUsd, status.tokens);
           await forget();
-        } else if (status.state === 'failed' && (status.rateLimited || status.serverError) && (await requeueUnbilled(row.id, status))) {
+        } else if (status.state === 'failed' && (status.rateLimited || status.serverError) && (await requeueUnbilled(row.id, row.provider_job_id, status))) {
           await forget();
         } else if (status.state === 'failed' || status.state === 'canceled') {
           if (await settle(pool, row.id, { status: 'failed', costUsd: status.costUsd, error: status.error, exact: status.exactCost })) await forget();
@@ -684,13 +684,13 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
    * So does one the model's server failed (fal's 5xx result), within requeue5xxMs.
    * False when it was not queued again (too old, or no longer running).
    */
-  async function requeueUnbilled(jobId: string, failed: { error: string; rateLimited?: boolean }): Promise<boolean> {
+  async function requeueUnbilled(jobId: string, providerJobId: string, failed: { error: string; rateLimited?: boolean }): Promise<boolean> {
     const { rowCount } = await pool.query(
       `update jobs set status = 'queued', provider_job_id = null, started_at = null, claimed_by = null, provider_queue_position = null
         where id = $1 and status = 'running' and created_at > now() - ($2::float8 * interval '1 millisecond')`,
       [jobId, failed.rateLimited ? o.requeue429Ms : o.requeue5xxMs],
     );
-    if (rowCount) log(`${failed.rateLimited ? 'vertex 429' : 'server error'} on ${jobId}, queued again`, failed.error);
+    if (rowCount) log(`${failed.rateLimited ? 'vertex 429' : 'server error'} on ${jobId}, queued again (was ${providerJobId})`, failed.error);
     return !!rowCount;
   }
 

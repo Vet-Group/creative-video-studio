@@ -21,7 +21,7 @@ const GOOGLE_VIDEO_SAFETY = /violates Google's Responsible AI practices/;
 const GOOGLE_IMAGE_SAFETY = /"(?:finishReason|blockReason)":"(IMAGE_SAFETY|SAFETY|PROHIBITED_CONTENT|IMAGE_PROHIBITED_CONTENT|BLOCKLIST)"/;
 
 // fal's result for a request whose model server failed (504 downstream_service_unavailable, three prod jobs of 2026-12-29 and 30).
-const FAL_SERVER_ERROR = /^fal result: HTTP (5\d\d)\b/;
+const FAL_SERVER_ERROR = /^fal result: (HTTP 5\d\d|runner_\w+|startup_timeout)\b/;
 
 /** The refusals a fal twin may get past: it takes a real person's photo, and makes its own sound. */
 export const TWIN_REASONS: readonly string[] = ['real_person', 'output_audio'];
@@ -37,7 +37,7 @@ export function providerRefusal(error: string | null): { reason: FailureReason; 
   if (error && FAL_MOTION_TOO_SHORT.test(error)) return { reason: 'motion_short', detail: 'fal · motion too short' };
   if (error && GOOGLE_VIDEO_SAFETY.test(error)) return { reason: 'output_safety', detail: 'vertex · Responsible AI' };
   const down = error?.match(FAL_SERVER_ERROR);
-  if (down) return { reason: 'provider_down', detail: `fal · HTTP ${down[1]}` };
+  if (down) return { reason: 'provider_down', detail: `fal · ${down[1]}` };
   const google = error?.match(GOOGLE_IMAGE_SAFETY);
   if (google) return { reason: 'output_safety', detail: `vertex · ${google[1]}` };
   return error && FAL_POLICY_REFUSAL.test(error) ? { reason: FAL_REAL_PERSON.test(error) ? 'real_person' : 'sensitive_input', detail: 'fal · content_policy_violation' } : null;

@@ -72,12 +72,15 @@ async function pollFal(...p: Parameters<typeof pollRequest>): Promise<ProviderSt
   }
 }
 
-/** A model's own server error: a 5xx whose body is fal's error list (`detail[].type`), kept as the request's result. A gateway's 5xx has no such list and is polled again. */
+/** fal's `error_type` for a request its runner failed (docs, "Request errors", read 2026-12-31; all are 5xx, so unbilled). */
+const RUNNER_ERROR = /^(runner_|startup_timeout$)/;
+
+/** A model's own server error: a 5xx whose body is fal's error list (`detail[].type`) or names a runner error, kept as the request's result. Any other 5xx is a gateway's and is polled again. */
 function isModelServerError(e: unknown): boolean {
   if (!(e instanceof ProviderHttpError) || e.status < 500) return false;
   try {
-    const { detail } = JSON.parse(e.body) as { detail?: { type?: unknown }[] };
-    return Array.isArray(detail) && typeof detail[0]?.type === 'string';
+    const { detail, error_type } = JSON.parse(e.body) as { detail?: { type?: unknown }[]; error_type?: string };
+    return RUNNER_ERROR.test(error_type ?? '') || (Array.isArray(detail) && typeof detail[0]?.type === 'string');
   } catch {
     return false;
   }
@@ -98,13 +101,14 @@ async function pollRequest(
   if (st.status === 'IN_PROGRESS') return { state: 'running' };
   if (st.status !== 'COMPLETED') throw new Error(`fal status: unknown status ${String(st.status)}`);
   // A failed request completes with `error` (human-readable) and `error_type` (machine-readable).
+  if (RUNNER_ERROR.test(st.error_type ?? '')) return { state: 'failed', error: `fal result: ${st.error_type}: ${st.error ?? ''}`, costUsd: 0, costSource: 'estimate', serverError: true };
   if (st.error || st.error_type) return { state: 'failed', error: st.error ?? st.error_type ?? 'failed', ...cost };
   // The docs do not say what a failed result answers; a 4xx here is a failed job, not a poll error. Rate limits and auth errors say
   // nothing about the job, so they throw and the key is polled again.
   const out = (await sendJson(f, 'fal result', base, { headers, signal: timeout() }).catch((e) => {
     if (e instanceof ProviderHttpError && e.status >= 400 && e.status < 500 && ![401, 403, 429].includes(e.status)) return { error: e.message, rejected: true };
     // Polled for up to an hour, the 504 downstream_service_unavailable of 2026-12-29 never changed: it is the final answer, and fal never bills a 5xx (docs, "What You Are Not Charged For").
-    if (isModelServerError(e)) return { error: e.message, rejected: true, serverError: true };
+    if (isModelServerError(e) && (e as ProviderHttpError).headers?.get('X-Fal-Request-Timeout-Type') !== 'user') return { error: e.message, rejected: true, serverError: true };
     throw e;
   })) as Record<string, unknown> & { error?: string; rejected?: boolean; serverError?: boolean };
   // A 4xx result is fal refusing the input (e.g. 422 input_value_error), which it does not bill as a rule, so the job costs 0 and the
