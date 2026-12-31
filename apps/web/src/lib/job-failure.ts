@@ -1,6 +1,6 @@
 /** Why a provider refused a job: a real person or other sensitive content in its input image, sound it made that may break copyright, a picture or clip Google
- * withheld under its safety rules, or a Motion Control input the model cannot read (no whole upper body in the image or the video, or too little motion in the video). */
-export type FailureReason = 'real_person' | 'sensitive_input' | 'output_audio' | 'output_safety' | 'upper_body_image' | 'upper_body_video' | 'motion_short';
+ * withheld under its safety rules, or a Motion Control input the model cannot read (no whole upper body in the image or the video, or too little motion in the video). `provider_down`: the model's own server failed, so the same inputs may pass on a retry. */
+export type FailureReason = 'real_person' | 'sensitive_input' | 'output_audio' | 'output_safety' | 'upper_body_image' | 'upper_body_video' | 'motion_short' | 'provider_down';
 
 // BytePlus answers a refused input photo with `InputImageSensitiveContentDetected.<Kind>`, either as a create 400 or as a failed task.
 const BYTEPLUS_INPUT_REFUSAL = /\bInputImageSensitiveContentDetected(?:\.(\w+))?/;
@@ -20,6 +20,9 @@ const FAL_MOTION_TOO_SHORT = /continuous valid motion is too short/;
 const GOOGLE_VIDEO_SAFETY = /violates Google's Responsible AI practices/;
 const GOOGLE_IMAGE_SAFETY = /"(?:finishReason|blockReason)":"(IMAGE_SAFETY|SAFETY|PROHIBITED_CONTENT|IMAGE_PROHIBITED_CONTENT|BLOCKLIST)"/;
 
+// fal's result for a request whose model server failed (504 downstream_service_unavailable, three prod jobs of 2026-12-29 and 30).
+const FAL_SERVER_ERROR = /^fal result: HTTP (5\d\d)\b/;
+
 /** The refusals a fal twin may get past: it takes a real person's photo, and makes its own sound. */
 export const TWIN_REASONS: readonly string[] = ['real_person', 'output_audio'];
 
@@ -33,6 +36,8 @@ export function providerRefusal(error: string | null): { reason: FailureReason; 
   if (body) return { reason: body[1] === 'video' ? 'upper_body_video' : 'upper_body_image', detail: `fal · no complete upper body in the ${body[1]}` };
   if (error && FAL_MOTION_TOO_SHORT.test(error)) return { reason: 'motion_short', detail: 'fal · motion too short' };
   if (error && GOOGLE_VIDEO_SAFETY.test(error)) return { reason: 'output_safety', detail: 'vertex · Responsible AI' };
+  const down = error?.match(FAL_SERVER_ERROR);
+  if (down) return { reason: 'provider_down', detail: `fal · HTTP ${down[1]}` };
   const google = error?.match(GOOGLE_IMAGE_SAFETY);
   if (google) return { reason: 'output_safety', detail: `vertex · ${google[1]}` };
   return error && FAL_POLICY_REFUSAL.test(error) ? { reason: FAL_REAL_PERSON.test(error) ? 'real_person' : 'sensitive_input', detail: 'fal · content_policy_violation' } : null;

@@ -72,6 +72,17 @@ async function pollFal(...p: Parameters<typeof pollRequest>): Promise<ProviderSt
   }
 }
 
+/** A model's own server error: a 5xx whose body is fal's error list (`detail[].type`), kept as the request's result. A gateway's 5xx has no such list and is polled again. */
+function isModelServerError(e: unknown): boolean {
+  if (!(e instanceof ProviderHttpError) || e.status < 500) return false;
+  try {
+    const { detail } = JSON.parse(e.body) as { detail?: { type?: unknown }[] };
+    return Array.isArray(detail) && typeof detail[0]?.type === 'string';
+  } catch {
+    return false;
+  }
+}
+
 async function pollRequest(
   f: Fetch,
   headers: Record<string, string>,
@@ -92,11 +103,13 @@ async function pollRequest(
   // nothing about the job, so they throw and the key is polled again.
   const out = (await sendJson(f, 'fal result', base, { headers, signal: timeout() }).catch((e) => {
     if (e instanceof ProviderHttpError && e.status >= 400 && e.status < 500 && ![401, 403, 429].includes(e.status)) return { error: e.message, rejected: true };
+    // Polled for up to an hour, the 504 downstream_service_unavailable of 2026-12-29 never changed: it is the final answer, and fal never bills a 5xx (docs, "What You Are Not Charged For").
+    if (isModelServerError(e)) return { error: e.message, rejected: true, serverError: true };
     throw e;
-  })) as Record<string, unknown> & { error?: string; rejected?: boolean };
+  })) as Record<string, unknown> & { error?: string; rejected?: boolean; serverError?: boolean };
   // A 4xx result is fal refusing the input (e.g. 422 input_value_error), which it does not bill as a rule, so the job costs 0 and the
   // ledger releases its estimate. shortcut: fal may still bill a 422 that used GPU time; the monthly fal invoice line (invoice_diff) books that.
-  if (out.rejected) return { state: 'failed', error: out.error!, costUsd: 0, costSource: 'estimate' };
+  if (out.rejected) return { state: 'failed', error: out.error!, costUsd: 0, costSource: 'estimate', ...(out.serverError && { serverError: true }) };
   if (out.error) return { state: 'failed', error: out.error, ...cost };
   const outputUrl = pick(out);
   if (!outputUrl) return { state: 'failed', error: `fal result has no ${field}`, ...cost };

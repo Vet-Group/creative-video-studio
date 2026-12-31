@@ -56,6 +56,7 @@ export interface WorkerOptions {
   resendAfterMs: number;
   /** A Vertex image job Google still refuses with 429 after the adapter's retries goes back to queued; a round of retries that ends more than this long after the job was created fails it unbilled. */
   requeue429Ms: number;
+  requeue5xxMs: number;
   perUserLimit: number;
   globalLimit: number;
   pollingIntervalSeconds: number;
@@ -77,6 +78,8 @@ export const DEFAULT_OPTIONS: WorkerOptions = {
   resendAfterMs: 30_000,
   // About five rounds of the adapter's 429 retries (up to about 3 min each, vertex.ts) before the member is told; an image takes 6 to 8 s.
   requeue429Ms: 15 * 60_000,
+  // Room for one more run or two of a clip that fails in about a minute; a longer outage is told to the member, who can pick another model.
+  requeue5xxMs: 3 * 60_000,
   perUserLimit: 2,
   globalLimit: 5,
   pollingIntervalSeconds: 2,
@@ -662,7 +665,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
         if (status.state === 'succeeded') {
           await deliver(row, status.outputUrl, status.costUsd, status.tokens);
           await forget();
-        } else if (status.state === 'failed' && status.rateLimited && (await requeueRateLimited(row.id, status.error))) {
+        } else if (status.state === 'failed' && (status.rateLimited || status.serverError) && (await requeueUnbilled(row.id, status))) {
           await forget();
         } else if (status.state === 'failed' || status.state === 'canceled') {
           if (await settle(pool, row.id, { status: 'failed', costUsd: status.costUsd, error: status.error, exact: status.exactCost })) await forget();
@@ -678,15 +681,16 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
   /**
    * A running job the provider ended for quota (a Vertex Omni interaction with RESOURCE_EXHAUSTED) goes back to queued with its estimate for
    * resendQueued to send again, like a Vertex image refused with 429 at submit; past requeue429Ms after it was created it fails unbilled instead.
+   * So does one the model's server failed (fal's 5xx result), within requeue5xxMs.
    * False when it was not queued again (too old, or no longer running).
    */
-  async function requeueRateLimited(jobId: string, error: string): Promise<boolean> {
+  async function requeueUnbilled(jobId: string, failed: { error: string; rateLimited?: boolean }): Promise<boolean> {
     const { rowCount } = await pool.query(
       `update jobs set status = 'queued', provider_job_id = null, started_at = null, claimed_by = null, provider_queue_position = null
         where id = $1 and status = 'running' and created_at > now() - ($2::float8 * interval '1 millisecond')`,
-      [jobId, o.requeue429Ms],
+      [jobId, failed.rateLimited ? o.requeue429Ms : o.requeue5xxMs],
     );
-    if (rowCount) log(`vertex 429 on ${jobId}, queued again`, error);
+    if (rowCount) log(`${failed.rateLimited ? 'vertex 429' : 'server error'} on ${jobId}, queued again`, failed.error);
     return !!rowCount;
   }
 

@@ -14,8 +14,8 @@ export type FailedJob = Pick<TrayJob, 'id' | 'status' | 'error' | 'failureReason
 
 const RETRYABLE: JobStatus[] = ['failed', 'failed_unknown', 'timed_out'];
 
-/** The one manual retry, which sends the same inputs again: not offered once retried, for a retry itself, or when the provider refused the input image. */
-export const canRetry = (job: TrayJob): boolean => RETRYABLE.includes(job.status) && !job.retried && !job.retryOf && !job.failureReason && !job.seamless;
+/** The one manual retry, which sends the same inputs again: not offered once retried, for a retry itself, or when the provider refused the input image. An outage at the provider refused nothing. */
+export const canRetry = (job: TrayJob): boolean => RETRYABLE.includes(job.status) && !job.retried && !job.retryOf && (!job.failureReason || job.failureReason === 'provider_down') && !job.seamless;
 
 /** A seamless storyboard video is made again only from its board: History links to it (the job's `batch` is the board's id) instead of a retry or rerun button. */
 export const boardHref = (job: Pick<TrayJob, 'seamless' | 'batch'>): string | null => (job.seamless && job.batch ? `/apps/storyboard-video?board=${encodeURIComponent(job.batch)}` : null);
@@ -47,6 +47,7 @@ const REFUSAL_TEXT: Record<FailureReason, string> = {
   output_safety: 'Google chặn kết quả vì cho rằng có nội dung nhạy cảm. Hãy viết lại mô tả, đổi ảnh hoặc chọn mô hình khác rồi chạy lại.',
   upper_body_image: 'Mô hình không nhận ra trọn nửa thân trên của người trong ảnh. Hãy dùng ảnh thấy rõ từ đầu tới hông rồi chạy lại.',
   upper_body_video: 'Mô hình không nhận ra trọn nửa thân trên của người trong video chuyển động. Hãy dùng video thấy rõ từ đầu tới hông suốt clip rồi chạy lại.',
+  provider_down: 'Máy chủ của mô hình này đang gặp sự cố. Hãy thử lại sau ít phút hoặc chọn mô hình khác.',
   motion_short: 'Video chuyển động cần ít nhất 3 giây chuyển động liên tục. Hãy dùng video có đoạn chuyển động dài hơn rồi chạy lại.',
 };
 

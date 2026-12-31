@@ -36,10 +36,11 @@ export type ProviderStatus =
   /** `tokens`: the tokens the provider billed, when it reports them (BytePlus Seedance); it feeds the resource pack balance. */
   | { state: 'succeeded'; outputUrl: string; costUsd: number; costSource: CostSource; tokens?: number }
   /**
-   * `rateLimited`: the provider ended the job for quota (Vertex RESOURCE_EXHAUSTED) and bills nothing, so the worker may send it again. `exactCost`: the cost is the exact sum of
+   * `rateLimited`: the provider ended the job for quota (Vertex RESOURCE_EXHAUSTED) and bills nothing, so the worker may send it again. `serverError`: the model's server failed (a fal 5xx result),
+   * also unbilled and sent again. `exactCost`: the cost is the exact sum of
    * the calls billed (a seamless pattern that stopped part-way), booked as it is rather than raised to the estimate.
    */
-  | { state: 'failed' | 'canceled'; error: string; costUsd: number; costSource: CostSource; rateLimited?: boolean; exactCost?: boolean };
+  | { state: 'failed' | 'canceled'; error: string; costUsd: number; costSource: CostSource; rateLimited?: boolean; serverError?: boolean; exactCost?: boolean };
 
 export interface VideoProvider {
   submit(req: SubmitRequest): Promise<{ providerJobId: string }>;
