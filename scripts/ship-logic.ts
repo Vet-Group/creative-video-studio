@@ -6,7 +6,8 @@ export const LOCAL_LOGIN = 'http://127.0.0.1:3400/login';
 const CI_WORKFLOWS = ['CI', 'E2E'];
 const POLL_MS = 30_000;
 const CI_TIMEOUT_MS = 40 * 60_000;
-const MERGE_TIMEOUT_MS = 60 * 60_000;
+// The merge queue drops a PR whose checks take over 120 minutes (ruleset "main: merge queue").
+const MERGE_TIMEOUT_MS = 120 * 60_000;
 const UNKNOWN_READS = 6;
 const UNKNOWN_POLL_MS = 5_000;
 const WATCH_POLL_MS = 60_000;
@@ -251,7 +252,7 @@ export async function ship(opts: Options, d: Deps): Promise<string> {
       const merge = gh('pr', 'merge', String(opts.pr), '--repo', REPO, '--squash', '--match-head-commit', v.head);
       if (merge.code !== 0) fail(`gh pr merge failed (not retried): ${merge.stderr.trim()}`);
       // With the merge queue gh may only have queued the PR, and deleting its branch before it merges drops it from the queue.
-      log(`gh pr merge accepted #${opts.pr}; waiting until GitHub shows it merged (polling every 30 s for up to 60 minutes)`);
+      log(`gh pr merge accepted #${opts.pr}; waiting until GitHub shows it merged (polling every 30 s for up to 120 minutes)`);
       const [owner, name] = REPO.split('/') as [string, string];
       const kept = `; branch ${v.branch} is kept`;
       const mergeDeadline = d.now().getTime() + MERGE_TIMEOUT_MS;
@@ -268,7 +269,7 @@ export async function ship(opts: Options, d: Deps): Promise<string> {
         // Two reads in a row, 30 s apart: the queue has time to register, and a read racing the merge itself is not taken for a drop.
         dropped = m.state === 'dropped' ? dropped + 1 : 0;
         if (dropped >= 2) fail(`#${opts.pr} did not merge: ${m.detail}${kept}`);
-        if (d.now().getTime() >= mergeDeadline) fail(`#${opts.pr} did not merge within 60 minutes (${m.detail})${kept}`);
+        if (d.now().getTime() >= mergeDeadline) fail(`#${opts.pr} did not merge within 120 minutes (${m.detail})${kept}`);
         log(`not merged yet: ${m.detail}`);
         await d.sleep(POLL_MS);
       }
