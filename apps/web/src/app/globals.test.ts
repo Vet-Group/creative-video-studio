@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 
 // A raw check mark in generated content was once garbled by a script save into two other glyphs; a CSS escape survives any encoding.
@@ -181,13 +181,10 @@ test('the Run buttons change colour at once: only their shadow and scale ease', 
   expect(transitions).toEqual(Array(2).fill('transition: box-shadow var(--dur-base) var(--ease-out), scale var(--dur-fast) var(--ease-out)')); // the Run bar and the image bar
 });
 
-const SHEETS = [
-  './globals.css',
-  './(app)/admin/admin.css',
-  ...['FashionModelApp', 'HookEffectsApp', 'LibraryBoards', 'MaskPainter', 'MediaOptimizer', 'ProductShelf', 'PromptComposer', 'StoryboardApp', 'admin/AppEditor'].map((n) => `../components/${n}.module.css`),
-];
+const SHEETS = readdirSync(new URL('..', import.meta.url), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.css')).map((f) => `../${f.replaceAll('\\', '/')}`);
 
 test('every corner is a --radius step, a circle, square or inherited', () => {
+  expect(SHEETS).toContain('../app/globals.css');
   const raw: string[] = [];
   for (const name of SHEETS) {
     const css = readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');

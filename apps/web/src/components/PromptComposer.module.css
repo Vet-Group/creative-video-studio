@@ -36,7 +36,7 @@
 .ref:hover:not(:disabled) { border-color: var(--ink); color: var(--ink); }
 .ref:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .ref:disabled { opacity: .5; cursor: not-allowed; }
-.ref img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; }
+.ref img { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; }
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px; border-top: 1px solid var(--field-border); }
 .tools { display: contents; }

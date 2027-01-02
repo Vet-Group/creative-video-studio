@@ -103,7 +103,7 @@ test('Library boards: make, fill, open, rename and delete a board, with the keys
     await expect(boardSelect).toBeVisible();
     await boardSelect.selectOption({ label: `${BOARD} (1)` });
     await expect(page).toHaveURL(new RegExp(`board=${board!.id}`));
-    await expect(page.locator('.library-active .library-chip')).toHaveText([`Bảng: ${BOARD}×— bỏ lọc`]);
+    await expect(page.locator('.library-active .library-chip')).toHaveText([`Bảng: ${BOARD}— bỏ lọc`]);
     await expect(boardRow(1)).toBeVisible();
     await expect(page.getByRole('article')).toHaveCount(1);
     await expect(item(three)).toBeVisible();
@@ -184,7 +184,7 @@ test('Library boards: make, fill, open, rename and delete a board, with the keys
     await rename.getByRole('button', { name: 'Lưu' }).click();
     await expect(rename).toBeHidden();
     await expect(boardRow(3, RENAMED)).toBeVisible();
-    await expect(page.locator('.library-active .library-chip')).toHaveText([`Bảng: ${RENAMED}×— bỏ lọc`]);
+    await expect(page.locator('.library-active .library-chip')).toHaveText([`Bảng: ${RENAMED}— bỏ lọc`]);
     await expect(boardSelect.locator('option:checked')).toHaveText(`${RENAMED} (3)`);
     await expect(page).toHaveURL(new RegExp(`board=${board!.id}`)); // the link still opens it
 
@@ -202,7 +202,7 @@ test('Library boards: make, fill, open, rename and delete a board, with the keys
     await other.goto(`/library?board=${board!.id}`);
     await expect(other.getByText('Không tìm thấy bảng này.')).toBeVisible();
     await expect(other.getByText('Bảng chỉ người tạo xem được, hoặc đã bị xoá.')).toBeVisible();
-    await expect(other.locator('.library-active .library-chip')).toHaveText(['Bảng: không tìm thấy×— bỏ lọc']);
+    await expect(other.locator('.library-active .library-chip')).toHaveText(['Bảng: không tìm thấy— bỏ lọc']);
     await expect(other.getByText('Bảng này chưa có mục nào.')).toHaveCount(0);
     await other.locator('.library-empty').getByRole('button', { name: 'Xoá lọc' }).click();
     await expect(other.locator('.library-active')).toHaveCount(0);
