@@ -1,12 +1,12 @@
 .board { display: grid; gap: 12px; margin-top: 16px; }
 .idea { margin: 0; color: var(--ink-strong); font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
-.state { display: inline-block; margin-right: 6px; padding: 0 8px; border-radius: 999px; background: var(--fill); color: var(--text-2); font-size: 12px; line-height: 20px; font-weight: 600; }
+.state { display: inline-block; margin-right: 6px; padding: 0 8px; border-radius: var(--radius-pill); background: var(--fill); color: var(--text-2); font-size: 12px; line-height: 20px; font-weight: 600; }
 .state[data-state='succeeded'] { background: var(--cat-utility-bg); color: var(--cat-utility-fg); }
 .state:is([data-state='failed'], [data-state='partial']) { background: var(--warn-bg); color: var(--ink-strong); }
 .scenes { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
-.scene { display: grid; grid-template-columns: minmax(0, 120px) minmax(0, 1fr); gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.scene { display: grid; grid-template-columns: minmax(0, 120px) minmax(0, 1fr); gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .skeleton { min-height: 160px; }
-.still { aspect-ratio: 9 / 16; overflow: hidden; border-radius: 10px; background: var(--fill); }
+.still { aspect-ratio: 9 / 16; overflow: hidden; border-radius: var(--radius-md); background: var(--fill); }
 .still[data-aspect='1:1'] { aspect-ratio: 1; }
 .still[data-aspect='16:9'] { aspect-ratio: 16 / 9; }
 .still img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -16,7 +16,7 @@
 .body h3 :global(.tag) { margin-left: 0; }
 .body p { margin: 0; overflow-wrap: anywhere; }
 .body textarea { width: 100%; min-width: 0; resize: vertical; field-sizing: content; }
-.chip { padding: 0 8px; border-radius: 999px; background: var(--fill); color: var(--text-2); font-size: 12px; line-height: 20px; font-weight: 500; }
+.chip { padding: 0 8px; border-radius: var(--radius-pill); background: var(--fill); color: var(--text-2); font-size: 12px; line-height: 20px; font-weight: 500; }
 .chip[data-state='succeeded'] { background: var(--cat-utility-bg); color: var(--cat-utility-fg); }
 .chip[data-state='failed'] { background: var(--warn-bg); color: var(--ink-strong); }
 .prompts summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--text-2); font-size: 13px; }
@@ -29,14 +29,14 @@
 @media (pointer: coarse) { .tap { min-height: 44px; } } /* a plain button outside .actions: a finger's tap */
 .cost { margin: 0; color: var(--ink); font-size: 14px; line-height: 21px; font-variant-numeric: tabular-nums; }
 .result { display: grid; gap: 8px; }
-.result video, .item video { display: block; width: 100%; max-height: 70vh; border-radius: 10px; background: var(--fill); }
+.result video, .item video { display: block; width: 100%; max-height: 70vh; border-radius: var(--radius-md); background: var(--fill); }
 /* The box keeps the board's shape before the metadata arrives; its width stops where 70vh of height ends, so the cap never squeezes it into bars. */
 .result video { aspect-ratio: 9 / 16; max-width: calc(70vh * 9 / 16); margin-inline: auto; }
 .result video[data-aspect='1:1'] { aspect-ratio: 1; max-width: 70vh; }
 .result video[data-aspect='16:9'] { aspect-ratio: 16 / 9; max-width: calc(70vh * 16 / 9); }
 .listTitle { margin: 0 0 12px; color: var(--ink-strong); font-size: 16px; line-height: 24px; }
 .list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
-.item { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.item { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .item[aria-current='true'] { border-color: var(--ink-strong); }
 .item p { margin: 0; }
 /* History: scene 1's still beside the text, sized by the board's shape. */
@@ -54,4 +54,4 @@
   .still { max-width: 220px; }
 }
 .example { display: flex; gap: 10px; align-items: flex-start; }
-.example img { flex: none; width: 48px; height: 48px; border-radius: 8px; object-fit: cover; background: var(--fill); }
+.example img { flex: none; width: 48px; height: 48px; border-radius: var(--radius-md); object-fit: cover; background: var(--fill); }

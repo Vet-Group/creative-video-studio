@@ -7,8 +7,8 @@
 .prompt summary { cursor: pointer; color: var(--text-subtle); font-size: 13px; }
 .prompt p { margin: 6px 0 0; color: var(--text-subtle); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 16px; }
-.card { display: grid; gap: 8px; align-content: start; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
-.card img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 10px; background: var(--fill); }
+.card { display: grid; gap: 8px; align-content: start; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.card img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--radius-md); background: var(--fill); }
 .card h3 { margin: 0; color: var(--ink-strong); font-size: 14px; line-height: 21px; font-weight: 600; overflow-wrap: anywhere; }
 .card p { margin: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }

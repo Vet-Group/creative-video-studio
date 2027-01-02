@@ -1,5 +1,5 @@
 /* The photo with a canvas over it: the strokes are drawn opaque and faded as a whole, so crossing strokes do not darken. The stage keeps the photo's shape and fits the dialog (at most 60 vh tall). */
-.stage { position: relative; min-height: 160px; margin: 12px auto; max-width: 100%; border-radius: 12px; overflow: hidden; background: var(--fill); }
+.stage { position: relative; min-height: 160px; margin: 12px auto; max-width: 100%; border-radius: var(--radius-lg); overflow: hidden; background: var(--fill); }
 /* Zoom: the view is --z times the stage (set by the painter) and the scroller moves it; no scrollbars, so the view keeps the photo's shape at every zoom. */
 .scroller { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .scroller::-webkit-scrollbar { display: none; }

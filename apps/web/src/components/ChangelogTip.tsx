@@ -43,7 +43,7 @@ export function ChangelogTip({ entries, pathname }: { entries: readonly ChangeEn
 
   return (
     <aside className="changelog-tip" aria-label="Tính năng mới trên trang này">
-      <Icon name="star" size={18} />
+      <Icon name="star" size={20} />
       <div className="changelog-tip-text">
         <strong>{tip.title}</strong>
         {tip.details[0] && <p>{tip.details[0]}</p>}

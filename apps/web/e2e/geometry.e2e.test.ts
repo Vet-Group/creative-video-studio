@@ -89,7 +89,7 @@ async function checkExampleDialog(
   const p = await box(pill);
   near(p.y, m.pillsY, 'pills y');
   near(p.height, 28, 'pill height');
-  expect(await css(pill, 'border-top-left-radius', 'color', 'font-size')).toEqual(['20px', 'rgb(77, 77, 77)', '12px']);
+  expect(await css(pill, 'border-top-left-radius', 'color', 'font-size')).toEqual(['999px', 'rgb(77, 77, 77)', '12px']); // a full pill, as the reference's 20px is on a line this low
   near((await box(dialog.locator('.detail-date'))).y, m.dateY, 'date y', 3);
   const tool = dialog.getByRole('link', { name: 'Tải video ví dụ' });
   const t = await box(tool);

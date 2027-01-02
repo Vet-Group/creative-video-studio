@@ -350,10 +350,10 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
         {size && (
           <div className={styles.zoom}>
             <button type="button" aria-label="Thu nhỏ ảnh" title="Thu nhỏ ảnh" disabled={zoom <= 1 || busy} onClick={() => zoomBy(-1)}>
-              <Icon name="minus" size={18} />
+              <Icon name="minus" size={20} />
             </button>
             <button type="button" aria-label="Phóng to ảnh" title="Phóng to ảnh" disabled={zoom >= MAX_ZOOM || busy} onClick={() => zoomBy(1)}>
-              <Icon name="plus" size={18} />
+              <Icon name="plus" size={20} />
             </button>
           </div>
         )}
@@ -362,7 +362,7 @@ function Painter({ photo, onDone }: { photo: Img; onDone: (mask: Img, paintedOn:
           <button type="button" className={styles.peek} aria-label="Giữ để xem ảnh gốc" title="Giữ để xem ảnh gốc" aria-pressed={peek}
             onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setPeek(true); }} onPointerUp={() => setPeek(false)} onPointerCancel={() => setPeek(false)}
             onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && (e.preventDefault(), setPeek(true))} onKeyUp={() => setPeek(false)} onBlur={() => setPeek(false)} onContextMenu={(e) => e.preventDefault()}>
-            <Icon name="eye" size={18} />
+            <Icon name="eye" size={20} />
           </button>
         )}
       </div>

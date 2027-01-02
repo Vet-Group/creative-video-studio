@@ -133,7 +133,7 @@ export function Feedback() {
           {shown.map((it) => (
             <li key={it.id} className="fb-item">
               <button type="button" className={`fb-vote${it.voted ? ' on' : ''}`} onClick={() => void toggleVote(it)} aria-pressed={it.voted} aria-label={`${it.votes} bình chọn`}>
-                <span aria-hidden="true">▲</span>
+                <Icon name="up" size={14} />
                 {it.votes}
               </button>
               <div className="fb-body">

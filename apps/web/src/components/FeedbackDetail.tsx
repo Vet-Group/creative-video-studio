@@ -96,7 +96,7 @@ export function FeedbackDetail({ id, isAdmin, shipped = [] }: { id: string; isAd
       <article className="fb-card">
         <header className="fb-detail-head">
           <button type="button" className={`fb-vote${item.voted ? ' on' : ''}`} onClick={() => void toggleVote()} aria-pressed={item.voted} aria-label={`${item.votes} bình chọn`}>
-            <span aria-hidden="true">▲</span>
+            <Icon name="up" size={14} />
             {item.votes}
           </button>
           <div className="fb-detail-title">
@@ -142,7 +142,7 @@ export function FeedbackDetail({ id, isAdmin, shipped = [] }: { id: string; isAd
         <section className={`fb-reply s-${item.status}`} aria-labelledby="fb-reply-title">
           <header>
             <span className="fb-team" aria-hidden="true">
-              <Icon name="check" size={13} />
+              <Icon name="check" size={14} />
             </span>
             <h2 id="fb-reply-title">Phản hồi từ đội kỹ thuật</h2>
             <span className={`fb-tag s-${item.status}`}>{STATUS_LABEL[item.status]}</span>
