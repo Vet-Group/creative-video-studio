@@ -135,7 +135,7 @@ export function PasswordField({
         </>
       )}
       <button ref={eye} type="button" className="password-eye" aria-pressed={mode !== 'off'} aria-label="Hiện ký tự đã gõ" disabled={!hydrated} onClick={onToggle}>
-        <Icon name="eye" size={18} />
+        <Icon name="eye" size={20} />
       </button>
     </div>
   );

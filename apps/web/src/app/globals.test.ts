@@ -180,3 +180,33 @@ test('the Run buttons change colour at once: only their shadow and scale ease', 
   const transitions = rules.flatMap((r) => r.match(/transition:[^;]*/g) ?? []);
   expect(transitions).toEqual(Array(2).fill('transition: box-shadow var(--dur-base) var(--ease-out), scale var(--dur-fast) var(--ease-out)')); // the Run bar and the image bar
 });
+
+const SHEETS = [
+  './globals.css',
+  './(app)/admin/admin.css',
+  ...['FashionModelApp', 'HookEffectsApp', 'LibraryBoards', 'MaskPainter', 'MediaOptimizer', 'ProductShelf', 'PromptComposer', 'StoryboardApp', 'admin/AppEditor'].map((n) => `../components/${n}.module.css`),
+];
+
+test('every corner is a --radius step, a circle, square or inherited', () => {
+  const raw: string[] = [];
+  for (const name of SHEETS) {
+    const css = readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [, value] of css.matchAll(/border(?:-\w+-\w+)?-radius:\s*([^;}]+)/g)) {
+      const rest = value!.replace(/calc\(var\(--radius-[\w-]+\) - \dpx\)|var\(--radius-[\w-]+\)/g, '').replace(/\b(?:0|50%|inherit)(?![\w.])/g, '').trim();
+      if (rest) raw.push(`${name}: ${value!.trim()}`);
+    }
+  }
+  expect(raw).toEqual([]);
+});
+
+test('spacing sits on the 2 px grid', () => {
+  const off: string[] = [];
+  for (const name of SHEETS) {
+    const css = readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [, prop, value] of css.matchAll(/(?<![\w-])((?:row-|column-)?gap|padding(?:-\w+)*):\s*([^;}]+)/g)) {
+      if (/calc|var|env|max|min|clamp/.test(value!)) continue; // worked out from another size
+      for (const [, n, unit] of value!.matchAll(/([\d.]+)(px|rem)/g)) if (unit === 'rem' || (Number(n) % 2 && Number(n) > 1)) off.push(`${name}: ${prop}: ${value!.trim()}`);
+    }
+  }
+  expect(off).toEqual([]);
+});

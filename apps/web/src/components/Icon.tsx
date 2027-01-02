@@ -86,7 +86,10 @@ const FILLED: Partial<Record<keyof typeof PATHS, string>> = {
 
 export type IconName = keyof typeof PATHS;
 
-export function Icon({ name, size = 14, filled = false }: { name: IconName; size?: number; filled?: boolean }) {
+/** 12 beside small text, 14 in a control, 16 alone or in a menu, 20 in a large control; 28 and 36 are pictures, not controls. The line stays 1.5 px at every size. */
+export type IconSize = 12 | 14 | 16 | 20 | 28 | 36;
+
+export function Icon({ name, size = 14, filled = false }: { name: IconName; size?: IconSize; filled?: boolean }) {
   if (filled)
     return (
       <svg className="icon" aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 16 16" fill="currentColor" fillRule="evenodd">
@@ -95,7 +98,7 @@ export function Icon({ name, size = 14, filled = false }: { name: IconName; size
     );
   return (
     <svg className="icon" aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <path d={PATHS[name]} />
+      <path d={PATHS[name]} vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }

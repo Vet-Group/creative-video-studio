@@ -1620,7 +1620,7 @@ export function Library({ initialFilters = NO_FILTERS }: { initialFilters?: Libr
       {chips.map((c) => (
         <button key={c.key} type="button" className="library-chip" onClick={() => clearOne(c.key)} title={`Bỏ lọc: ${c.label}`}>
           <span>{c.label}</span>
-          <span aria-hidden="true">×</span>
+          <Icon name="x" size={12} />
           <span className="sr-only">— bỏ lọc</span>
         </button>
       ))}

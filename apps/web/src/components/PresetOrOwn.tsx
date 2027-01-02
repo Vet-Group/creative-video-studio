@@ -53,7 +53,7 @@ export function PresetOrOwn({ noun, chosen, onOpen, onDrop, box, own, kept, kept
       ) : (
         <div className="preset-in-use" role="group" aria-label={`${title} đang dùng`}>
           <p>
-            <Icon name="check" size={13} />
+            <Icon name="check" size={14} />
             <span>
               Đang dùng: <strong>{chosen}</strong>
             </span>

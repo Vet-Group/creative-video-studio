@@ -102,26 +102,26 @@ export function PromptTools({ feature, format, value, onChange, maxLength, onRun
     <span ref={root} className={compact ? `prompt-tools ${s.compact}` : s.tools} onKeyDown={(e) => e.key === 'Escape' && open && (e.stopPropagation(), close())}>
       {has('ai') && ask !== undefined && (
         <button type="button" className={`${btn} ${s.ai}`} disabled={!ask} aria-expanded={open === 'ai'} aria-label={compact ? aiName : undefined} title={compact ? aiName : undefined} onClick={toggleAi}>
-          <Icon name="wand" size={13} />
+          <Icon name="wand" size={14} />
           {!compact && aiName}
         </button>
       )}
       {has('recent') && (!prompts || prompts.length > 0) && (
         <button type="button" className={btn} style={prompts ? undefined : { visibility: 'hidden' }} disabled={!prompts} aria-expanded={open === 'recent'} aria-label="Mô tả gần đây" title={compact ? 'Mô tả gần đây' : undefined} onClick={() => (open === 'recent' ? setOpen(null) : (load(), setOpen('recent')))}>
-          <Icon name="clock" size={13} />
+          <Icon name="clock" size={14} />
           {!compact && <span aria-hidden="true">Gần đây</span>}
         </button>
       )}
       {undo && value === undo.after && (
         <button type="button" className={btn} aria-label={compact ? 'Hoàn tác' : undefined} title={compact ? 'Hoàn tác' : undefined} onClick={() => (onChange(undo.before), setUndo(null))}>
-          <Icon name="left" size={13} />
+          <Icon name="left" size={14} />
           {!compact && 'Hoàn tác'}
         </button>
       )}
       {/* Only for words that are not Vietnamese already; not in the Image Generation bar, whose 2x2 icons would grow a third row. */}
       {has('translate') && !compact && value.trim() && !isVietnamese(value) && (
         <button ref={translateBtn} type="button" className={btn} aria-label={translateLabel} aria-expanded={open === 'vi'} onClick={() => (open === 'vi' ? setOpen(null) : (setOpen('vi'), tr.translate()))}>
-          <Icon name="translate" size={13} />
+          <Icon name="translate" size={14} />
           Dịch
         </button>
       )}
@@ -131,12 +131,12 @@ export function PromptTools({ feature, format, value, onChange, maxLength, onRun
         {/* Clear sits right, beside the editor; not in the Image Generation bar, whose 2x2 icons would grow a third row. */}
         {has('clear') && !compact && value && (
           <button type="button" className={`${btn} ${s.iconTool}`} aria-label="Xoá mô tả" title="Xoá mô tả" onClick={() => pick('')}>
-            <Icon name="x" size={13} />
+            <Icon name="x" size={14} />
           </button>
         )}
         {has('expand') && (
           <button type="button" className={compact ? btn : `${s.tool} ${s.iconTool}`} aria-label="Mở rộng" title="Mở rộng" onClick={() => setEditing(true)}>
-            <Icon name="expand" size={13} />
+            <Icon name="expand" size={14} />
           </button>
         )}
       </span>

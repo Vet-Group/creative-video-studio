@@ -359,7 +359,7 @@ function PromptCheck({ text, ask }: { text: string; ask: Pick<Ask, 'model' | 'au
   return (
     <>
       <button type="button" className={s.tool} disabled={busy} onClick={() => void run({ ...ask, field: 'check', text })}>
-        <Icon name="check" size={13} />
+        <Icon name="check" size={14} />
         {busy ? 'Đang kiểm tra…' : error ? 'Thử lại' : 'Kiểm tra'}
       </button>
       <div className="prompt-check" role="group" aria-label="Kết quả kiểm tra prompt" aria-live="polite" hidden={!(busy || done || error)}>

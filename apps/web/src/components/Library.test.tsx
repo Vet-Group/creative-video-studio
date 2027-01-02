@@ -212,7 +212,7 @@ test('with no board the Library renders no Bảng control, and a ?board= link re
   expect(html).not.toContain('Bảng:');
   const opened = renderToStaticMarkup(<Library initialFilters={filtersFromSearch({ board: 'b1' })} />);
   expect(opened).toContain('<span>Bảng</span>'); // the field shows while the boards load, so the link's own filter is visible
-  expect(opened).toMatch(/<span>Bảng<\/span><span aria-hidden="true">×<\/span>/); // the chip, which reads just the word until the boards are known
+  expect(opened).toMatch(/<span>Bảng<\/span><svg class="icon" aria-hidden="true"/); // the chip, which reads just the word until the boards are known
   expect(renderToStaticMarkup(await LibraryPage({ searchParams: Promise.resolve({ board: 'b1' }) }))).toBe(opened);
 });
 

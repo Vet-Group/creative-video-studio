@@ -20,7 +20,7 @@ export function PageHead({ id, title, lead, children, headRef }: { id: string; t
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="admin-empty">
-      <Icon name="film" size={18} />
+      <Icon name="film" size={20} />
       <p className="admin-empty-title">{title}</p>
       {children && <p>{children}</p>}
     </div>

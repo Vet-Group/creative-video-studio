@@ -426,7 +426,7 @@ export function ModelPicker({ models: given, value, onChange, id }: { models: Mo
         {first > lead && (
           <div role="group" aria-labelledby={`${uid}-group-featured`}>
             <div className="model-group" id={`${uid}-group-featured`}>
-              <Icon name="star" size={10} /> Mô hình nổi bật
+              <Icon name="star" size={12} /> Mô hình nổi bật
             </div>
             {indexes(lead, first).map(topRow)}
           </div>

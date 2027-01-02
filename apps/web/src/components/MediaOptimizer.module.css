@@ -1,5 +1,5 @@
 .size { display: flex; align-items: center; gap: 8px; }
-.size input { flex: 1; min-width: 0; height: 39px; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; background: var(--fill); color: var(--ink); font: inherit; font-size: 14px; }
+.size input { flex: 1; min-width: 0; height: 39px; padding: 8px 10px; border: 1px solid transparent; border-radius: var(--radius-md); background: var(--fill); color: var(--ink); font: inherit; font-size: 14px; }
 .size input:disabled { color: var(--text-disabled); cursor: not-allowed; }
 .size input:not(:disabled):hover { border-color: var(--border-strong); }
 .size span { color: var(--text-muted); }

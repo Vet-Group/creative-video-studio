@@ -1306,7 +1306,7 @@ export function CreateForm({ reuse, preset, model, image, end, seedPrompt, packs
                 if (detailAt - 1 === 0) nextStep.current?.focus();
               }}
             >
-              <Icon name="left" size={18} />
+              <Icon name="left" size={20} />
             </button>
             <button
               ref={nextStep}
@@ -1319,7 +1319,7 @@ export function CreateForm({ reuse, preset, model, image, end, seedPrompt, packs
                 if (detailAt + 1 === examples.length - 1) prevStep.current?.focus();
               }}
             >
-              <Icon name="right" size={18} />
+              <Icon name="right" size={20} />
             </button>
             <div className="detail-info">
               {/* As on Fash (checked 2026-10-29): the preset chip only for a sample made from a preset, then the model, and no title over the prompt. */}

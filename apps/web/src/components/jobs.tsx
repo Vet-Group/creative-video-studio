@@ -244,7 +244,7 @@ export function InputThumb({ photo, n, role, thumb, full }: { photo: Photo; n: n
         <img src={thumb} alt="" loading="lazy" {...photoDrag(use)} />
         {used && (
           <span className="input-used" aria-hidden="true">
-            <Icon name="check" size={10} />
+            <Icon name="check" size={12} />
           </span>
         )}
         {use && (
